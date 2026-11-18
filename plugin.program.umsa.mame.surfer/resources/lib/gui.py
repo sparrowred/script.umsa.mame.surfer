@@ -103,6 +103,7 @@ from umsa_gui.constants import (
     M_SSAVER,
     M_SWL,
     M_UPD,
+    M_YEAR,
     MACHINE_PLUS,
     MACHINE_SEP1,
     MACHINE_SEP2,
@@ -113,6 +114,7 @@ from umsa_gui.constants import (
     OPTION_NEW_SEARCH,
     OPTIONS_ORDER,
     OPTIONS_PLAY_STATUS,
+    OPTIONS_YEAR_SPAN,
     SERIES_LABEL,
     SET_LIST,
     SHADOW_DAT,
@@ -580,6 +582,10 @@ class UMSA(xbmcgui.WindowXMLDialog):
                 self.services.ggdb.gamelist.set_order(item)
                 content = int(self.getControl(GAME_LIST_LABEL_ID).getLabel())
                 gamelist_workflows.update_gamelist(self.ctx.gamelist, content)
+
+            elif item in OPTIONS_YEAR_SPAN:
+                gamelist_workflows.update_gamelist(
+                    self.ctx.gamelist, M_YEAR, year_span=OPTIONS_YEAR_SPAN[item])
 
         elif control_id == GAME_LIST_SORT:
             gamelist_workflows.gamelist_switch_filter(self.ctx.gamelist)

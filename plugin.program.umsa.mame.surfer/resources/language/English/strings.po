@@ -293,6 +293,14 @@ msgctxt "#32381"
 msgid "Series: {0} ({1})"
 msgstr ""
 
+msgctxt "#32382"
+msgid "±{0}"
+msgstr ""
+
+msgctxt "#32383"
+msgid "Year: {0}–{1} ({2})"
+msgstr ""
+
 msgctxt "#32400"
 msgid "Filter: {0}"
 msgstr ""

@@ -97,6 +97,8 @@ class ListState:
     listmode_shown: object = None
     # old search
     searchold: object = None
+    # ± span of the shown year list
+    year_span: int = 0
     # set when a gamelist select happens
     enter: object = None
     # remember main select when in gamelist

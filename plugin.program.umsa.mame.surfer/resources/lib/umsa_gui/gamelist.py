@@ -41,6 +41,7 @@ from .constants import (
     M_SWL,
     M_YEAR,
     OPTION_NEW_SEARCH,
+    OPTIONS_YEAR_SPAN,
     SOFTWARE_BUTTON,
 )
 from .strings import tr
@@ -68,6 +69,8 @@ LIST_KINDS = {
 def option_label(key):
     """Return the text shown for the option ``key``."""
 
+    if key in OPTIONS_YEAR_SPAN:
+        return tr(S.OPTION_YEAR_SPAN, OPTIONS_YEAR_SPAN[key])
     string_id = OPTION_LABELS.get(key)
     return tr(string_id) if string_id else key
 
@@ -135,13 +138,17 @@ class GamelistUiCtx:
 
 @dataclass
 class GamelistCtx:
-    """What a gamelist strategy (``gamelist_strategies``) works with."""
+    """What a gamelist strategy (``gamelist_strategies``) works with.
+
+    ``year_span`` is the ± span of the year list.
+    """
 
     db: object = None
     actset: object = None
     last: object = None
     lastptr: int = 0
     searchold: object = None
+    year_span: int = 0
     popup_gamelist: object = None
     show_rec: object = None
 
@@ -193,14 +200,22 @@ def _open_list(ctx, item):
     ctx.view.getControl(GAME_LIST).reset()
 
 
-def update_gamelist(ctx, item, focus=True):
+def update_gamelist(ctx, item, focus=True, year_span=None):
     """Update gamelist
 
     ``focus=False`` is the preview of the list-mode submenu: the list is
     filled while the focus stays in the submenu, a single hit is listed
     instead of selected, an empty result shows an empty list without a
     notification, and the submenu is not rebuilt.
+
+    ``year_span`` sets the ± span of the year list; without it the span is
+    kept only while the year list stays shown.
     """
+
+    if year_span is not None:
+        ctx.listing.year_span = year_span
+    elif item != M_YEAR or ctx.listing.listmode_shown != M_YEAR:
+        ctx.listing.year_span = 0
 
     results, pos = [], 0
 
@@ -238,6 +253,7 @@ def update_gamelist(ctx, item, focus=True):
             last=ctx.history.last,
             lastptr=ctx.history.lastptr,
             searchold=new_term if new_term is not None else ctx.listing.searchold,
+            year_span=ctx.listing.year_span,
             popup_gamelist=(partial(popup_gamelist, ctx) if focus
                             else partial(popup_gamelist, ctx, focus=False)),
             show_rec=(partial(media_list.show_rec, ctx.media) if focus

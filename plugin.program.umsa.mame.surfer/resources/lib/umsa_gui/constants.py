@@ -132,6 +132,7 @@ SEARCH_MARP = 'marp'
 OPTION_NEW_SEARCH = 'new search'
 OPTIONS_PLAY_STATUS = ('time_played', 'last_played', 'play_count')
 OPTIONS_ORDER = ('name', 'year', 'publisher')
+OPTIONS_YEAR_SPAN = {'year_span_0': 0, 'year_span_1': 1, 'year_span_2': 2}
 FILTER_OPTION_ALL = 'all'
 FILTER_OPTION_NONE = 'none'
 FILTER_OPTION_INVERT = 'invert'

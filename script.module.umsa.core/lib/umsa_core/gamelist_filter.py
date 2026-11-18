@@ -9,6 +9,7 @@ fragments are interpolated. The connection is never closed or committed.
 from __future__ import annotations
 
 import random
+import re
 import sqlite3
 import time
 from array import array
@@ -57,6 +58,9 @@ def _page_condition(keys, values, direction, inclusive=True):
         params.extend(values[:index + 1])
         clauses.append("(" + " AND ".join(parts) + ")")
     return "(" + " OR ".join(clauses) + ")", params
+
+
+_CONCRETE_YEAR = re.compile(r'\d{4}')
 
 
 def _placeholders(values) -> str:
@@ -598,6 +602,34 @@ def year_query(year):
     return 'JOIN year ON year.id = sets.year_id', 'year.name = ?', [year]
 
 
+def year_span_names(year, span):
+    """Return the ``year.name`` values of ``year`` ± ``span``, or ``None``.
+
+    Every year of the range comes with its uncertain form (``1989?``).
+    ``None`` when ``year`` is no concrete year (``198?``, ``????``, ``0000``,
+    empty or ``None``); a trailing ``?`` of a concrete year is ignored.
+
+    Raises:
+        ValueError: ``span`` is negative.
+    """
+    if span < 0:
+        raise ValueError(f"span must not be negative: {span}")
+    if not year:
+        return None
+    base = year.removesuffix('?')
+    if not _CONCRETE_YEAR.fullmatch(base) or base == '0000':
+        return None
+    names = []
+    for value in range(int(base) - span, int(base) + span + 1):
+        names.extend((f"{value:04d}", f"{value:04d}?"))
+    return names
+
+
+def years_query(names):
+    return ('JOIN year ON year.id = sets.year_id',
+            f'year.name IN ({_placeholders(names)})', list(names))
+
+
 def players_query(players):
     return ('JOIN nplayers ON nplayers.id = sets.nplayers_id',
             'nplayers.name = ?', [players])
@@ -755,6 +787,10 @@ class Gamelist:
 
     def get_by_year(self, year, set_id):
         self.join, self.where, self.where_params = year_query(year)
+        return self.execute_statement(set_id)
+
+    def get_by_years(self, names, set_id):
+        self.join, self.where, self.where_params = years_query(names)
         return self.execute_statement(set_id)
 
     def get_by_players(self, players, set_id):

@@ -8,6 +8,7 @@ handled the request themselves.
 """
 
 import xbmc
+from umsa_core.gamelist_filter import year_span_names
 from umsa_gui import strings as S
 from umsa_gui.constants import (
     ACTION_CHOOSE_EMULATOR,
@@ -34,6 +35,7 @@ from umsa_gui.constants import (
     OPTION_NEW_SEARCH,
     OPTIONS_ORDER,
     OPTIONS_PLAY_STATUS,
+    OPTIONS_YEAR_SPAN,
 )
 from umsa_gui.strings import tr
 
@@ -79,14 +81,18 @@ def category(ctx):
 
 
 def year(ctx):
-    results, pos, count = ctx.db.gamelist.get_by_year(
-        ctx.actset['year'],
-        ctx.actset['id']
-    )
-    gl_label = tr(S.LIST_YEAR, ctx.actset['year'], count)
-    gl_options = ('±0', '±1', '±2')
+    base = ctx.actset['year']
+    names = year_span_names(base, ctx.year_span)
+    if names is None:
+        results, pos, count = ctx.db.gamelist.get_by_year(base, ctx.actset['id'])
+        return results, pos, tr(S.LIST_YEAR, base, count), ()
 
-    return results, pos, gl_label, gl_options
+    results, pos, count = ctx.db.gamelist.get_by_years(names, ctx.actset['id'])
+    if ctx.year_span:
+        gl_label = tr(S.LIST_YEAR_RANGE, names[0], names[-2], count)
+    else:
+        gl_label = tr(S.LIST_YEAR, names[0], count)
+    return results, pos, gl_label, tuple(OPTIONS_YEAR_SPAN)
 
 
 def players(ctx):
