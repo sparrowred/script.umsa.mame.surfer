@@ -1,10 +1,9 @@
 """Drop onAction callbacks that queued up behind a slow handler.
 
-Kodi queues ``onAction`` callbacks while a handler runs. Holding a key
-therefore piles up callbacks that keep running after the key is released.
-Queued callbacks start right after the previous handler ended, real key
-presses and repeats arrive with a gap: callbacks within ``threshold``
-seconds of the previous end are treated as backlog.
+Kodi queues ``onAction`` callbacks while a handler runs, so a held key piles
+up callbacks that keep running after the key is released. They start right
+after the previous handler ended, real key repeats arrive with a gap:
+callbacks within ``threshold`` seconds of the previous end are backlog.
 """
 
 import time

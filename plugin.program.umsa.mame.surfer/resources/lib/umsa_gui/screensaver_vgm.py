@@ -56,7 +56,7 @@ def ensure_screensaver_available(ctx):
 
 
 def get_screensaver_mode():
-    """Return the active standalone screensaver mode, if any."""
+    """Return the mode of the running standalone screensaver, ``"no"`` when none."""
 
     mode = xbmcgui.Window(SHARED_WINDOW_ID).getProperty(SCREENSAVER_MODE_PROPERTY)
     return mode or "no"
@@ -81,7 +81,7 @@ def start_screensaver(ctx, mode, art_types=None):
 
 
 def stop_screensaver():
-    """Close an active standalone screensaver dialog.
+    """Close the standalone screensaver dialog if one is active.
 
     Also clears the manual-screensaver inhibition reason when the instance
     is stopped from the GUI.

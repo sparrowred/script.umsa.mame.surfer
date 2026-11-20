@@ -151,15 +151,12 @@ def create_artworklist(ctx):
             set_info['right_pics'] = []
             set_info['left_pics'] = []
 
-            # sum up lp
             if set_info['last_played']:
                 ctx.software.played['count'] += set_info['last_played']['play_count']
                 ctx.software.played['played'] += set_info['last_played']['time_played2']
 
-            # mame snaps
             set_info['localsnaps'] = search_snaps(ctx, set_info)
 
-            # progettosnaps
             if set_info['id'] not in ctx.software.all_art:
                 continue
             for art in ctx.software.all_art[set_info['id']]:
@@ -213,7 +210,7 @@ def show_artwork(ctx, howmuch='all'):
         for i in ctx.software.info[ctx.view.getControl(SYSTEM_WRAPLIST).getSelectedPosition()]:
             rlist += i['right_pics']
             llist += i['left_pics'] + i['localsnaps']
-    else:  # all
+    else:
         for j in ctx.software.info:
             for i in j:
                 rlist += i['right_pics']
@@ -221,11 +218,9 @@ def show_artwork(ctx, howmuch='all'):
 
     if len(rlist) > 0:
 
-        # set count/sets
         count = 1
         list_items = []
         for i in rlist:
-            # get detail from setlist property and set label new
             i.setLabel("{} ({}/{})".format(
                 i.getProperty('detail'), count, len(rlist)))
             list_items.append(i)
@@ -239,14 +234,11 @@ def show_artwork(ctx, howmuch='all'):
         ctx.view.getControl(IMAGE_BIG_LIST).reset()
         ctx.view.getControl(IMAGE_BIG_LIST).addItem(list_item)
 
-    # fill pic left
     if len(llist) > 0:
 
-        # set count/sets
         count = 1
         list_items = []
         for i in llist:
-            # get detail from setlist property and set label new
             i.setLabel(
                 "{} ({}/{})".format(
                     i.getProperty('detail'),
@@ -269,7 +261,6 @@ def show_artwork(ctx, howmuch='all'):
     if ctx.software.oldset == (ctx.software.actset['swl_name'], ctx.software.actset['name']):
         return
 
-    # check play status
     # TODO check if all, system or set
     # TODO also show series and compilation status
     stattext = ''
@@ -308,14 +299,11 @@ def show_artwork(ctx, howmuch='all'):
     ctx.view.getControl(TEXTLIST).reset()
     ctx.view.getControl(TEXTLIST).addItems(list_items)
 
-    # shadow pointer
     if count > 1:
         ctx.view.getControl(SHADOW_DAT).setVisible(True)
     else:
         ctx.view.getControl(SHADOW_DAT).setVisible(False)
 
-    # remember actual swl and set
     ctx.software.oldset = (ctx.software.actset['swl_name'], ctx.software.actset['name'])
-    # refresh main menu
     menu.build_main_menu(ctx.menu)
     xbmc.log("UMSA gui: show_artwork: pics, dats done")

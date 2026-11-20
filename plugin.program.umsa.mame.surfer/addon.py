@@ -20,7 +20,6 @@ COMMAND = sys.argv[1] if len(sys.argv) > 1 else None
 if COMMAND in (None, "select_software"):
     addon = xbmcaddon.Addon(id=ADDON_ID)
     sys.path.append(os.path.join(addon.getAddonInfo("path"), "resources", "lib"))
-    # start frontend
     import gui
     gui.main()
 elif COMMAND == "retry_import":

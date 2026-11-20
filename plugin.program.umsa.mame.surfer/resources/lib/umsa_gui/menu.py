@@ -63,7 +63,6 @@ def build_sublist_menu(ctx, select):
     list_items = []
     list_items.append(xbmcgui.ListItem(tr(S.MENU_SHOW_ALL), str(M_ALL)))
 
-    # series
     last_val = ctx.history.last[ctx.history.lastptr] if ctx.history.last else None
     xbmc.log(f"UMSA gui: build_sublist_menu: last={ctx.history.last}, lastptr={ctx.history.lastptr}, last_val={last_val}")
     series = ctx.services.ggdb.games.check_series(last_val) if last_val is not None else 0
@@ -84,7 +83,6 @@ def build_sublist_menu(ctx, select):
     list_items.append(xbmcgui.ListItem(tr(S.MENU_YEAR), str(M_YEAR)))
     list_items.append(xbmcgui.ListItem(tr(S.MENU_PLAYERS), str(M_PLAYERS)))
 
-    # source
     if ctx.software.actset['swl_name'] == 'mame':
         count_source = ctx.services.ggdb.games.count_source(ctx.software.actset['source'])
         if count_source > 1:
@@ -93,7 +91,6 @@ def build_sublist_menu(ctx, select):
                 str(M_SOURCE)))
         else:
             xbmc.log(f"UMSA gui: build_sublist_menu: only 1 source: {ctx.software.actset['source']}")
-    # swl
     else:
         list_items.append(xbmcgui.ListItem(
             tr(S.MENU_SOFTWARELIST, ctx.software.actset['swl_name']), str(M_SWL)))
@@ -111,14 +108,11 @@ def build_main_menu(ctx, select=None):
 
     position = 0
     list_items = []
-    # check series
     series = ctx.services.ggdb.games.check_series(ctx.history.last[ctx.history.lastptr])
-    # set series indicator
     if series:
         ctx.view.getControl(SERIES_LABEL).setVisible(True)
     else:
         ctx.view.getControl(SERIES_LABEL).setVisible(False)
-    # change list with select parameter
     if select == M_SOURCE:
         list_items.append(xbmcgui.ListItem(tr(S.MENU_SHOW_SOURCE), str(M_SOURCE)))
     elif select == M_SWL:
@@ -129,13 +123,11 @@ def build_main_menu(ctx, select=None):
         list_items.append(xbmcgui.ListItem(tr(S.MENU_SHOW_ALL), str(M_ALL)))
     if select == M_MACHINE:
         position = 2
-    # media
     if ctx.software.vidman == (0, 0):
         list_items.append(xbmcgui.ListItem(tr(S.MENU_MEDIA), str(M_MEDIA)))
     else:
         list_items.append(xbmcgui.ListItem(
             tr(S.MENU_MEDIA_COUNT, ctx.software.vidman[0], ctx.software.vidman[1]), str(M_MEDIA)))
-    # mame machines and different emulators
     count_machines = 0
     if ctx.software.actset['swl_name'] != 'mame':
         count_machines = ctx.services.ggdb.games.count_machines_for_swl(ctx.software.actset['swl_name'])
@@ -144,13 +136,11 @@ def build_main_menu(ctx, select=None):
             xbmcgui.ListItem(tr(S.MENU_EMULATOR_COUNT, count_machines), str(M_MACHINE)))
     else:
         list_items.append(xbmcgui.ListItem(tr(S.MENU_EMULATOR), str(M_MACHINE)))
-    # search
     if ctx.listing.searchold:
         list_items.append(xbmcgui.ListItem(
             tr(S.MENU_SEARCH_TERM, ctx.listing.searchold), str(M_SEARCH_NEW)))
     else:
         list_items.append(xbmcgui.ListItem(tr(S.SEARCH), str(M_SEARCH_NEW)))
-    # filter
     if ctx.services.ggdb.gamelist.use_filter:
         list_items.append(xbmcgui.ListItem(
             tr(S.MENU_FILTER_NAME, ctx.filters.act_filter), str(M_FILTER)))

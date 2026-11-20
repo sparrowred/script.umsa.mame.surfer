@@ -1,14 +1,10 @@
-"""Error notifications of the frontend (E-1).
+"""Error notifications of the frontend.
 
-Every failed user action ends in one short Kodi notification: the heading
-says *what* failed ("FS-UAE could not start"), the message a short *reason*
-plus the hint to the log ("working folder not found - see kodi.log"). The
-reason comes from a classification of the exception (``REASONS``); the text
-of the exception itself never reaches the notification, the full error with
-its traceback goes to the log only.
-
-This is no workflow module: it has no context, the first argument is the
-Kodi dialog.
+Every failed user action ends in one notification: the heading says *what*
+failed, the message a short *reason* ("working folder not found - see
+kodi.log") classified from the exception (``REASONS``). The text of the
+exception never reaches the notification; it goes to the log with its
+traceback. No workflow module: the first argument is the Kodi dialog.
 """
 
 import socket

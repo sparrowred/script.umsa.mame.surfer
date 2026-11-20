@@ -1,9 +1,8 @@
 """Settings adapter for UMSA (GUI-side, Kodi-free).
 
-The frontend has no settings of its own: every value comes from the UMSA
-settings owned by the Core add-on (``umsa_core.SharedSettings``). This module
-derives the values the GUI and the emulation need from them. It does not
-import any ``xbmc*`` module so it can be tested outside Kodi.
+The frontend has no settings of its own: this module derives the values the
+GUI and the emulation need from the Core settings (``umsa_core.SharedSettings``).
+It imports no ``xbmc*`` module.
 """
 
 import os
@@ -29,6 +28,8 @@ class EmulationSettings:
     @classmethod
     def from_core(cls, core: SharedSettings, resource_path: str, platform: str,
                   home: str = '', isfile=os.path.isfile) -> 'EmulationSettings':
+        """Resolve the MAME and chdman paths and read the Batocera mapping."""
+
         mame_ini, working_dir = resolve_mame_setup(
             core.mame_exe, core.mame_ini, core.mame_working_dir,
             platform=platform, home=home, isfile=isfile)
@@ -47,8 +48,6 @@ class EmulationSettings:
 
 def load_all_settings(core: SharedSettings, resource_path: str, platform: str,
                       home: str = '') -> EmulationSettings:
-    """Derive the emulation settings from the already-read UMSA settings."""
-
     return EmulationSettings.from_core(core, resource_path, platform, home=home)
 
 
@@ -58,6 +57,12 @@ class FrontendSettings:
 
     The window keeps one object and fills it again (``apply``) after the
     settings dialog, so the workflow contexts that hold it see the new values.
+
+    Attributes:
+        vgm_port: None means Core's default port.
+        rom_cache: With ``cache_layout`` one layout for extracted sets and
+            copies of all starts.
+        settings_folder: Folder of the filter files (Core data paths).
     """
 
     mame_exe: str = ''
@@ -72,7 +77,6 @@ class FrontendSettings:
     musicinfo: bool = False
     vgm_show_machine_list: bool = False
     vgm_max_duration: int = MAX_PLAYBACK_SECONDS
-    # None: Core default
     vgm_port: object = None
     vgm_intro_duration: int = 0
     pref_country: str = ''
@@ -84,10 +88,8 @@ class FrontendSettings:
     nonmame: dict = field(default_factory=dict)
     cab_path: str = ''
     batomame: dict = field(default_factory=dict)
-    # ROM cache: one layout for extracted sets and copies of all starts
     rom_cache: bool = False
     cache_layout: object = None
-    # folder of the filter files (Core data paths)
     settings_folder: object = None
 
     def apply(self, core: SharedSettings, emu: EmulationSettings) -> None:

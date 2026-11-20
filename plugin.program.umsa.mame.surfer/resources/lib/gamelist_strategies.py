@@ -1,10 +1,8 @@
-"""Gamelist dispatch strategies used by umsa_gui.gamelist.update_gamelist.
+"""Gamelist strategies of ``umsa_gui.gamelist.update_gamelist``, keyed by menu code.
 
-`GAMELIST_STRATEGIES` is keyed by the menu codes `M_*` of
-`umsa_gui.constants`. Strategies receive a minimal context object with only
-the data and callbacks they need. They return either the 4-tuple
-`(results, pos, gl_label, gl_options)` or `EARLY_RETURN` when they have fully
-handled the request themselves.
+`GAMELIST_STRATEGIES` maps the menu codes `M_*` of `umsa_gui.constants` to a
+strategy. A strategy returns `(results, pos, gl_label, gl_options)`, or
+`EARLY_RETURN` when it handled the request itself.
 """
 
 import xbmc
@@ -50,6 +48,8 @@ def _action_row(action, name):
 
 
 def all_games(ctx):
+    """Return all sets of the selected software."""
+
     xbmc.log("UMSA gui: update_gamelist: get_by_software")
     results, pos, count = ctx.db.gamelist.get_by_software(ctx.actset['id'])
     gl_label = tr(S.LIST_COMPLETE, count)
@@ -59,6 +59,8 @@ def all_games(ctx):
 
 
 def software_list(ctx):
+    """Return the sets of the software list of the selected software."""
+
     xbmc.log("UMSA gui: update_gamelist: get_by_swl")
     results, pos, count = ctx.db.gamelist.get_by_swl(
         ctx.actset['swl_name'],
@@ -71,6 +73,8 @@ def software_list(ctx):
 
 
 def category(ctx):
+    """Return the sets of the category of the selected software."""
+
     results, pos, count = ctx.db.gamelist.get_by_cat(
         ctx.actset['category'], ctx.actset['id']
     )
@@ -81,6 +85,8 @@ def category(ctx):
 
 
 def year(ctx):
+    """Return the sets of the year of the selected software, widened by ``ctx.year_span``."""
+
     base = ctx.actset['year']
     names = year_span_names(base, ctx.year_span)
     if names is None:
@@ -96,6 +102,8 @@ def year(ctx):
 
 
 def players(ctx):
+    """Return the sets with the same number of players."""
+
     results, pos, count = ctx.db.gamelist.get_by_players(
         ctx.actset['nplayers'],
         ctx.actset['id']
@@ -107,6 +115,8 @@ def players(ctx):
 
 
 def maker(ctx):
+    """Return the sets of the publisher of the selected software."""
+
     results, pos, count = ctx.db.gamelist.get_by_maker(
         ctx.actset['publisher'],
         ctx.actset['id']
@@ -118,6 +128,8 @@ def maker(ctx):
 
 
 def play_status(ctx):
+    """Return the recently played software."""
+
     results, pos = ctx.db.software.get_last_played("time_played")
     gl_label = tr(S.LIST_PLAY_STATUS)
     gl_options = OPTIONS_PLAY_STATUS
@@ -126,6 +138,8 @@ def play_status(ctx):
 
 
 def machine(ctx):
+    """Return the machines and emulators that run the selected software, plus launch rows."""
+
     results, pos = [], 0
     if ctx.actset['swl_name'] == "mame":
         emus = ctx.db.emulators.get_emulators(source=ctx.actset['source'])
@@ -155,6 +169,8 @@ def machine(ctx):
 
 
 def all_emulators(ctx):
+    """Return all configured emulators."""
+
     results, pos = [], 0
     for i in ctx.db.emulators.get_emulators():
         results.append(
@@ -168,6 +184,8 @@ def all_emulators(ctx):
 
 
 def source(ctx):
+    """Return the software of the MAME driver source of the selected set."""
+
     results, pos, result_count = ctx.db.gamelist.get_software_for_source(
         ctx.actset['id'], ctx.actset['source']
     )
@@ -178,16 +196,16 @@ def source(ctx):
 
 
 def last_saver(ctx):
+    """Return the software the screensaver showed last."""
+
     results = []
-    # Use database-backed screensaver history instead of legacy file
     history = ctx.db.history.list_screensaver_history()
     for entry in history:
         set_id = entry['set_id']
         software_id = entry['software_id']
         set_info = ctx.db.games.get_set_info_by_id(set_id)
         if set_info is None:
-            # Stale history record: set no longer exists in umsa.db
-            # Skip but do not delete the history record
+            # The set no longer exists in umsa.db; the history record stays.
             xbmc.log(
                 f"UMSA gui: last_saver: skipping stale history entry for set_id={set_id}",
                 xbmc.LOGWARNING
@@ -207,6 +225,8 @@ def last_saver(ctx):
 
 
 def series(ctx):
+    """Show the series of the selected software in a popup list."""
+
     results = ctx.db.games.get_series(ctx.last[ctx.lastptr])
     if results and ctx.popup_gamelist:
         ctx.popup_gamelist(results, tr(S.LIST_SERIES))
@@ -245,6 +265,8 @@ def _search_rows(found_rows):
 
 
 def search(ctx):
+    """Return the hits of the last search, grouped by series."""
+
     found = ctx.db.gamelist.search(ctx.searchold)
     if found.fuzzy:
         gl_label = tr(S.LIST_SEARCH_SIMILAR, found.count, ctx.searchold)

@@ -58,8 +58,6 @@ class FilterCtx:
 
 
 def category_label(key):
-    """Return the text shown for the filter category (or action) ``key``."""
-
     string_id = CATEGORY_LABELS.get(key)
     return tr(string_id) if string_id else key
 
@@ -93,7 +91,6 @@ def close_filterlist(ctx, no_update=None):
     """Close filter list window"""
 
     xbmc.log("UMSA gui: close_filterlist")
-    # update filter
     if not no_update:
         ctx.view.getControl(LABEL_STATUS).setLabel(
             tr(S.FILTERED_ITEMS, ctx.services.ggdb.gamelist.define_filter(ctx.filters.filter_lists))
@@ -104,10 +101,8 @@ def close_filterlist(ctx, no_update=None):
 def filter_category(ctx):
     """Open filter category, load and save filters"""
 
-    # get filter category and set filter content list
     cat = ctx.view.getControl(FILTER_CATEGORY_LIST).getSelectedItem().getLabel2()
 
-    # save/load filter
     if cat in (FILTER_KEY_LOAD, FILTER_KEY_SAVE):
         files = ctx.services.ggdb.history.list_filter_names()
 
@@ -139,7 +134,6 @@ def filter_category(ctx):
             else:
                 filter_filename = files[ret]
 
-            # save filters
             ctx.services.ggdb.history.save_filter_selections(filter_filename, ctx.filters.filter_lists)
             ctx.filters.act_filter = filter_filename
             ctx.view.getControl(FILTER_LABEL2).setLabel(tr(S.FILTER_NAME, ctx.filters.act_filter))
@@ -190,12 +184,9 @@ def filter_content(ctx, which_content):
     else:
         contentlist = FILTER_CONTENT_LIST_INACTIVE
 
-    # get actual category
     filter_category_name = ctx.filters.act_filter_category
-    # get db id for actual content entry
     filter_content_id = ctx.view.getControl(contentlist).getSelectedItem().getLabel2()
 
-    # update internal list
     if which_content == 'active':
         xbmc.log(f"UMSA gui: filter_content: remove: {filter_content_id}")
         ctx.filters.filter_lists[filter_category_name].remove(filter_content_id)
@@ -203,7 +194,6 @@ def filter_content(ctx, which_content):
         xbmc.log(f"UMSA gui: filter_content: append: {filter_content_id}")
         ctx.filters.filter_lists[filter_category_name].append(filter_content_id)
 
-    # update the lists
     set_filter_content(ctx, filter_category_name, update=which_content)
 
 
@@ -230,7 +220,6 @@ def set_filter_content(ctx, cat, update=None, focus_lists=True):
             ctx.view.getControl(FILTER_CONTENT_LIST_INACTIVE).getSelectedItem().getLabel2()
         )
 
-    # partition entries into active and inactive lists
     lists = build_filter_lists(ctx.filters.filter_lists, cat, ctx.services.ggdb.games)
     active = [
         xbmcgui.ListItem(f"{entry['name']} ({entry['count']})", entry['id'])
@@ -253,7 +242,6 @@ def set_filter_content(ctx, cat, update=None, focus_lists=True):
                 f_select = index
                 break
 
-    # reset lists and refill
     ctx.view.setFocus(ctx.view.getControl(FILTER_CATEGORY_LIST))
     ctx.view.getControl(FILTER_CONTENT_LIST_ACTIVE).reset()
     ctx.view.getControl(FILTER_CONTENT_LIST_INACTIVE).reset()
@@ -262,7 +250,6 @@ def set_filter_content(ctx, cat, update=None, focus_lists=True):
     ctx.view.getControl(FILTER_LABEL).setLabel(category_label(cat))
     ctx.filters.act_filter_category = cat
 
-    # set selected items and focus
     if update == 'active':
         if f_element == len(active):
             f_element -= 1

@@ -1,8 +1,4 @@
-"""GUI-side emulator launch orchestration.
-
-Extracted from UMSA.run_emulator to separate launch workflow
-from GUI lifecycle and control wiring.
-"""
+"""GUI-side emulator launch workflow: preparation, run, status and notifications."""
 
 import os
 import time
@@ -24,7 +20,14 @@ from umsa_gui.strings import tr
 
 @dataclass
 class LaunchCtx:
-    # data
+    """Data and callbacks one emulator launch needs.
+
+    Attributes:
+        wait: Abort-aware wait (``umsa_core.abort.Wait``); True when Kodi shuts down.
+        on_shutdown: Called once after a shutdown request ended the launch.
+        detached: Set when Kodi shut down while the emulator ran; it keeps running.
+    """
+
     actset: dict = None
     emu_infos: dict = None
     emulation: Any = None
@@ -36,7 +39,6 @@ class LaunchCtx:
     emulation_start: int = 0
     playvideo: bool = False
 
-    # callbacks
     stop_screensaver: Callable[[], None] = lambda: None
     get_screensaver_mode: Callable[[], str] = lambda: 'no'
     set_emulator_running: Callable[[bool], None] = lambda flag: None
@@ -45,11 +47,8 @@ class LaunchCtx:
     add_or_update_emu_output: Callable[[str, str, int, list], None] = lambda out, err, code, args: None
     notify_final: Callable[[str, str, str], None] = lambda notif, name, mode: None
     sleep: Callable[[int], None] = lambda ms: None
-    # abort-aware wait (umsa_core.abort.Wait): True when Kodi shuts down
     wait: Callable[[int], bool] = lambda ms: False
-    # called once after a shutdown request ended the launch (closes the GUI)
     on_shutdown: Callable[[], None] = lambda: None
-    # set when Kodi shut down while the emulator ran: it keeps running
     detached: bool = False
 
 
@@ -81,10 +80,9 @@ def _close_emu_dialog(ctx: LaunchCtx, reason: str) -> None:
 
 
 def _end_failed_launch(ctx: LaunchCtx) -> None:
-    """End a failed launch: stop the screensaver and close the dialog.
+    """Stop the screensaver and close the dialog of a failed launch.
 
-    The caller logged the error and tells the user next
-    (``error_notify.notify_error`` with the emulator name and the reason).
+    The caller logged the error and tells the user next.
     """
 
     ctx.stop_screensaver()
@@ -122,15 +120,12 @@ def _choose_savestate(ctx: LaunchCtx) -> bool:
 
 
 def _launch_emulator(ctx: LaunchCtx) -> None:
-    """Orchestrate emulator launch (non-retroplayer paths).
+    """Run the launch workflow of every emulator except RetroPlayer."""
 
-    Preserves existing behavior and error/cleanup semantics.
-    """
     emu_infos = ctx.emu_infos or {}
     launch_id = uuid4().hex[:8]
 
-    # stop playing mame vgm
-    # (random playback sits between two tracks with playvgm off)
+    # Random playback sits between two tracks with playvgm off.
     if (getattr(ctx.emulation, 'playvgm', False)
             or getattr(ctx.emulation, 'playrandomvgm', False)):
         try:
@@ -141,7 +136,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
                 level='warning')
         ctx.sleep(500)
 
-    # UI prep
     try:
         ctx.emu_dialog.create(
             tr(S.RUN_TITLE, emu_infos.get('name', '')), tr(S.RUN_WARM_UP))
@@ -151,7 +145,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
             level='warning')
     ctx.stop_screensaver()
 
-    # build emurun
     ctx.emulation.emurun = new_emurun(
         ctx.actset, ctx.ggdb, ctx.emulation_start, ctx.mame_dir, launch_id)
     log(
@@ -163,7 +156,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
         level='debug',
     )
 
-    # disk selection
     emurun_disks = ctx.emulation.emurun.get('disks') or []
     if emurun_disks and len(emurun_disks) > 1:
         select = []
@@ -196,10 +188,9 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
 
     exe = emu_infos.get('exe', '') or ''
 
-    # preparation: a failure is reported here and ends the launch (E-1)
+    # A preparation failure is reported here and ends the launch.
     error = None
     try:
-        # exodos
         if 'exodos' in exe:
             try:
                 ctx.emu_dialog.update(10, tr(S.RUN_SEARCHING_SHELLSCRIPT))
@@ -208,7 +199,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
                     f'UMSA gui: could not update emulator progress: {dialog_error}',
                     level='debug')
             ctx.emulation.prepare_exodos_run(emu_infos)
-        # marp
         elif exe == "marp":
             try:
                 ctx.emu_dialog.update(20, tr(S.RUN_DOWNLOAD_REPLAY))
@@ -217,10 +207,8 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
                     f'UMSA gui: could not update emulator progress: {dialog_error}',
                     level='debug')
             ctx.emulation.prepare_marp_run(emu_infos)
-        # mame
         elif exe == "mame":
             ctx.emulation.prepare_mame_run(ctx.ggdb, ctx.actset, dialog=ctx.emu_dialog)
-        # other emulator
         else:
             error = ctx.emulation.other_emulator(
                 emu_infos, sleep=ctx.sleep, dialog=ctx.emu_dialog,
@@ -241,7 +229,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
         _close_emu_dialog(ctx, 'CHD cancellation')
         return
     except Exception as prepare_error:  # noqa: BLE001 - reported to the user
-        # CHDExtractionError included
+        # Includes CHDExtractionError.
         log(
             f'UMSA gui: launch={launch_id} emulator preparation failed '
             f'for {ctx.actset.get("swl_name")!r}/'
@@ -275,7 +263,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
                 ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''),
                 reason_id=S.RUN_ROM_NOT_FOUND)
             return
-        # multiple extracted files
         if ('extract_files' in ctx.emulation.emurun and
                 len(ctx.emulation.emurun['extract_files']) > 1):
             try:
@@ -297,7 +284,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
                         f'UMSA gui: could not select extracted file: {error}',
                         level='warning')
 
-    # pause media
     try:
         if ctx.playvideo and ctx.player.isPlayingVideo():
             ctx.player.stop()
@@ -308,7 +294,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
             f'UMSA gui: could not pause media before emulator launch: {error}',
             level='warning')
 
-    # execute
     try:
         ctx.emu_dialog.update(50, tr(S.RUN_RUNNING))
     except Exception as error:
@@ -382,7 +367,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
             f'UMSA gui: could not pause media after emulator run: {error}',
             level='warning')
 
-    # average speed
     try:
         if "Average speed:" in out:
             rev = out[::-1]
@@ -399,7 +383,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
             f'UMSA gui: could not inspect emulator average speed: {error}',
             level='debug')
 
-    # exit code + output
     exit_code = None
     if uses_process_runner:
         try:
@@ -430,7 +413,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
                 level='warning')
         notif += f"\n{tr(S.RUN_SEE_OUTPUT)}"
 
-    # finalize status
     try:
         if emu_infos.get('exe') != "marp":
             if int(end - start) > 60:
@@ -459,7 +441,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
             f'UMSA gui: could not finalize emulator status: {error}',
             level='warning')
 
-    # final notify
     try:
         mode = ctx.get_screensaver_mode()
         ctx.notify_final(notif, emu_infos.get('name', ''), mode)

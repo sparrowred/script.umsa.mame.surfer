@@ -1,9 +1,8 @@
 """Control IDs, action codes and menu codes of the UMSA frontend.
 
-The control IDs are part of the contract with the Estuary skin XML
-(``umsa_estuary.xml``) and must not change without it. A control ID that only
-the skin uses stays here as documentation; every other constant is used by a
-frontend module (``tests/arch/test_gui_constants.py``).
+The control IDs are part of the contract with the skin XML
+(``umsa_estuary.xml``). A control ID that only the skin uses stays here as
+documentation; every other constant is used by a frontend module.
 """
 
 # DAT labels, defined once in Core by the parsers that write them
@@ -11,8 +10,7 @@ from umsa_core import dat_parser as _dat
 from umsa_core.exodos_parser import DAT_FILE as _DAT_EXODOS
 from umsa_core.gb64_scanner import DAT_FILE as _DAT_GB64
 
-# Action codes
-# See guilib/Key.h
+# Action codes of Kodi (guilib/Key.h)
 ACTION_CANCEL_DIALOG = (9, 10, 51, 92, 110)
 ACTION_MOVEMENT_LEFT = (1,)
 ACTION_MOVEMENT_RIGHT = (2,)
@@ -33,7 +31,6 @@ GAMELIST_SETTLE_DELAY = 0.3
 # handler ended was queued while that handler ran (held key) and is dropped
 ACTION_BACKLOG_THRESHOLD = 0.02
 
-# ControlIds
 SERIES_LABEL = 2301
 COMPILATION_LABEL = 2302
 MEDIA_LABEL = 2303
@@ -141,7 +138,6 @@ FILTER_OPTION_INVERT = 'invert'
 FILTER_KEY_LOAD = 'load_filter'
 FILTER_KEY_SAVE = 'save_filter'
 
-# menu
 M_MACHINE = 21
 M_ALLEMUS = 22
 M_SERIES = 3

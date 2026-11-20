@@ -79,7 +79,6 @@ def update(ctx, what, core_data_paths):
 
     settings_folder = core_data_paths.filters_dir
 
-    # update umsa.db
     if what == 'db':
 
         progress_dialog = xbmcgui.DialogProgress()
@@ -93,6 +92,8 @@ def update(ctx, what, core_data_paths):
             return False
 
         def progress(percent, title, message):
+            """Show the download progress; raise ``_DownloadCancelled`` on cancel."""
+
             if progress_dialog.iscanceled():
                 raise _DownloadCancelled()
             if message is None:
@@ -114,7 +115,7 @@ def update(ctx, what, core_data_paths):
 
         if cancelled or failure is not None:
             progress_dialog.close()
-            # the old umsa.db is unchanged, reopen it
+            # The old umsa.db is still in place: reopen it.
             try:
                 if ctx.services.ggdb:
                     ctx.services.ggdb.open_db(settings_folder)
@@ -130,12 +131,10 @@ def update(ctx, what, core_data_paths):
                 error_notify.notify_error(ctx.services.dialog, S.DB_TITLE, error=failure)
             return False
 
-        # re-connect to db
         try:
             if ctx.services.ggdb:
                 progress_dialog.update(100, tr(S.DB_REOPENING))
                 ctx.services.ggdb.open_db(settings_folder)
-            # first run
             else:
                 ctx.services.ggdb = DBMod(
                     settings_folder,
@@ -150,7 +149,6 @@ def update(ctx, what, core_data_paths):
         progress_dialog.close()
         return True
 
-    # scan support files / eXoDOS / GameBase64 / artwork
     elif what in ('dat', 'exo', 'gb64', 'art'):
         ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
 
@@ -200,8 +198,6 @@ def update(ctx, what, core_data_paths):
             return
 
         cancelled = _cancel_pressed(ctx.services.progress_dialog)
-        # Scanner workflows now write directly to the authoritative source databases
-        # (artwork.db, dat.db). No post-scan synchronization copy is needed.
         try:
             ctx.services.progress_dialog.close()
         except Exception as error:

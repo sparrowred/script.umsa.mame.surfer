@@ -1,9 +1,9 @@
 """Requests from Kodi's monitor callbacks, run only while no handler runs.
 
 Kodi delivers ``Monitor.onNotification`` also in the middle of a running
-window handler (inside every ``xbmc.sleep`` / ``waitForAbort``, for example
-while an emulator runs). A request that closes the window or selects another
-software must not run there: it is queued and handled once the window is idle.
+window handler (inside every ``xbmc.sleep`` / ``waitForAbort``). A request that
+closes the window or selects another software is queued and handled once the
+window is idle.
 """
 
 import threading

@@ -1,15 +1,9 @@
 """Kodi RetroPlayer launch: find the ROM, prepare the file to play, start.
 
-The file RetroPlayer gets follows the setting ``rom_cache``:
-
-* software lists UMSA has to rebuild (``rom_finder.EXTENSIONS``: joined and
-  renamed ROM files) and Gamebase64 archives are always extracted into the
-  ROM temp folder;
-* everything else is played from its original path, or - with the ROM cache
-  switched on - from a copy in the cache (``umsa_core.rom_cache``).
-
-``RetroplayerCtx`` is the context of a RetroPlayer start: what it needs from
-the window.
+Software lists UMSA has to rebuild (``rom_finder.EXTENSIONS``) and Gamebase64
+archives are always extracted into the ROM temp folder; everything else is
+played from its original path, or from a copy in the cache when the setting
+``rom_cache`` is on (``umsa_core.rom_cache``).
 """
 
 import os
@@ -34,25 +28,26 @@ GB64_INFO_FILE = 'VERSION.NFO'
 
 @dataclass
 class RetroplayerCtx:
-    """What a RetroPlayer start needs from the window."""
+    """What a RetroPlayer start needs from the window.
 
-    # data
+    Attributes:
+        rom_cache: The ``rom_cache`` setting; ``cache_layout`` holds the cache folders.
+        wait: Abort-aware wait (``umsa_core.abort.Wait``); None means Core's default.
+        exit: Closes the add-on (RetroPlayer takes over, or Kodi shuts down).
+    """
+
     actset: dict = None
     emulation: Any = None
     ggdb: Any = None
     emu_dialog: Any = None
     dialog: Any = None
     player: Any = None
-    # setting rom_cache and the cache folders (umsa_core.rom_cache)
     rom_cache: bool = False
     cache_layout: Any = None
 
-    # abort-aware wait (umsa_core.abort.Wait); None: Core's default wait
     wait: Any = None
 
-    # callbacks
     stop_screensaver: Callable[[], None] = lambda: None
-    # closes the add-on (RetroPlayer takes over, or Kodi shuts down)
     exit: Callable[[], None] = lambda: None
 
 
@@ -68,7 +63,7 @@ def _close(ctx):
 
 
 def _fail(ctx, error=None, reason_id=None):
-    """Close the start and tell the user (``umsa_gui.error_notify``)."""
+    """Close the start and tell the user."""
 
     _close(ctx)
     error_notify.notify_error(
@@ -124,7 +119,6 @@ def run_retroplayer(ctx):
         xbmc.log(f"UMSA gui: could not create emulator progress dialog: {error}",
                  xbmc.LOGWARNING)
 
-    # the run state other starts build in the launcher
     ctx.emulation.emurun = new_emurun(ctx.actset, ctx.ggdb, 0, '')
     try:
         playfile = prepare_playfile(ctx)

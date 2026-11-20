@@ -108,9 +108,7 @@ def gamelist_click(ctx):
 
     xbmc.log(f"UMSA gui: gamelist_click: what {what}, list_id {list_id}, kind {kind}, select_label {select_label}")
 
-    # prev or next
     if list_id in ('prev', 'next'):
-        # get prev/next results
         if list_id == 'prev':
             sid = int(ctx.view.getControl(GAME_LIST).getListItem(1).getLabel2())
         else:
@@ -118,9 +116,7 @@ def gamelist_click(ctx):
             sid = int(ctx.view.getControl(GAME_LIST).getListItem(size - 2).getLabel2())
         gamelist, pos, _result_count = ctx.services.ggdb.gamelist.execute_statement(
             software_id=sid, prevnext=list_id)
-        # create list
         list_items = gamelist_workflows.list_items(gamelist)
-        # show
         ctx.view.getControl(GAME_LIST).reset()
         ctx.view.getControl(GAME_LIST).addItems(list_items)
         ctx.view.getControl(GAME_LIST).selectItem(pos)
@@ -143,7 +139,6 @@ def gamelist_click(ctx):
             gamelist_workflows.popup_gamelist(ctx.gamelist, entries, tr(S.LIST_SERIES))
         return
 
-    # close window
     ctx.listing.enter = True
     ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
 
@@ -154,10 +149,8 @@ def gamelist_click(ctx):
             emulator_setup.get_diff_emulator(ctx.emulator)
         else:
             ctx.run_emulator(dict(ACTION_EMULATORS[list_id]))
-    # emulator run
     elif what == "emu_conn":
         ctx.run_emulator(ctx.services.ggdb.emulators.get_emulator(emu_conn_id=list_id))
-    # change/delete emulator
     elif what == "emu":
         if (ctx.services.dialog.yesno(
                 tr(S.EMU_TITLE, select_label), tr(S.EMU_WHAT_TO_DO),
@@ -171,44 +164,35 @@ def gamelist_click(ctx):
         else:
             emulator_setup.configure_emulator(ctx.emulator,
                 emu_info=ctx.services.ggdb.emulators.get_emulator(emu_id=list_id), reconfigure=True)
-    # set machine for swl
     elif kind == KIND_MACHINES:
         ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
         ctx.listing.enter = True
-        # get info from db
         machine_name, machine_label = ctx.services.ggdb.games.get_machine_name(list_id)
         # save machine for set in self.info
         ctx.software.actset['machine_name'] = machine_name
         ctx.software.actset['machine_label'] = machine_label
         # scanned cabinet of the new machine (own artwork first)
         ctx.software.machine_cabinets.update(ctx.services.ggdb.art_queries.get_machine_cabinets([machine_name]))
-        # set new image and machine label
         ctx.view.getControl(SYSTEM_WRAPLIST).getSelectedItem().setArt(
             {'icon': artwork_presenter.get_machine_pic(ctx.artwork, ctx.software.actset)})
         ctx.view.getControl(SET_LIST).getSelectedItem().setProperty(
             'Machine', machine_label)
-    # play media
     elif kind == KIND_MEDIA:
-        # video
         if list_id[-3:] == 'mp4':
             try:
                 list_item = xbmcgui.ListItem(select_label)
                 ctx.services.player.play(list_id, listitem=list_item, windowed=True)
             except Exception as error:  # noqa: BLE001 - reported to the user
                 _report(ctx, S.MEDIA_VIDEO_FAILED, f'video {list_id!r}', error)
-        # pdf viewer
         elif list_id[-3:] == 'pdf':
             open_manual(ctx, list_id)
-        # marp
         elif list_id[-3:] == 'zip':
             emulator_setup.marp_replayer(ctx.emulator, dl_file=list_id, set_name=what)
-        # vgm
         elif what == "vgm":
             try:
                 _play_vgm(ctx, list_id)
             except Exception as error:  # noqa: BLE001 - reported to the user
                 _report(ctx, S.VGM_FAILED, f'VGM {list_id!r}', error)
-        # youtube
         elif what == "yt":
             try:
                 ctx.services.player.play(
@@ -216,7 +200,6 @@ def gamelist_click(ctx):
                     windowed=True)
             except Exception as error:  # noqa: BLE001 - reported to the user
                 _report(ctx, S.MEDIA_YOUTUBE_FAILED, f'youtube video {list_id!r}', error)
-        # search marp, youtube
         elif what == ENTRY_SEARCH and list_id == SEARCH_YOUTUBE:
             yt_search_url = "plugin://plugin.video.youtube/kodion/search/query/?category_label=REPLACE&incognito=True&q=REPLACE&type=video"
             try:
@@ -236,7 +219,6 @@ def gamelist_click(ctx):
                     _report(ctx, S.MARP_FAILED, 'MARP search', error)
                     return
             gamelist_workflows.update_gamelist(ctx.gamelist, M_MEDIA)
-    # select new software
     else:
         xbmc.log(f"UMSA gui: gamelist_click: software id={list_id}")
         software_id = int(list_id)
@@ -248,7 +230,7 @@ def gamelist_click(ctx):
 
 
 def _report(ctx, title_id, what, error):
-    """Log a failed media action with its traceback and tell the user (E-1)."""
+    """Log a failed media action with its traceback and tell the user."""
 
     log(f'UMSA gui: {what} failed: {error}\n{traceback.format_exc()}', level='error')
     error_notify.notify_error(ctx.services.dialog, title_id, error=error)
@@ -258,7 +240,7 @@ def _play_vgm(ctx, list_id):
     """Let the user pick a track of the VGM set ``list_id`` and play it.
 
     A refused start (``play_vgm`` returns False: a playback runs) stays
-    silent (C-M9).
+    silent.
     """
 
     vgm_zipfile = ctx.services.emulation.find_roms('vgmplay', list_id)
@@ -330,7 +312,6 @@ def gamelist_context(ctx):
 
     xbmc.log(f"UMSA gui: gamelist_context: what {what}, list_id {list_id}, label {label}")
 
-    # reconfigure/remove connection
     if what == "emu_conn":
         if ctx.services.dialog.yesno(
                 tr(S.EMU_TITLE, label), tr(S.EMU_WHAT_TO_DO),
@@ -347,6 +328,5 @@ def gamelist_context(ctx):
             xbmc.log(f'UMSA gui: {dict(ctx.services.ggdb.emulators.get_emulator(emu_conn_id=list_id))}')
             emulator_setup.configure_emulator(ctx.emulator,
                 emu_info=ctx.services.ggdb.emulators.get_emulator(emu_conn_id=list_id), reconfigure=True)
-    # switch filter
     else:
         gamelist_workflows.gamelist_switch_filter(ctx.gamelist)

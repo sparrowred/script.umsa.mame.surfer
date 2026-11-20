@@ -63,7 +63,7 @@ def run_startup_import(ctx):
                 tr(S.IMPORT_TITLE), tr(S.IMPORT_NOTHING),
                 xbmcgui.NOTIFICATION_INFO, 3000, False)
     elif result.status == 'completed_discards':
-        # Previously completed but with new discards - still show the discard notification
+        # Completed earlier, but with new discards: show the discard notification.
         ctx.services.dialog.notification(
             tr(S.IMPORT_TITLE),
             tr(S.IMPORT_DISCARDED, ', '.join(result.discarded)),

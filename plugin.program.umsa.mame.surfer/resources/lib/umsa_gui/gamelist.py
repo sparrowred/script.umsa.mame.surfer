@@ -201,7 +201,7 @@ def _open_list(ctx, item):
 
 
 def update_gamelist(ctx, item, focus=True, year_span=None):
-    """Update gamelist
+    """Fill the game list for the menu code ``item``.
 
     ``focus=False`` is the preview of the list-mode submenu: the list is
     filled while the focus stays in the submenu, a single hit is listed
@@ -234,12 +234,10 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
     if new_term is None:
         _open_list(ctx, item)
 
-    # without list popup
     if item == M_MEDIA:
         media_list.choose_media(ctx.media)
         return
 
-    # show loading status (popup title and status line)
     if new_term is None:
         ctx.view.getControl(GAME_LIST_LABEL).setLabel(tr(S.LOADING))
     ctx.view.getControl(LABEL_STATUS).setLabel(tr(S.LOADING))
@@ -320,12 +318,10 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
         tr(S.QUERY_TOOK, f'{(time2-time1)*1000:.0f}')
     )
 
-    # now show gamelist with gathered info from above
     popup_gamelist(ctx,
         results, gl_label, pos=pos, sort=use_filter, options=gl_options,
         kind=LIST_KINDS.get(item, KIND_SOFTWARE), focus=focus)
     ctx.listing.listmode_shown = item
-    # build submenu with lists in it
     if focus:
         menu.build_sublist_menu(ctx.menu, item)
 
@@ -426,7 +422,6 @@ def gamelist_move(ctx, pos=None, force=False):
         gamelist_item = control.getSelectedItem()
     else:
         gamelist_item = control.getListItem(pos) if 0 <= pos < control.size() else None
-    # check if we have an item
     if not gamelist_item:
         xbmc.log("UMSA gui: gamelist_move: no selected item = return")
         return
@@ -446,11 +441,9 @@ def gamelist_move(ctx, pos=None, force=False):
         else:
             xbmc.log(f"UMSA gui: gamelist_move: pos {pos}: text already there = return")
         return
-    # get snap, machines
     xbmc.log(f"UMSA gui: gamelist_move: pos {pos}: db fetch snap, machines for {gamelist_id}")
     snap = ctx.services.ggdb.art_queries.get_artwork_by_software_id(
         gamelist_id, 'snap', ctx.settings.artwork_source_roots())
-    # set info to gamelist item
     if snap[0]:
         gamelist_item.setArt({'icon': snap[0]})
         gamelist_item.setProperty('snap', snap[0])

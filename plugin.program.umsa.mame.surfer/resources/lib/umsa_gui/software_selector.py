@@ -1,9 +1,8 @@
 """Software, set and machine selection of the UMSA frontend.
 
-``select_software`` is the central display routine: it loads the sets of a
-software, fills the skin controls and starts the optional intro video or VGM.
-``remember_and_select`` adds the software to the history, which lives in
-memory and is persisted in ``status.db``.
+``select_software`` loads the sets of a software, fills the skin controls and
+starts the optional intro video or VGM. ``remember_and_select`` adds it to the
+history (in memory, persisted in ``status.db``).
 """
 
 import time
@@ -59,7 +58,6 @@ def fill_set_list(ctx, pos):
         label = ""
         list_item = xbmcgui.ListItem()
 
-        # set label
         if i['category'] != 'Not Classified' or i['nplayers'] != '???':
             if gamedetail:
                 label = "{} - {}, {}".format(
@@ -72,22 +70,18 @@ def fill_set_list(ctx, pos):
         elif gamedetail:
             label = f'{gamedetail}'
 
-        # add swl when not mame
         if i['swl_name'] != 'mame':
             label = f'{label} ({i["swl_name"]})'
 
-        # add * as a sign for a clone
         clone = ''
         if i['clone']:
             clone = '*'
 
-        # add count to label
         if length > 1:
             label = f'{label} ({clone}{count:d}/{length:d})'
 
         list_item.setLabel(label)
 
-        # set other labels in skin over setlist
         list_item.setProperty('Titel', gamename)
         list_item.setProperty('Year', i['year'])
         list_item.setProperty('Maker', i['publisher'])
@@ -113,7 +107,6 @@ def select_software(ctx, software_id, set_id=None):
     time1 = time.time()
     xbmc.log(f"UMSA gui: select_software: id = {software_id}")
 
-    # stop video
     if ctx.settings.playvideo and ctx.services.player.isPlayingVideo() and not ctx.software.already_playing:
         ctx.services.player.stop()
     elif ctx.services.emulation.playintrovgm:
@@ -122,7 +115,7 @@ def select_software(ctx, software_id, set_id=None):
 
     ctx.view.getControl(LABEL_STATUS).setLabel(tr(S.LOADING_SOFTWARE))
 
-    # get infos (without a set the call keeps its historical shape)
+    # Without a set id all sets of the software are loaded.
     if set_id is None:
         details = ctx.services.ggdb.software.get_all_for_software(software_id)
     else:
@@ -134,7 +127,6 @@ def select_software(ctx, software_id, set_id=None):
      ctx.software.all_dat,
      ctx.software.all_art) = details
 
-    # error if no info
     if len(all_info) == 0:
         xbmc.log(f"UMSA gui: select_software: ERROR: software id={software_id}", xbmc.LOGERROR)
         ctx.services.dialog.notification(
@@ -173,12 +165,10 @@ def select_software(ctx, software_id, set_id=None):
     ctx.software.machine_cabinets = ctx.services.ggdb.art_queries.get_machine_cabinets(
         {machine_set_name(set_info) for machine in ctx.software.info for set_info in machine})
 
-    # fill SET_LIST
     ctx.view.getControl(SYSTEM_WRAPLIST).reset()
     fill_set_list(ctx, pos_machine)
     ctx.view.getControl(SET_LIST).selectItem(pos_set)
 
-    # fill MACHINE_WRAPLIST
     list_items = []
     for count, i in enumerate(ctx.software.info):
 
@@ -187,7 +177,6 @@ def select_software(ctx, software_id, set_id=None):
         if pos_machine == count:
             set_no = pos_set
 
-        # set picture
         list_item = xbmcgui.ListItem()
         list_item.setArt({'icon': artwork_presenter.get_machine_pic(ctx.artwork, use_set=i[set_no])})
         list_items.append(list_item)
@@ -195,7 +184,6 @@ def select_software(ctx, software_id, set_id=None):
     ctx.view.getControl(SYSTEM_WRAPLIST).addItems(list_items)
     ctx.view.getControl(SYSTEM_WRAPLIST).selectItem(pos_machine)
 
-    # set border for machines
     if no_machines == 1:
         ctx.view.getControl(SYSTEM_BORDER).setWidth(186)
         ctx.view.getControl(SYSTEM_BORDER).setImage("border1.png")
@@ -230,7 +218,6 @@ def select_software(ctx, software_id, set_id=None):
         ctx.view.getControl(SYSTEM_WRAPLIST).setWidth(no_machines * 180)
 
     ctx.view.getControl(TEXTLIST).reset()
-    # search local snaps
     artwork_presenter.create_artworklist(ctx.artwork)
 
     # Keep database-linked VGM sets available even when hidden from the machine list.
@@ -285,10 +272,8 @@ def select_software(ctx, software_id, set_id=None):
             ctx.services.dialog.notification(tr(S.VGM_INTRO), tr(S.VGM_PLAYING, play_vgm),
                 xbmcgui.NOTIFICATION_INFO, 3000, False)
 
-    # show artwork and dat info
     artwork_presenter.show_artwork(ctx.artwork)
 
-    # set indicators
     if ctx.software.vidman == (0, 0):
         ctx.view.getControl(MEDIA_LABEL).setVisible(False)
     else:
@@ -380,7 +365,6 @@ def remember_and_select(ctx, software_id, set_id=None):
 
     A failed display (empty `select_software`) must not leave a phantom
     entry: the in-memory insert is rolled back and nothing is persisted.
-    Pointer semantics match the previous insert-and-advance callers.
 
     ``set_id`` (search result) selects that set. A software that is shown
     already is reloaded only for another set; the history stays as it is.

@@ -34,7 +34,6 @@ class MediaCtx:
 def choose_media(ctx):
     """Dialog to choose media for playing."""
 
-    # labels in list
     media_list = []
     video = [{'name': tr(S.MEDIA_VIDEOS), 'id': '0', 'year': '', 'maker': ''}]
     manual = [{'name': tr(S.MEDIA_MANUALS), 'id': '0', 'year': '', 'maker': ''}]
@@ -50,7 +49,6 @@ def choose_media(ctx):
         for title, vgmitem in titled:
             vgm.append({'name': title, 'id': "vgm::" + vgmitem, 'year': '', 'maker': ''})
     xbmc.log(f"UMSA gui: choose media - vgmlist {vgm}", xbmc.LOGDEBUG)
-    # get media
     for j in ctx.software.info:
         for i in j:
             if 'video' in i:
@@ -69,7 +67,6 @@ def choose_media(ctx):
                      'maker': ''
                      }
                     )
-    # get youtube videos
     media = ctx.services.ggdb.status.get_further_media(ctx.software.actset['id'])
     if media and media['youtube']:
         yt_list = [{'name': tr(S.MEDIA_YOUTUBE), 'id': YOUTUBE_SEARCH_ID,

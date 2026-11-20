@@ -1,13 +1,10 @@
 """Localized texts of the UMSA frontend.
 
-Every text the frontend shows comes from ``resources/language/*/strings.po``;
-the constants below name the string ids (range 32300-32599). ``tr()``
-returns the text in the language of Kodi and fills the ``{0}``, ``{1}``
-placeholders. Texts are for the eyes only: handlers dispatch on keys
-(see ``constants``), never on a translated text.
-
-``tests/arch/test_localized_strings.py`` keeps this module and the English
-``strings.po`` in step.
+Every text comes from ``resources/language/*/strings.po``; the constants name
+the string ids (range 32300-32599) and must stay in step with the English
+``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
+``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
+translated text.
 """
 
 import xbmc
@@ -225,8 +222,8 @@ MANUAL_TITLE = 32559
 MANUAL_NO_VIEWER = 32560
 MANUAL_VIEWER_FAILED = 32561  # Could not start the PDF viewer: {0}
 
-# error notifications (E-1, umsa_gui.error_notify): heading = what failed,
-# message = ERR_SEE_LOG with a REASON_* text
+# error notifications (umsa_gui.error_notify): heading = what failed,
+# message: ERR_SEE_LOG with a REASON_* text
 ERR_SEE_LOG = 32562  # {0} - see kodi.log ({0}: one of the REASON_* texts)
 ERR_UNEXPECTED_TITLE = 32563
 RUN_START_FAILED = 32564  # {0} could not start

@@ -1,9 +1,7 @@
 """Emulator configuration and MARP replay handling.
 
-The dialogs for a new or existing emulator and the replay download live here;
-starting the emulator itself stays in ``gui.py`` (``EmulatorSetupCtx.run_emulator``)
-because it is the dispatcher between MAME, the Kodi retroplayer and the MARP
-replayer.
+Starting the emulator stays in ``gui.py`` (``EmulatorSetupCtx.run_emulator``):
+it dispatches between MAME, the Kodi retroplayer and the MARP replayer.
 """
 
 import os
@@ -170,12 +168,10 @@ def configure_emulator(ctx, emu_info=None, reconfigure=False):
     # stored option indexes stay valid even when an old entry held -1
     emu_info['zip'] = emu_info['zip'] if emu_info['zip'] in (0, 1) else 0
     emu_info['mode'] = emu_info['mode'] if emu_info['mode'] in (0, 1, 2) else 0
-    # save to db
     if ctx.software.actset['swl_name'] == "mame":
         ctx.services.ggdb.emulators.save_emulator(emu_info, reconfigure, source=ctx.software.actset['source'])
     else:
         ctx.services.ggdb.emulators.save_emulator(emu_info, reconfigure, swl_name=ctx.software.actset['swl_name'])
-    # run
     if not reconfigure:
         ctx.run_emulator(emu_info)
 
@@ -210,7 +206,7 @@ def marp_replayer(ctx, dl_file=None, set_name=None, random=None):
                     i['gamename'], i['player'], i['rank'], i['percentage'], i['points']))
             ret = ctx.services.dialog.select(
                 tr(S.MARP_SELECT_REPLAY, rand_version), marp_list, useDetails=True)
-            # select() returns -1 on cancel; index 0 is a valid choice
+            # A cancelled select() returns -1; index 0 is a valid choice.
             if ret < 0:
                 return
             dl_file = all_marps[ret]['download']
