@@ -1,12 +1,8 @@
 """Localized texts of the UMSA screensaver.
 
-The notifications of the screensaver come from
-``resources/language/*/strings.po`` of the screensaver add-on; the constants
-below name the string ids (range 32300-32399, the settings use 30xxx/320xx).
-``tr()`` returns the text in the language of Kodi.
-
-``tests/arch/test_localized_strings.py`` keeps this module and the English
-``strings.po`` in step.
+The constants name the string ids of ``resources/language/*/strings.po``
+(range 32300-32399, the settings use 30xxx/320xx); ``tr()`` returns the text
+in Kodi's language. Every constant must exist in the English ``strings.po``.
 """
 
 import xbmc
@@ -14,7 +10,6 @@ import xbmcaddon
 
 ADDON_ID = 'screensaver.umsa.mame.surfer'
 
-# notifications
 NOTIFICATION_HEADING = 32300
 NO_ARTWORK = 32301
 NO_USABLE_ARTWORK = 32302
@@ -33,7 +28,7 @@ def tr(string_id, *args):
     try:
         return text.format(*args)
     except (IndexError, KeyError, ValueError) as error:
-        # a broken translation must not stop the screensaver
+        # A broken translation must not stop the screensaver.
         xbmc.log(
             f"UMSA Screensaver: text {string_id} has bad placeholders: {error}",
             xbmc.LOGWARNING)

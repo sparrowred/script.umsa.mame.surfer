@@ -1,12 +1,9 @@
 """The video mode of the screensaver.
 
-One loop drives the whole video mode. It runs inside ``Saver.onInit``
-like the render loop of the image modes and is the only place that waits
-(``kodi.sleep``): Kodi delivers the player callbacks and the actions in
-that wait. The player callbacks only put events into a queue, so they
-return at once and never nest; the loop takes the events, feeds the
-playlist, fades the labels and asks for Kodi's abort request on every
-pass - also for a video that never reports its duration.
+One loop drives the video mode inside ``Saver.onInit`` and is the only place
+that waits (``kodi.sleep``): Kodi delivers the player callbacks and actions
+there. The callbacks only queue events; the loop takes them, feeds the
+playlist, fades the labels and checks Kodi's abort request on every pass.
 """
 
 from time import monotonic
@@ -16,13 +13,12 @@ from . import strings as S
 from .constants import INFO_DETAIL, INFO_LABEL, MODE_VIDEOS, PIC_MACHINE
 from .strings import tr
 
-# Poll interval of the video loop (ms)
+# Milliseconds.
 WAIT_POLL_INTERVAL = 250
 
-# Maximum time the label fading waits for the duration of a video (s)
+# Seconds the label fading waits for the duration of a video.
 VIDEO_STARTUP_TIMEOUT = 15.0
 
-# Player events the callbacks put into the queue
 EVENT_STARTED = 'started'
 EVENT_ENDED = 'ended'
 
@@ -30,8 +26,8 @@ EVENT_ENDED = 'ended'
 def label_times(total_time):
     """Return ``(show_at, hide_at)`` in seconds for a video length.
 
-    The label appears a few seconds after the start and disappears
-    shortly before the end of the video.
+    The label appears a few seconds after the start and disappears shortly
+    before the end.
     """
 
     if total_time > 28:
@@ -42,12 +38,11 @@ def label_times(total_time):
 
 
 class VideoLabels:
-    """Fades the game info in and out while a video plays.
+    """Fade the game info in and out while a video plays.
 
-    A small state machine the video loop ticks: after ``start()`` it waits
-    until the player reports the duration of the video, then it sets the
-    labels and fades them by the monotonic clock. A video that never
-    reports a duration leaves the labels hidden.
+    A state machine ticked by the video loop: after ``start()`` it waits for
+    the duration of the video, then sets the labels and fades them. A video
+    that never reports a duration leaves the labels hidden.
     """
 
     IDLE = 'idle'
@@ -60,7 +55,6 @@ class VideoLabels:
         self.kodi = kodi
         self._clock = clock
         self.state = self.IDLE
-        # the playback instance the labels belong to
         self._instance = None
         self._since = 0.0
         self._show_at = 0
@@ -77,11 +71,7 @@ class VideoLabels:
         self.state = self.WAITING
 
     def stop(self, instance):
-        """End the labels of the video ``instance``.
-
-        The end of an older video does not touch the labels of the video
-        that plays now.
-        """
+        """End the labels of the video ``instance``; an older video is ignored."""
 
         if instance == self._instance:
             self.state = self.IDLE
@@ -90,7 +80,7 @@ class VideoLabels:
         try:
             return int(self.player.getTotalTime())
         except (TypeError, ValueError, RuntimeError):
-            # RuntimeError: Kodi is not playing (anymore)
+            # Kodi is not playing (anymore).
             return 0
 
     def _begin(self, total_time):
@@ -109,7 +99,6 @@ class VideoLabels:
             saver.overlay_control(PIC_MACHINE).setImage(tag.getTrailer())
             saver.show_left_art(tag.getDirector(), left_art.ARTWORK)
         except RuntimeError:
-            # the playback ended meanwhile: nothing to label
             self.state = self.IDLE
             return
         self._since = self._clock()
@@ -142,11 +131,9 @@ class VideoLabels:
 class VideoSession:
     """Drives the video mode of one screensaver session.
 
-    ``run()`` returns when the video mode is over: the saver was stopped
-    (``saver.running == 'no'``), the timed mode switch continues with
-    ``next_mode``, or the videos ran out and the saver already switched to
-    an artwork mode (``saver.running`` is that mode, ``next_mode`` stays
-    ``None``).
+    ``run()`` returns when the saver was stopped, the timed mode switch
+    continues with ``next_mode``, or the videos ran out and the saver
+    already switched to an artwork mode (``next_mode`` stays ``None``).
     """
 
     def __init__(self, saver, kodi, clock=monotonic):
@@ -156,16 +143,14 @@ class VideoSession:
         self._labels = VideoLabels(saver, saver.parent.player, kodi, clock)
 
     def _start(self):
-        """Queue the screensaver videos and start the playback.
+        """Queue two videos and start the playback.
 
         Returns ``False`` when no video was available at all.
         """
 
         saver = self.saver
-        # leftovers of a previous session must not pile up
         saver.cleanup_temp_videos()
-        # a video mode entered by the timed mode switch starts with the
-        # screensaver's own empty playlist, not with the old videos
+        # A video mode entered by the timed mode switch must not replay old videos.
         saver.playlist.clear()
         saver._video_playlist_urls = []
         queued = 0
@@ -175,18 +160,13 @@ class VideoSession:
             self.kodi.log("UMSA SSaver: no screensaver videos available", self.kodi.LOGWARNING)
             return False
         saver._playback_owned = True
-        # mute (or stop a running VGM) before the playback starts
         saver.mute_videos()
         saver.parent.player.play(saver.playlist)
         saver.mark_video_start()
         return True
 
     def _fall_back(self, message):
-        """Leave the video mode because the database holds no video.
-
-        The user is told and the saver continues with an artwork mode
-        whose artwork is available; without any artwork it stops.
-        """
+        """Notify the user and continue with an artwork mode; without artwork stop."""
 
         saver = self.saver
         saver.notify_user(message)
@@ -202,16 +182,14 @@ class VideoSession:
 
         saver = self.saver
         self._labels.stop(instance)
-        # the extracted file of the video that ended is not needed anymore
         saver.release_playing_video()
         if saver.video_teardown:
             return
         if saver.video_drain_done():
-            # the last queued video ended with the playlist
             self.next_mode = saver.end_video_drain()
             return
         if saver.video_mode_expired() and saver.start_video_drain():
-            # queue nothing: the video Kodi just started is the last
+            # Queue nothing: the video Kodi just started is the last.
             return
         self.kodi.log("UMSA SSaver Player: add video to playlist", self.kodi.LOGINFO)
         if not saver.add_video_to_playlist():
@@ -220,7 +198,6 @@ class VideoSession:
     def _handle(self, event):
         kind, instance, playing_file = event
         if kind == EVENT_STARTED:
-            # remember the extracted file of the video that plays now
             self.saver.note_playing_video(playing_file)
             self._labels.start(instance)
         elif kind == EVENT_ENDED:
@@ -237,7 +214,6 @@ class VideoSession:
         player = saver.parent.player
         try:
             kodi.log("UMSA SSaver: screensaver: video", kodi.LOGDEBUG)
-            # events of an earlier playback do not belong to this session
             player.take_events()
             saver.take_video_fallback_request()
             if not self._start():
@@ -254,13 +230,10 @@ class VideoSession:
                 if not self._active():
                     break
                 if saver.take_video_fallback_request():
-                    # "next video" found no video anymore
                     self._fall_back(tr(S.NO_VIDEOS_FOUND))
                     break
                 self._labels.tick()
-                # Kodi delivers the player callbacks and the actions here
                 kodi.sleep(WAIT_POLL_INTERVAL)
         except SystemExit as err:
-            # Kodi is killing the script: end the screensaver cleanly
             kodi.log(f"UMSA SSaver SystemExit in the video loop: {err}", kodi.LOGWARNING)
             saver.abort_screensaver('SystemExit')

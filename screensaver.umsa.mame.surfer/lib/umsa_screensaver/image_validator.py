@@ -1,8 +1,7 @@
 """Bad-image detection for the screensaver snapshots.
 
-A snapshot is rejected when its content hash is one of the known broken
-images or when it is a single-colour image (Pillow is needed for the
-variance check). Without Pillow only the hash list applies.
+A snapshot is rejected when its hash is a known broken image or it has a
+single colour (needs Pillow). Without Pillow only the hash list applies.
 """
 
 from functools import reduce
@@ -17,7 +16,7 @@ except ImportError:
     _ImageStat = None
     PIL = False
 
-# Broken images known with Pillow (hash of the decoded pixels)
+# Hashes of the decoded pixels.
 BAD_IMAGE_LIST_PIL = (
     "98f4b5e0981192d781c35be7181c7b57",  # cover psx demo
     "8d80173851047da4aca3a9901a3b82c5",  # device
@@ -31,7 +30,7 @@ BAD_IMAGE_LIST_PIL = (
     "9b24d00807f94179a28f09619bc4e258",  # screenless
 )
 
-# Broken images known without Pillow (hash of the file content)
+# Hashes of the file content.
 BAD_IMAGE_LIST_NO_PIL = (
     "cd773c91cffdb80457ab1c83bbd6cca5",  # cover psx demo
     "e2b8f257fea66b661ee70efc73b6c84a",  # device ingame
@@ -56,13 +55,11 @@ BAD_IMAGE_LIST_NO_PIL = (
     "a766be38df34c5db61ad5cd559919487",  # screenless system
 )
 
-# A single-colour image has a variance below this value in every channel
+# A single-colour image has a lower variance in every channel.
 SOLID_COLOR_VARIANCE = 0.010
 
 
 def bad_image_list(pil_available=None):
-    """Return the known broken image hashes for the given Pillow state."""
-
     if pil_available is None:
         pil_available = PIL
     return BAD_IMAGE_LIST_PIL if pil_available else BAD_IMAGE_LIST_NO_PIL
@@ -71,9 +68,8 @@ def bad_image_list(pil_available=None):
 def image_size(filename):
     """Return ``(width, height)`` of an image file, ``None`` when unknown.
 
-    Pillow opens images lazily: only the file header is read. Without
-    Pillow, for archive or Kodi VFS paths and for unreadable files the
-    size is unknown.
+    Only the file header is read. The size is unknown without Pillow and for
+    archive paths, Kodi VFS paths and unreadable files.
     """
 
     if not (PIL and _Image is not None and filename):
@@ -88,9 +84,9 @@ def image_size(filename):
 def check_snapshot(snapshot, bad_images=None, pil_available=None, kodi=None):
     """Return ``True`` when the snapshot is usable.
 
-    Ok means it is not in the bad list and not only one color. ``bad_images``
-    overrides the known hash list, ``pil_available`` overrides the Pillow
-    detection and ``kodi`` is the Kodi module used for the (rare) error log.
+    Usable means not in the bad list and not a single colour. ``bad_images``
+    and ``pil_available`` override the defaults; ``kodi`` is the module used
+    for the error log.
     """
 
     if bad_images is None:
@@ -105,9 +101,8 @@ def check_snapshot(snapshot, bad_images=None, pil_available=None, kodi=None):
         except OSError:
             ret = False
         else:
-            # Image data is loaded lazily by Pillow. Keep the image in a
-            # context manager so it is closed even when decoding or the
-            # variance calculation raises an exception.
+            # Pillow decodes lazily: the context manager closes the image
+            # also when decoding or the variance calculation raises.
             with img:
                 try:
                     imgmd5 = md5(img.tobytes()).hexdigest()
@@ -128,7 +123,6 @@ def check_snapshot(snapshot, bad_images=None, pil_available=None, kodi=None):
             with open(snapshot, 'rb') as handle:
                 imgmd5 = md5(handle.read()).hexdigest()
         except OSError:
-            # an unreadable file is treated like a missing one
             return False
         if imgmd5 in bad_images:
             ret = False

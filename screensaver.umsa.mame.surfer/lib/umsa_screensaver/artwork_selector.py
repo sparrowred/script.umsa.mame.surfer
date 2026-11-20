@@ -1,8 +1,7 @@
 """Artwork selection, path resolution and machine picture helpers.
 
-The module knows the artwork sources of the screensaver, wraps the shared
-Core resolver and derives the aspect handling of an artwork row. It does
-not touch Kodi controls.
+Wraps the shared Core resolver and derives the aspect handling of an
+artwork row. No Kodi controls are touched.
 """
 
 from os import path
@@ -12,15 +11,13 @@ from umsa_core.artwork import machine_set_name
 
 from .constants import ART_TYPES_BY_MODE
 
-# Artwork types that are validated as image files
 SNAPSHOT_TYPES = ('snap', 'titles', 'covers')
 
-# Artwork types that keep their aspect ratio
+# Types whose aspect ratio is detected; every other type is ``NotScaled``.
 ASPECT_TYPES = ('snap', 'titles')
 
-def art_types_for_mode(mode):
-    """Return the artwork types shown in the given screensaver mode."""
 
+def art_types_for_mode(mode):
     return list(ART_TYPES_BY_MODE.get(mode, []))
 
 
@@ -28,7 +25,7 @@ def source_roots(paths, umsa):
     """Return the source roots used by the Core artwork resolver.
 
     ``paths`` is the (own_artwork, progettosnaps) pair of the shared
-    settings, ``umsa`` the runtime object holding the non-MAME roots.
+    settings, ``umsa`` the runtime holding the non-MAME roots.
     """
 
     if hasattr(umsa, "nonmame"):
@@ -49,8 +46,7 @@ def resolve_art_path(art, roots):
     """Resolve an artwork path with the shared Core resolver.
 
     ``art`` carries the ``art_set`` fields (source, root_key,
-    relative_path, archive_member). Further artwork of the set (the left
-    picture) comes from the database: ``ArtworkQueries.get_set_artwork``.
+    relative_path, archive_member).
     """
 
     return resolve_artwork_path(art, art, roots)
@@ -59,11 +55,9 @@ def resolve_art_path(art, roots):
 def machine_picture(use_set, ggdb, roots, media_folder):
     """Return the full path of the machine picture of a set.
 
-    Same Core functions as the frontend's machine wraplist: the scanned
-    cabinet (``ArtworkQueries.get_machine_cabinets``, own artwork before
-    progettosnaps)
-    wins, without an artwork scan the fixed progettosnaps cabinet path is
-    used; pinballs, reels and arcade games get the internal pictures.
+    The scanned cabinet (own artwork before progettosnaps) wins; without an
+    artwork scan the fixed progettosnaps cabinet path is used. Pinballs,
+    reels and arcade games get the internal pictures.
     """
 
     machine = machine_set_name(use_set)
@@ -75,8 +69,8 @@ def machine_picture(use_set, ggdb, roots, media_folder):
 def aspect_for(art):
     """Return the aspect handling of an artwork row.
 
-    ``NotScaled`` keeps the artwork inside its control, every other value
-    comes from the shared Core aspect detection.
+    Types outside ``ASPECT_TYPES`` are ``NotScaled``, the rest comes from
+    the shared Core detection.
     """
 
     if art['type'] not in ASPECT_TYPES:
@@ -87,20 +81,15 @@ def aspect_for(art):
 def display_for(art):
     """Return the display orientation of the game screen of a row.
 
-    ``Horizontal``, ``Vertical`` or ``NotScaled`` from the shared Core
-    detection, independent of the artwork type of the row.
+    Unlike ``aspect_for`` independent of the artwork type of the row.
     """
 
     return check_image_aspect(art)
 
 
 def needs_snapshot_check(art_type):
-    """Return ``True`` when the artwork type is validated as image file."""
-
     return art_type in SNAPSHOT_TYPES
 
 
 def left_picture_type(art):
-    """Return the artwork type used as left picture of a set."""
-
     return 'flyers' if art['swl_name'] == 'mame' else 'covers'

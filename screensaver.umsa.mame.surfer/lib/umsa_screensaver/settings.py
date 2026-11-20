@@ -1,8 +1,7 @@
 """Screensaver settings model.
 
-The add-on settings are read in one place and exposed twice: as typed
-dataclasses for the new modules and as the legacy dictionary the Kodi
-window code still uses (``Saver.settings``).
+The settings are read in one place and exposed as typed dataclasses and as
+the dictionary the Kodi window code uses (``Saver.settings``).
 """
 
 from dataclasses import dataclass
@@ -26,6 +25,7 @@ SETTING_SROWS_B = 'ssaver_srows_b'
 SETTING_FREE = 'ssaver_free'
 SETTING_TITLES = 'ssaver_titles'
 
+
 @dataclass(frozen=True)
 class WallSettings:
     """Wall mode layout options."""
@@ -38,7 +38,7 @@ class WallSettings:
     titles: str = ''
 
     def as_dict(self):
-        """Return the legacy dictionary representation."""
+        """Return the layout options as a plain dict."""
 
         return {
             'trows': self.trows,
@@ -71,8 +71,8 @@ class ScreensaverSettings:
     def from_addon(cls, addon, core_settings):
         """Build the settings from the Kodi add-on and the Core settings.
 
-        ``addon`` is the ``xbmcaddon.Addon`` of the screensaver add-on and
-        ``core_settings`` the shared Core settings object.
+        ``addon`` is the screensaver's ``xbmcaddon.Addon``, ``core_settings``
+        the shared Core settings.
         """
 
         types = []
@@ -104,7 +104,6 @@ class ScreensaverSettings:
             video_mute=addon.getSetting(SETTING_VIDEO_MUTE) == 'true',
             cross_prefill=addon.getSetting(SETTING_CROSS_PREFILL) == 'true',
             mode_switch_minutes=int(addon.getSetting(SETTING_MODE_SWITCH) or 0),
-            # show_music_info of the Core settings: VGM info and Kodi music line
             music_info=core_settings.show_music_info,
             wall=wall,
         )
@@ -112,12 +111,8 @@ class ScreensaverSettings:
     def as_legacy_dict(self):
         """Return the dictionary the Kodi window code expects.
 
-        The result keeps the historical keys (``ar_norm``, ``ar_x``,
-        ``time``, ``info``, ``type``, ``wall``) plus ``video_mute``, ``cross_prefill``,
-        ``mode_switch_minutes`` and ``music_info``;
-        ``type`` is a mutable
-        list because the monitor removes and re-appends ``videos`` while
-        audio is playing.
+        ``type`` is a mutable list: the monitor may drop and re-add
+        ``videos`` while audio is playing.
         """
 
         return {
@@ -137,8 +132,7 @@ class ScreensaverSettings:
 def choose_mode(types, chooser=choice):
     """Return a randomly chosen mode of ``types``.
 
-    An empty list raises ``IndexError``, exactly like ``random.choice``;
-    the caller checks the list before asking for a mode.
+    An empty list raises ``IndexError`` like ``random.choice``.
     """
 
     return chooser(types)

@@ -58,9 +58,7 @@ class ScreensaverRuntime:
     def open_software(self, software_id):
         """Hand the currently displayed software back to the Games frontend.
 
-        Reuses the running frontend over Kodi notifications. When no
-        frontend is running the notification has no receiver and nothing
-        opens, which is the intended limitation.
+        Sent as a Kodi notification: without a running frontend nothing opens.
         """
 
         try:
@@ -79,8 +77,6 @@ class ScreensaverRuntime:
         send_software_open(software_id)
 
     def run_automatic(self):
-        """Start an automatically selected configured screensaver mode."""
-
         self._run()
 
     def run_script(self, arguments):
@@ -98,12 +94,11 @@ class ScreensaverRuntime:
         if window.getProperty(RUNNING_PROPERTY):
             xbmc.log("UMSA Screensaver: another screensaver instance is active", xbmc.LOGWARNING)
             return
-        # Prevent screensaver from starting while an external emulator is running
+        # An external emulator must not be interrupted by the screensaver.
         if is_emulator_running():
             xbmc.log("UMSA saver: emulator running, not starting", xbmc.LOGINFO)
             return
 
-        # Activate manual inhibition for explicit (script) invocations only
         manual = request is not None
         if manual:
             set_screensaver_manual(True)
@@ -130,10 +125,8 @@ class ScreensaverRuntime:
                 return
 
             self.ggdb = DBMod(self.settings_folder, self._nonmame_roots())
-            # random artwork only from the configured folders: rows of a
-            # moved folder cannot be resolved until the next artwork scan
+            # Rows of a moved folder cannot be resolved until the next artwork scan.
             self.ggdb.art_queries.set_source_roots(self._artwork_roots())
-            # random artwork follows the default filter (created on first start)
             self.ggdb.ensure_default_filter()
             self.ggdb.gamelist.define_filter(self.ggdb.history.load_filter_selections(DEFAULT_FILTER_NAME))
             self.ggdb.gamelist.set_filter_enabled(True)
@@ -152,14 +145,11 @@ class ScreensaverRuntime:
             else:
                 self._start_request(request, window, self.monitor)
         finally:
-            # Kodi may close the saver window without Saver.close():
-            # the overlay must not stay behind
+            # Kodi may close the saver window without Saver.close().
             if self.monitor is not None:
                 self.monitor.saver.close_overlay()
-                # never leave Kodi muted by the screensaver videos
                 self.monitor.saver.restore_video_sound()
-            # Clear the manual inhibition of explicit invocations and of an
-            # instance that kept running after Kodi woke it
+            # Also covers an instance that kept running after Kodi woke it.
             inhibited = self.monitor is not None and getattr(
                 self.monitor, 'inhibits_kodi_screensaver', False)
             if manual or inhibited:
@@ -174,10 +164,9 @@ class ScreensaverRuntime:
     def _start_request(self, request, window, monitor):
         """Start the explicitly requested screensaver mode.
 
-        The requested mode is only started when the artwork database holds
-        something to show for it. The video mode falls back to an artwork
-        mode, every other mode is not replaced: without artwork the
-        screensaver does not start at all.
+        Only starts when the artwork database has something to show. The
+        video mode falls back to an artwork mode; any other mode does not
+        start without artwork.
         """
 
         saver = monitor.saver
@@ -203,8 +192,7 @@ class ScreensaverRuntime:
                 f"using the {plan.mode} mode instead",
                 xbmc.LOGWARNING)
             saver.notify_user(tr(S.NO_VIDEOS))
-        # the artwork types of the request only belong to the requested
-        # mode: a fallback mode uses its own artwork types
+        # A fallback mode uses its own artwork types, not those of the request.
         saver.running = plan.mode
         saver.art_types = request["art_types"] if plan.mode == request["mode"] else None
         window.setProperty(MODE_PROPERTY, saver.running)

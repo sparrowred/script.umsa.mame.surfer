@@ -1,12 +1,8 @@
 """Temporary extraction of eXoDOS videosnaps stored in ZIP archives.
 
-Kodi cannot play a member of a ZIP archive directly, so the selected
-videosnap is extracted into the screensaver temp directory and removed
-again when the video ends or when the screensaver ends.
-
-Every extraction gets its own file name: there is no cache of already
-extracted videos, so a file is never reused and never deleted while it is
-still queued for playback.
+Kodi cannot play a ZIP member, so the videosnap is extracted into the
+screensaver temp directory and removed when the video or the screensaver
+ends. Every extraction gets its own file name; nothing is cached or reused.
 """
 
 import os
@@ -15,24 +11,19 @@ import zipfile
 from os import path
 from zipfile import ZipFile
 
-# Kodi temp directory of the screensaver
 TEMP_DIR = 'special://temp/umsa_screensaver_videos'
 
-# Chunk size used while copying the archive member
 COPY_CHUNK_SIZE = 8192
-
-# Prefix of every extracted file of the screensaver
 TEMP_FILE_PREFIX = 'umsa_video_'
 
-# Suffix of a not completely extracted file
+# Marks a not completely extracted file.
 PART_SUFFIX = '.part'
 
 
 def is_archive_videosnap(art):
     """Return ``True`` when the artwork is a videosnap inside a ZIP archive.
 
-    Only those videos have to be extracted, every other artwork is played
-    from its resolved path.
+    Only those have to be extracted; others play from their resolved path.
     """
 
     return bool(
@@ -43,16 +34,14 @@ def is_archive_videosnap(art):
 
 
 def temp_dir(vfs):
-    """Return the translated path of the screensaver temp directory."""
-
     return vfs.translatePath(TEMP_DIR)
 
 
 def is_in_temp_dir(file_path, vfs):
     """Return whether the path belongs to the screensaver temp directory.
 
-    Only files of the add-on specific directory may be deleted by the
-    screensaver, everything else belongs to the user.
+    The screensaver deletes only files of that directory; everything else
+    belongs to the user.
     """
 
     if not file_path:
@@ -71,18 +60,16 @@ def extract_exodos_video(art, roots, vfs, kodi):
     """Extract an eXoDOS videosnap from a ZIP archive to Kodi's temp dir.
 
     Args:
-        art: Artwork metadata dict with source, relative_path,
-            archive_member, id (set_id)
-        roots: Mapping of source names to root paths
-        vfs: The ``xbmcvfs`` module
-        kodi: The ``xbmc`` module
+        art: Artwork row with ``source``, ``relative_path``, ``archive_member``.
+        roots: Mapping of source names to root paths.
+        vfs: The ``xbmcvfs`` module.
+        kodi: The ``xbmc`` module.
 
     Returns:
-        Extracted file path (str) or None if extraction failed or not
-        applicable. Every call extracts a new file: an already extracted
-        video is never reused.
+        The extracted file path, or ``None`` when the artwork is not an
+        archive videosnap or the extraction failed.
     """
-    # Only handle eXoDOS videosnaps stored in archives
+
     if art.get('source') != 'exodos':
         return None
     if art.get('type') != 'videosnaps':
@@ -99,7 +86,7 @@ def extract_exodos_video(art, roots, vfs, kodi):
         kodi.log("UMSA SSaver: eXoDOS root not configured", kodi.LOGWARNING)
         return None
 
-    # Validate relative_path: must be relative, no absolute paths or traversal
+    # Reject absolute paths and traversal in the stored values.
     if path.isabs(relative_path):
         kodi.log(f"UMSA SSaver: absolute relative_path rejected: {relative_path}", kodi.LOGERROR)
         return None
@@ -107,15 +94,12 @@ def extract_exodos_video(art, roots, vfs, kodi):
         kodi.log(f"UMSA SSaver: traversal in relative_path rejected: {relative_path}", kodi.LOGERROR)
         return None
 
-    # Construct archive path from configured root and stored relative path.
     archive_full = path.join(exodos_root, relative_path)
 
-    # Validate archive_member: reject absolute paths and traversal components
     if path.isabs(archive_member) or '..' in archive_member.split('/'):
         kodi.log(f"UMSA SSaver: invalid archive member path: {archive_member}", kodi.LOGERROR)
         return None
 
-    # Generate a unique temp filename in the screensaver specific directory
     directory = temp_dir(vfs)
     try:
         vfs.mkdirs(directory)
@@ -128,27 +112,21 @@ def extract_exodos_video(art, roots, vfs, kodi):
     temp_path = path.join(directory, temp_filename)
     temp_partial = temp_path + PART_SUFFIX
 
-    # Extract the specific member from the ZIP
-    # Use archive_full (validated path) - OS will follow symlinks naturally
     try:
         with ZipFile(archive_full, 'r') as archive:
-            # Verify member exists
             if archive_member not in archive.namelist():
                 kodi.log(f"UMSA SSaver: member not found in archive: {archive_member}", kodi.LOGWARNING)
                 return None
-            # Extract to a temporary name first, then rename atomically
+            # Extract under a temporary name, so an incomplete file is never played.
             with archive.open(archive_member) as source, open(temp_partial, 'wb') as dest:
-                # Read in chunks to handle large files
                 while True:
                     chunk = source.read(COPY_CHUNK_SIZE)
                     if not chunk:
                         break
                     dest.write(chunk)
-            # Atomic rename
             os.rename(temp_partial, temp_path)
     except (OSError, KeyError, RuntimeError, zipfile.BadZipFile) as error:
         kodi.log(f"UMSA SSaver: failed to extract {archive_member} from {archive_full}: {error}", kodi.LOGERROR)
-        # Clean up partial file if it exists
         try:
             if path.exists(temp_partial):
                 os.remove(temp_partial)
@@ -163,9 +141,8 @@ def extract_exodos_video(art, roots, vfs, kodi):
 def delete_temp_file(file_path, vfs, kodi):
     """Delete one extracted video of the screensaver temp directory.
 
-    Returns ``True`` when the file is gone afterwards. A failed deletion
-    is logged as an error; the file is left in place so a later cleanup
-    can try again.
+    Returns ``True`` when the file is gone afterwards. A failed deletion is
+    logged and the file stays for a later cleanup.
     """
 
     if not file_path:
@@ -196,13 +173,11 @@ def delete_temp_file(file_path, vfs, kodi):
 def cleanup_temp_dir(vfs, kodi):
     """Remove the files of the screensaver temp directory.
 
-    The directory is inspected directly - no cache is used as an
-    inventory - and only the files of the add-on specific directory are
-    removed: incomplete ``.part`` files of a failed extraction as well as
-    the extracted videos. Sub directories are never touched and the
-    directory itself is kept.
+    Removes extracted videos and incomplete ``.part`` files; sub
+    directories and the directory itself stay.
 
-    Returns the list of files that could not be deleted.
+    Returns:
+        The files that could not be deleted.
     """
 
     directory = temp_dir(vfs)

@@ -1,22 +1,19 @@
 """Silent start of the screensaver videos (``ssaver_video_mute``).
 
-The Kodi Python API has no mute for a single player, so the videos are
-muted through the global Kodi mute (JSON-RPC ``Application.SetMute``).
-The previous state is restored: the screensaver only mutes a Kodi that was
-not muted before, and only unmutes what it muted itself.
+Kodi's Python API cannot mute a single player, so the global mute is used
+(JSON-RPC ``Application.SetMute``): only a Kodi that was not muted is muted,
+and only what the screensaver muted itself is unmuted. The JSON-RPC call
+and the log function are passed in, no Kodi import.
 
-No Kodi import here: the JSON-RPC call (``xbmc.executeJSONRPC``) and the
-log function are passed in.
-
-Kodi keeps the mute state in ``guisettings.xml``: a Kodi that crashes while
-a muted screensaver video plays starts muted again.
+Kodi keeps the mute state in ``guisettings.xml``: a Kodi that crashes during
+a muted video starts muted again.
 """
 
 import json
 
 
 def _call(execute, method, params):
-    """Run one JSON-RPC request and return its ``result``, ``None`` on failure."""
+    """Run one JSON-RPC request; return its ``result``, ``None`` on failure."""
 
     request = json.dumps({
         "jsonrpc": "2.0", "id": 1, "method": method, "params": params})
@@ -46,18 +43,15 @@ def set_muted(execute, muted):
 
 
 class VideoMute:
-    """Mutes Kodi for the screensaver videos and restores the previous state."""
+    """Mute Kodi for the screensaver videos and restore the previous state."""
 
     def __init__(self, execute, log):
         self._execute = execute
         self._log = log
-        # the screensaver muted Kodi and has to unmute it again
         self._muted_by_saver = False
 
     @property
     def active(self):
-        """Return whether the screensaver muted Kodi."""
-
         return self._muted_by_saver
 
     def mute(self):
@@ -70,7 +64,7 @@ class VideoMute:
             self._log("UMSA SSaver: mute state unknown, videos keep their sound", "warning")
             return
         if state:
-            # muted by the user: leave it alone, also when the videos end
+            # Muted by the user: leave it alone, also when the videos end.
             self._log("UMSA SSaver: Kodi is muted already", "debug")
             return
         if set_muted(self._execute, True):

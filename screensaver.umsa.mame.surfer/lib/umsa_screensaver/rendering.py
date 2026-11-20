@@ -1,9 +1,8 @@
 """Rendering of the screensaver artwork.
 
-The module owns the render loop of the cross, slide and wall modes (the
-video mode lives in ``video_session``). It drives the Kodi window through the
-``Saver`` methods (so the window stays the single owner of the Kodi
-controls) and the artwork helpers of ``artwork_selector``.
+Render loop of the cross, slide and wall modes (the video mode lives in
+``video_session``). It drives the window only through ``Saver`` methods, so
+the window stays the single owner of the Kodi controls.
 """
 
 from random import randint
@@ -32,27 +31,23 @@ from .constants import (
 from .strings import tr
 from .wall_layout import KEEP, STRETCH, cell_geometry, next_position
 
-# Screen area the cross mode places its pictures on
 CROSS_MAX_X = SCREEN_WIDTH
 CROSS_MAX_Y = SCREEN_HEIGHT
 
-# Artwork rows that show a game screen; their left picture is the flyer/cover
+# Rows that show a game screen; their left picture is the flyer/cover.
 SCREEN_ROW_TYPES = ('snap', 'titles', 'videosnaps')
 
-# Maximum number of pictures kept on screen in cross mode
 CROSS_MAX_PICTURES = 60
 
-# Maximum number of consecutive artwork failures before the screensaver stops
+# Consecutive artwork failures before the screensaver stops.
 MAX_ARTWORK_FAILURES = 10
 
-# Delay before the next artwork attempt (ms)
+# Milliseconds.
 ARTWORK_RETRY_DELAY = 500
-
-# Poll interval of the interruptible waits (ms)
 WAIT_POLL_INTERVAL = 250
 
-# Pause between two pictures of the cross prefill (ms): short, but the
-# sleep lets Kodi deliver the pending actions (stop, volume) to the saver
+# Milliseconds between two pictures of the cross prefill: short, but the
+# sleep lets Kodi deliver pending actions (stop, volume) to the saver.
 CROSS_PREFILL_PAUSE = 100
 
 
@@ -63,13 +58,12 @@ class RenderContext:
         self.saver = saver
         self.gui = gui
         self.kodi = kodi
-        # the two image/background controls are flipped on every iteration
+        # The two image/background controls are flipped on every iteration.
         self.order = [0, 1]
-        # position used last in the wall mode
         self.lastpos = None
-        # pictures shown in the cross mode, oldest first: (variant, control)
+        # Cross pictures as (variant, control), oldest first.
         self.piclist = []
-        # cross controls that left the window and wait for reuse, per variant
+        # Controls that left the window and wait for reuse, per variant.
         self.spare = {STRETCH: [], KEEP: []}
 
 
@@ -77,8 +71,7 @@ def cross_geometry(aspect, x_axis, y_axis):
     """Return ``(variant, x, y, width, height)`` of a cross picture.
 
     ``x_axis``/``y_axis`` is the random center of the picture. A
-    ``NotScaled`` picture needs the ``KEEP`` control variant, every other
-    picture the ``STRETCH`` variant.
+    ``NotScaled`` picture needs the ``KEEP`` variant, every other one ``STRETCH``.
     """
 
     if aspect == 'Vertical':
@@ -91,10 +84,9 @@ def cross_geometry(aspect, x_axis, y_axis):
 def render_cross(ctx, filename, aspect):
     """Show one picture at a random position (cross mode).
 
-    At most ``CROSS_MAX_PICTURES`` controls are in the window. When the
-    screen is full, the oldest control leaves the window and is reused:
-    it gets the new picture and geometry and comes back on top. The other
-    pictures keep their image, position and order.
+    At most ``CROSS_MAX_PICTURES`` controls are in the window. When it is
+    full, the oldest control is reused: it gets the new picture and comes
+    back on top; the others keep their state.
     """
 
     saver = ctx.saver
@@ -105,8 +97,7 @@ def render_cross(ctx, filename, aspect):
         saver.removeControl(oldest)
         ctx.spare[old_variant].append(oldest)
     if ctx.spare[variant]:
-        # a removed control takes the new picture and geometry before it is
-        # added again: re-adding puts it on top of the window
+        # Re-adding puts the control on top of the window.
         control = ctx.spare[variant].pop()
         control.setImage(filename)
         control.setPosition(pos_x, pos_y)
@@ -143,7 +134,6 @@ def render_wall(ctx, filename, aspect):
     saver = ctx.saver
     wall = saver.wall
     order = ctx.order
-    # pop new position from list
     lastpos = next_position(wall, ctx.lastpos)
     ctx.lastpos = lastpos
 
@@ -153,12 +143,9 @@ def render_wall(ctx, filename, aspect):
             tofree = wall['freelist'].pop(
                 randint(0, round(len(wall['freelist'])/2)))
             wall['pos'].insert(0, tofree)
-            # make the cell empty
             for control in wall['slots'][tofree].values():
                 control.setImage('')
 
-    # horizontal and vertical pictures are stretched, NotScaled keeps its
-    # aspect ratio: each needs its own control variant
     variant, pos_x, pos_y, width, height = cell_geometry(
         wall['cells'][lastpos], aspect, wall)
     slot = wall['slots'][lastpos]
@@ -179,10 +166,8 @@ def render_left_picture(ctx, art, roots):
     """Show the left picture of the artwork in the overlay.
 
     A snap/title/video row gets the flyer or cover of the set, every other
-    row gets the snap. The snap is shown with the aspect ratio of the game
-    screen, the flyer/cover with the proportions of its file. Both come from
-    the artwork database with the clone/parent fallback of Core
-    (``ArtworkQueries.get_set_artwork``); eXoDOS/GB64 rows bring ``left_pic`` along.
+    row the snap. eXoDOS/GB64 rows bring ``left_pic`` along; the others use
+    the clone/parent fallback of ``ArtworkQueries.get_set_artwork``.
     """
 
     saver = ctx.saver
@@ -201,7 +186,6 @@ def render_left_picture(ctx, art, roots):
             saver.show_left_art(
                 snapshot, left_art.SCREEN, display_for(art), use_cache=False)
         else:
-            # no snapshot = clear the left picture
             saver.show_left_art('')
 
 
@@ -212,27 +196,18 @@ class RenderSession:
         self.saver = saver
         self.gui = gui
         self.kodi = kodi
-        # consecutive failed artwork attempts
         self._failures = 0
-        # timed mode switch: the monotonic clock, the start of the mode and
-        # the image mode the screensaver continues with after this session
         self._clock = clock
         self._mode_started = None
+        # The image mode the screensaver continues with after this session.
         self.next_mode = None
-        # the mode the render loop runs, set when the loop starts
         self._mode = None
 
     def _wait_time(self):
-        """Return how long the artwork stays on screen."""
-
         return self.saver.settings['time']
 
     def _cleanup(self, ctx):
-        """Clear the images of the finished screensaver.
-
-        Works on the mode captured at the start of the render loop. A
-        session that never reached the loop has nothing to clear.
-        """
+        """Clear the images of the mode captured at the start of the loop."""
 
         saver = self.saver
         if self._mode == 'slide':
@@ -254,8 +229,7 @@ class RenderSession:
     def _abort_requested(self):
         """Stop the screensaver when Kodi asked the script to end.
 
-        Returns ``True`` when the render loop has to end. The loop's
-        ``finally`` closes the windows as for every other stop.
+        Returns ``True`` when the render loop has to end.
         """
 
         if not self.saver.abort_requested():
@@ -265,8 +239,6 @@ class RenderSession:
         return True
 
     def _stop_saver(self):
-        """Stop the screensaver through the established lifecycle path."""
-
         parent = getattr(self.saver, 'parent', None)
         deactivate = getattr(parent, 'reallyDeactivateScreensaver', None)
         if callable(deactivate):
@@ -275,10 +247,10 @@ class RenderSession:
             self.saver.running = 'no'
 
     def _mode_expired(self):
-        """Return whether the image mode ran for ``ssaver_mode_switch_minutes``.
+        """Return whether the image mode ran for its mode time.
 
-        Only image modes of an automatically started screensaver rotate;
-        ``0`` minutes switches the rotation off.
+        Only an automatically started screensaver rotates; ``0`` minutes
+        switches the rotation off.
         """
 
         minutes = self.saver.settings.get('mode_switch_minutes') or 0
@@ -289,11 +261,12 @@ class RenderSession:
         return self._clock() - self._mode_started >= minutes * 60
 
     def _switch_mode(self):
-        """Handle an expired image mode at a safe point of the render loop.
+        """Handle an expired image mode.
 
-        Returns ``True`` when the session ends because another image mode
-        follows (``next_mode``). Without another mode the current one keeps
-        running and its time starts again.
+        Returns:
+            ``True`` when the session ends because ``next_mode`` follows;
+            without another mode the current one keeps running and its
+            time starts again.
         """
 
         next_mode = self.saver.next_rotation_mode()
@@ -306,10 +279,8 @@ class RenderSession:
     def _cross_prefill(self, ctx):
         """Return whether the cross prefill still fills the screen.
 
-        With ``ssaver_cross_prefill`` the first pictures of a cross session
-        follow each other without the ``ssaver_time`` pause until the
-        screen holds ``CROSS_MAX_PICTURES``; the render context (and with
-        it the picture list) is new for every cross session.
+        The first pictures of a cross session follow each other without
+        the ``ssaver_time`` pause until ``CROSS_MAX_PICTURES`` are shown.
         """
 
         saver = self.saver
@@ -318,11 +289,7 @@ class RenderSession:
                 and len(ctx.piclist) < CROSS_MAX_PICTURES)
 
     def _wait_before_retry(self):
-        """Wait a short moment before the next artwork attempt.
-
-        The wait is interruptible: a screensaver that is switched off
-        ends the wait at once.
-        """
+        """Wait before the next artwork attempt; a stop ends the wait at once."""
 
         remaining = ARTWORK_RETRY_DELAY
         while remaining > 0:
@@ -335,9 +302,9 @@ class RenderSession:
     def _artwork_failure(self):
         """Handle one failed artwork attempt.
 
-        Returns ``False`` when the render loop has to end, ``True`` when
-        the next attempt may follow. A normal shutdown is not counted as
-        a failed attempt.
+        Returns:
+            ``False`` when the render loop has to end, ``True`` when the
+            next attempt may follow. A normal shutdown is not a failure.
         """
 
         if self.saver.running == 'no':
@@ -357,9 +324,8 @@ class RenderSession:
     def run(self):
         """Run the render loop of an image mode until it is left.
 
-        The loop ends when the saver stops (``saver.running == 'no'``) or
-        the timed mode switch continues with ``next_mode``. The video mode
-        has its own loop (``video_session.VideoSession``).
+        Ends when the saver stops (``saver.running == 'no'``) or the timed
+        mode switch continues with ``next_mode``.
         """
 
         saver = self.saver
@@ -368,38 +334,30 @@ class RenderSession:
         self._failures = 0
 
         try:
-            # the skin shows the black base, the background and the slide
-            # images by the mode property (UMSA.Screensaver.Mode)
             if saver.running == 'wall':
                 saver.create_wall()
                 ctx.lastpos = None
-                # the wall setting decides between titles and snaps; the
-                # artwork types of an explicit request win
+                # The artwork types of an explicit request win over the wall setting.
                 if not saver.art_types:
                     saver.art_types = saver.wall.get('art_types')
 
             if not saver.art_types:
                 saver.art_types = art_types_for_mode(saver.running)
 
-            # the cleanup needs the mode of this session: a normal stop has
-            # already set saver.running to 'no' when the loop ends
+            # A normal stop has already set saver.running to 'no' when the
+            # loop ends, but the cleanup needs the mode of this session.
             self._mode = saver.running
 
-            # the mode time starts when the mode really runs
             self._mode_started = self._clock()
 
-            # screensaver loop
             while saver.running != 'no':
-                # safe point: the previous artwork is complete
+                # Safe point: the previous artwork is complete.
                 if self._abort_requested():
                     break
                 if self._mode_expired() and self._switch_mode():
                     break
                 art = saver.parent.umsa.ggdb.art_queries.get_random_art(saver.art_types)
-                # remember the software being rendered for the context handoff
                 saver.remember_art(art)
-                # no artwork to render: nothing was displayed, so nothing may be
-                # recorded (and there is no path to resolve)
                 if not art:
                     kodi.log("UMSA SSaver: no artwork returned, skipping iteration", kodi.LOGDEBUG)
                     if not self._artwork_failure():
@@ -409,37 +367,31 @@ class RenderSession:
                 roots = source_roots(saver.path, saver.parent.umsa)
                 filename = saver.resolve_art_path(art, roots)
 
-                # the artwork has no usable file: try the next one
                 if not filename:
                     kodi.log("UMSA SSaver: artwork has no usable file, skipping iteration", kodi.LOGWARNING)
                     if not self._artwork_failure():
                         break
                     continue
 
-                # check for bad image
                 if needs_snapshot_check(art['type']) and not saver.check_snapshot(filename):
                     if not self._artwork_failure():
                         break
                     continue
 
-                # set scaling
                 aspect = aspect_for(art)
 
-                # the new content must not show up in a running fade-out
+                # New content must not show up in a running fade-out.
                 saver.hide_label_now()
 
-                # get machine pic
                 saver.overlay_control(PIC_MACHINE).setImage(
                     saver.get_machine_pic(art), False)
 
                 render_left_picture(ctx, art, roots)
 
-                # set info label
                 saver.overlay_control(INFO_LABEL).setLabel(f"{art['gamename']}")
                 saver.overlay_control(INFO_DETAIL).setLabel(
                     "{}, {}".format(art['year'], art['maker']))
 
-                # call saver
                 if saver.running == 'cross':
                     render_cross(ctx, filename, aspect)
                 elif saver.running == 'slide':
@@ -447,27 +399,21 @@ class RenderSession:
                 elif saver.running == 'wall':
                     render_wall(ctx, filename, aspect)
 
-                # the render path completed for cross/slide/wall: this is the
-                # display-success boundary (Kodi gives no image-load callback),
-                # so record the set now, once, immediately before the wait loop.
-                # Anything raised above skips this call - no partial render is
-                # ever recorded.
+                # Kodi gives no image-load callback, so the completed render
+                # path is the display-success boundary; a partial render is
+                # never recorded.
                 saver.record_display(art)
 
-                # the artwork was displayed: the failure counter starts again
                 self._failures = 0
 
                 if self._cross_prefill(ctx):
-                    # no ssaver_time pause while the cross fills up; the
-                    # game info stays hidden instead of flickering
+                    # The game info stays hidden instead of flickering.
                     saver.set_label_fade('1')
                     kodi.sleep(CROSS_PREFILL_PAUSE)
                     continue
 
-                # set wait_time
                 wait_time = self._wait_time()
 
-                # wait_loop
                 count = 0
                 while count < wait_time:
                     if count == 1:
@@ -476,7 +422,7 @@ class RenderSession:
                         saver.set_label_fade('1')
                     count += 1
                     kodi.sleep(1000)
-                    # the mode switch does not wait for the whole ssaver_time
+                    # The mode switch does not wait for the whole ssaver_time.
                     if (saver.running == 'no' or self._abort_requested()
                             or self._mode_expired()):
                         break
@@ -484,5 +430,4 @@ class RenderSession:
                 ctx.order.reverse()
 
         finally:
-            # Ensure cleanup happens even on unexpected exceptions
             self._cleanup(ctx)
