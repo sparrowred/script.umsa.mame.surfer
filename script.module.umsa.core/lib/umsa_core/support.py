@@ -61,6 +61,10 @@ def marp_search(short_name='', long_name='', version=''):
         ``points``, ``player``, ``percentage``, ``download`` (zip URI) and
         ``version`` (MAME version).
 
+    Raises:
+        ValueError: the table and the text output have a different number of
+            rows.
+
     Search URL and form, as sent by the MARP site::
 
         http://replay.marpirc.net/index.cgi?mode=search&table=on&omit_search=yes
@@ -133,8 +137,14 @@ def marp_search(short_name='', long_name='', version=''):
             r'<LI>\n(.*?) \((.*)\) #(.*?) : (.*?) (.*?) \((.*)\)\n',
             req.read().decode('utf-8', errors='ignore'))
 
+    if len(info) != len(dl_ver):
+        raise ValueError(
+            f"MARP result lists differ: {len(info)} score rows, "
+            f"{len(dl_ver)} download links (short={short_name!r}, "
+            f"long={long_name!r}, version={version!r})")
+
     ret = []
-    for count, marp_info in enumerate(info):
+    for marp_info, (download, dl_version) in zip(info, dl_ver):
         # TODO rework cleaning set name
         set_name = marp_info[0]
         # set_name can be "*set" or "set-*".
@@ -150,27 +160,35 @@ def marp_search(short_name='', long_name='', version=''):
             'points': marp_info[3],
             'player': marp_info[4],
             'percentage': marp_info[5],
-            'download': dl_ver[count][0],
-            'version': dl_ver[count][1]
+            'download': download,
+            'version': dl_version
         })
     return ret
 
 def marp_download(zip_url, path):
     """Return the ``.inp`` name of a MARP recording, downloaded into ``path`` if missing.
 
-    Only the first ``.inp`` of the zip is extracted. Network errors propagate.
+    Only the first ``.inp`` of the zip is extracted.
+
+    Raises:
+        ValueError: the downloaded zip holds no ``.inp`` file.
+        URLError, BadZipFile: network and zip errors propagate.
     """
 
     inp_name = os.path.split(zip_url)[1].replace('.zip', '.inp')
     if not os.path.isfile(os.path.join(path, inp_name)):
         with urlopen(f"{MARP_URL}{zip_url}", timeout=30) as response:
             archive_data = response.read()
+        extracted = False
         with BytesIO(archive_data) as buffer, ZipFile(buffer) as zip_obj:
             for name in zip_obj.namelist():
-                if name[-4:] == '.inp':
+                if not name.endswith('/') and name.lower().endswith('.inp'):
                     zip_obj.extract(name, path)
                     os.rename(os.path.join(path, name), os.path.join(path, inp_name))
+                    extracted = True
                     break
+        if not extracted:
+            raise ValueError(f"MARP recording {zip_url!r} has no .inp file")
     return inp_name
 
 def youtube_search(gamename, machine):
