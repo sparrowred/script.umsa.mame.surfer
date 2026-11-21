@@ -18,7 +18,6 @@ from umsa_core.vgm_favorites import (
     add_vgm_favorite,
     load_vgm_favorites,
     remove_vgm_favorite,
-    resolve_favorite_track,
 )
 from umsa_core.vgm_header import (
     FADE_OUT_SECONDS,
@@ -89,7 +88,7 @@ class VgmPlayer:
         self._info_ticker_stop = None
 
         # random playback: its mode, Core data directory and the playing track
-        # (``{'set_id', 'track', 'member', 'title', 'favorite_key'}``); read
+        # (``{'set_id', 'member', 'title'}``); read
         # by toggle_favorite on another thread
         self.random_mode = VGM_MODE_ALL
         self._random_db_path = None
@@ -323,7 +322,7 @@ class VgmPlayer:
                         log('UMSA Emu: play random vgm - no favourites, stopping',
                             level='info')
                         break
-                    last_favorite = (random_vgm['id'], random_vgm['track'])
+                    last_favorite = (random_vgm['id'], random_vgm['member'])
                 else:
                     if not candidates:
                         candidates.extend(
@@ -405,11 +404,8 @@ class VgmPlayer:
                 started = True
                 self.current_track = {
                     'set_id': random_vgm.get('id'),
-                    'track': random_track,
                     'member': vgm_tracklist[random_track - 1],
                     'title': vgm_title,
-                    'favorite_key': ((random_vgm['id'], random_vgm['track'])
-                                     if self.random_mode == VGM_MODE_FAVORITES else None),
                 }
                 try:
                     if run_func:
@@ -433,13 +429,13 @@ class VgmPlayer:
         """Return the 1-based track of ``candidate`` to play, or ``None``.
 
         All tracks: a random one. Without short tracks: a random one of the
-        others (``None`` when all are short). Favourites: the saved member,
-        else the saved track number while the zip has it.
+        others (``None`` when all are short). Favourites: the position of the
+        saved member (``None`` when the zip no longer has it).
         """
 
         if self.random_mode == VGM_MODE_FAVORITES:
-            return resolve_favorite_track(
-                tracklist, candidate['track'], candidate.get('member'))
+            member = candidate['member']
+            return tracklist.index(member) + 1 if member in tracklist else None
         if self.random_mode == VGM_MODE_SKIP_SHORT:
             tracks = [index + 1 for index, member in enumerate(tracklist)
                       if not is_short_vgm(archive, member)]
@@ -463,21 +459,21 @@ class VgmPlayer:
         db_path = self._random_db_path
         if track is None or not self.playrandomvgm or not db_path or track['set_id'] is None:
             return None
-        if track['favorite_key'] is not None:
-            remove_vgm_favorite(db_path, *track['favorite_key'])
+        if self.random_mode == VGM_MODE_FAVORITES:
+            remove_vgm_favorite(db_path, track['set_id'], track['member'])
             return 'removed', track['title']
-        added = add_vgm_favorite(db_path, track['set_id'], track['track'], track['member'])
+        added = add_vgm_favorite(db_path, track['set_id'], track['member'])
         return ('added' if added else 'exists'), track['title']
 
 
 def _next_favorite(db_path, last):
-    """Return a random favourite VGM track, not ``last`` (set id, track) when there are others.
+    """Return a random favourite VGM track, not ``last`` (set id, member) when there are others.
 
     The list is read for every track, so a favourite removed meanwhile is
     not played again.
     """
 
     favorites = load_vgm_favorites(db_path)
-    others = [fav for fav in favorites if (fav['id'], fav['track']) != last]
+    others = [fav for fav in favorites if (fav['id'], fav['member']) != last]
     pool = others or favorites
     return choice(pool) if pool else None

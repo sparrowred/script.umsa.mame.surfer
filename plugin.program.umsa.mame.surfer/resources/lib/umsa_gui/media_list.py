@@ -12,7 +12,7 @@ from zipfile import ZipFile
 import xbmc
 from umsa_core.dat_parser import find_recommended
 from umsa_core.game_repository import parse_recommended_games
-from umsa_core.vgm_favorites import favorite_tracks, resolve_favorite_track
+from umsa_core.vgm_favorites import favorite_tracks
 from umsa_core.vgm_header import vgm_track_lengths
 
 from . import gamelist as gamelist_workflows
@@ -174,7 +174,7 @@ def show_vgm_tracks(ctx, set_name, pos=0):
     if set_id is not None:
         favorites = favorite_tracks(
             [member for member, _lengths in tracks],
-            ctx.services.ggdb.status.get_vgm_favorites_for_set(set_id))
+            ctx.services.ggdb.status.get_vgm_favorite_members(set_id))
     rows = [{'id': f"{ENTRY_VGM_TRACK}::{number}",
              'name': vgm_track_label(member, lengths, number in favorites),
              'year': '', 'maker': ''}
@@ -202,12 +202,10 @@ def toggle_vgm_track_favorite(ctx, track):
         return
     with ZipFile(_vgm_zip(ctx, set_name)) as archive:
         tracklist = archive.namelist()
+    member = tracklist[track - 1]
     status = ctx.services.ggdb.status
-    saved = [row['track'] for row in status.get_vgm_favorites_for_set(set_id)
-             if resolve_favorite_track(tracklist, row['track'], row['member']) == track]
-    if saved:
-        for saved_track in saved:
-            status.delete_vgm_favorite(set_id, saved_track)
+    if member in status.get_vgm_favorite_members(set_id):
+        status.delete_vgm_favorite(set_id, member)
     else:
-        status.add_vgm_favorite(set_id, track, tracklist[track - 1])
+        status.add_vgm_favorite(set_id, member)
     show_vgm_tracks(ctx, set_name, pos=track - 1)

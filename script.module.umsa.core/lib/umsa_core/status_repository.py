@@ -64,18 +64,18 @@ def create_favorite_tables(cursor: sqlite3.Cursor) -> None:
 def create_vgm_favorite_tables(cursor: sqlite3.Cursor) -> None:
     """Create the ``vgm_favorites`` table if it does not exist.
 
-    One row per favourite VGM track: the vgmplay set (``sets.id`` of umsa.db),
-    the 1-based track number of MAME's ``-quik <set>:<track>`` and the zip
-    member name the track had when it was saved.
+    One row per favourite VGM track: the vgmplay set (``sets.id`` of umsa.db)
+    and the zip member name of the track. The track number of MAME's
+    ``-quik <set>:<track>`` is the member's position in the zip, looked up
+    when the track is played.
     """
 
     cursor.execute(
         """
         CREATE TABLE IF NOT EXISTS vgm_favorites(
             set_id         INT NOT NULL,
-            track          INT NOT NULL,
-            member         TEXT,
-            PRIMARY KEY (set_id, track)
+            member         TEXT NOT NULL,
+            PRIMARY KEY (set_id, member)
         )
         """
     )
@@ -321,42 +321,41 @@ class StatusRepository:
         with write_savepoint(self._conn, "umsa_status_write") as cursor:
             cursor.execute("DELETE FROM favorites WHERE set_id = ?", (set_id,))
 
-    def add_vgm_favorite(self, set_id, track, member) -> bool:
+    def add_vgm_favorite(self, set_id, member) -> bool:
         """Save a favourite VGM track; ``False`` if it is a favourite already."""
 
         with write_savepoint(self._conn, "umsa_status_write") as cursor:
             cursor.execute(
-                "INSERT OR IGNORE INTO vgm_favorites (set_id, track, member) "
-                "VALUES (?, ?, ?)",
-                (set_id, track, member),
+                "INSERT OR IGNORE INTO vgm_favorites (set_id, member) VALUES (?, ?)",
+                (set_id, member),
             )
             return cursor.rowcount == 1
 
-    def delete_vgm_favorite(self, set_id, track) -> None:
+    def delete_vgm_favorite(self, set_id, member) -> None:
         with write_savepoint(self._conn, "umsa_status_write") as cursor:
             cursor.execute(
-                "DELETE FROM vgm_favorites WHERE set_id = ? AND track = ?",
-                (set_id, track),
+                "DELETE FROM vgm_favorites WHERE set_id = ? AND member = ?",
+                (set_id, member),
             )
 
     def get_vgm_favorites(self) -> list:
-        """Return the favourite VGM tracks as rows ``set_id``, ``track``, ``member``."""
+        """Return the favourite VGM tracks as rows ``set_id``, ``member``."""
 
         cursor = self._conn.cursor()
         try:
-            cursor.execute("SELECT set_id, track, member FROM vgm_favorites")
+            cursor.execute("SELECT set_id, member FROM vgm_favorites")
             return cursor.fetchall()
         finally:
             cursor.close()
 
-    def get_vgm_favorites_for_set(self, set_id) -> list:
-        """Return the favourite tracks of one vgmplay set as rows ``track``, ``member``."""
+    def get_vgm_favorite_members(self, set_id) -> list:
+        """Return the member names of the favourite tracks of one vgmplay set."""
 
         cursor = self._conn.cursor()
         try:
             cursor.execute(
-                "SELECT track, member FROM vgm_favorites WHERE set_id = ?", (set_id,))
-            return cursor.fetchall()
+                "SELECT member FROM vgm_favorites WHERE set_id = ?", (set_id,))
+            return [row[0] for row in cursor.fetchall()]
         finally:
             cursor.close()
 

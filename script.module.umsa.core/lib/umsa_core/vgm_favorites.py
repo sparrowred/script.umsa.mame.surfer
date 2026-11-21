@@ -15,28 +15,14 @@ from .sqlite import connect_sqlite
 from .status_repository import StatusRepository
 
 
-def resolve_favorite_track(tracklist, track, member):
-    """Return the 1-based track of a saved favourite in ``tracklist``, or ``None``.
+def favorite_tracks(tracklist, members):
+    """Return the set of 1-based tracks of ``tracklist`` whose member is a favourite.
 
-    The saved member name wins (the zip order may change); without it the
-    saved track number counts while the zip has that many tracks.
+    A favourite whose member is no longer in the zip marks nothing.
     """
 
-    if member in tracklist:
-        return tracklist.index(member) + 1
-    return track if 1 <= track <= len(tracklist) else None
-
-
-def favorite_tracks(tracklist, rows):
-    """Return the set of 1-based tracks of ``tracklist`` that are favourites.
-
-    ``rows`` carry ``track`` and ``member``
-    (``StatusRepository.get_vgm_favorites_for_set``).
-    """
-
-    tracks = {resolve_favorite_track(tracklist, row['track'], row['member']) for row in rows}
-    tracks.discard(None)
-    return tracks
+    wanted = set(members)
+    return {number for number, member in enumerate(tracklist, start=1) if member in wanted}
 
 
 def _status_repository(db_path):
@@ -47,10 +33,11 @@ def _status_repository(db_path):
 
 
 def load_vgm_favorites(db_path):
-    """Return the favourite VGM tracks as ``{'id', 'name', 'gamename', 'track', 'member'}``.
+    """Return the favourite VGM tracks as ``{'id', 'name', 'gamename', 'member'}``.
 
-    ``id`` is the set id, ``track`` the saved track number. Favourites whose
-    set is missing from umsa.db are left out; a database error gives ``[]``.
+    ``id`` is the set id, ``member`` the track's file in the zip. Favourites
+    whose set is missing from umsa.db are left out; a database error gives
+    ``[]``.
     """
 
     try:
@@ -70,11 +57,11 @@ def load_vgm_favorites(db_path):
             log(f"UMSA vgm favourites: skipping stale favourite set_id={row['set_id']}",
                 level='debug')
             continue
-        favorites.append(dict(vgm_set, track=row['track'], member=row['member']))
+        favorites.append(dict(vgm_set, member=row['member']))
     return favorites
 
 
-def add_vgm_favorite(db_path, set_id, track, member):
+def add_vgm_favorite(db_path, set_id, member):
     """Save a favourite VGM track; ``False`` if it is a favourite already.
 
     Raises:
@@ -83,12 +70,12 @@ def add_vgm_favorite(db_path, set_id, track, member):
 
     repository = _status_repository(db_path)
     try:
-        return repository.add_vgm_favorite(set_id, track, member)
+        return repository.add_vgm_favorite(set_id, member)
     finally:
         repository.connection.close()
 
 
-def remove_vgm_favorite(db_path, set_id, track):
+def remove_vgm_favorite(db_path, set_id, member):
     """Remove a favourite VGM track (no error when it is none).
 
     Raises:
@@ -97,6 +84,6 @@ def remove_vgm_favorite(db_path, set_id, track):
 
     repository = _status_repository(db_path)
     try:
-        repository.delete_vgm_favorite(set_id, track)
+        repository.delete_vgm_favorite(set_id, member)
     finally:
         repository.connection.close()
