@@ -76,6 +76,10 @@ LOOP_ONLY_INTRO_THRESHOLD = 0.5      # Seconds
 SANITY_MAX_DURATION = 600            # Seconds
 SANITY_MAX_SAMPLE_RATE = 100000
 SANITY_MIN_SAMPLE_RATE = 1000
+# A track without loop below this length is a jingle (round clear, game
+# over, ...); random playback without intros skips it. Seconds.
+SHORT_VGM_SECONDS = 15.0
+_HEADER_PREFIX_BYTES = 0x28
 
 def _invalid_header(member: str, reason: str) -> VGMHeader:
     """Return an invalid :class:`VGMHeader` with ``reason``."""
@@ -189,6 +193,36 @@ def parse_vgm_header(
                 f'UMSA vgm_header: vgm header parse failed for {member}: {err}',
                 level='debug')
         return _invalid_header(member, f"Parse error: {err}")
+
+
+def is_short_vgm(archive: ZipFile, member: str) -> bool:
+    """Return whether ``member`` is a track without loop shorter than ``SHORT_VGM_SECONDS``.
+
+    Reads only the first bytes of the member as a stream (a ``.vgz`` is
+    decompressed only that far), so all tracks of a zip can be checked in a
+    few milliseconds. An unreadable header counts as not short: the playback
+    plan deals with it.
+    """
+    try:
+        with archive.open(member) as stream:
+            magic = stream.read(2)
+        with archive.open(member) as stream:
+            if magic == b'\x1f\x8b':  # .vgz
+                with gzip.GzipFile(fileobj=stream) as vgz:
+                    data = vgz.read(_HEADER_PREFIX_BYTES)
+            else:
+                data = stream.read(_HEADER_PREFIX_BYTES)
+    except (BadZipFile, OSError, EOFError, KeyError, zlib.error):
+        return False
+    if data[0:4] != b'Vgm ' or len(data) < _HEADER_PREFIX_BYTES:
+        return False
+    # same rate rule as parse_vgm_header
+    rate = struct.unpack_from('<I', data, 0x24)[0] or 44100
+    if rate in (60, 50):
+        rate = 44100
+    total = struct.unpack_from('<I', data, 0x18)[0]
+    loop_cnt = struct.unpack_from('<I', data, 0x20)[0]
+    return not loop_cnt and total / rate < SHORT_VGM_SECONDS
 
 
 def _validate_header(h: VGMHeader) -> None:

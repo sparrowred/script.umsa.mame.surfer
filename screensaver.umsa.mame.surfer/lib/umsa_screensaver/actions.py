@@ -1,8 +1,8 @@
 """Kodi action dispatch of the screensaver window.
 
 The context menu hands the shown software to the frontend, the video mode
-advances the playlist and the image modes forward volume/next/stop to a
-running VGM; without one, next-item asks the frontend to start random VGM.
+advances the playlist and the image modes forward volume/next/stop/favourite
+to a running VGM; without one, next-item asks the frontend to start random VGM.
 """
 
 from .constants import (
@@ -10,6 +10,7 @@ from .constants import (
     ACTION_MOVEMENT_RIGHT,
     ACTION_MUTE,
     ACTION_PLAY_NEXTITEM,
+    ACTION_PLAYER_FORWARD,
     ACTION_STOP,
     ACTION_VOLUME_DOWN,
     ACTION_VOLUME_UP,
@@ -46,6 +47,11 @@ def _send_vgm_action(saver, action_id, kodi, send_vgm_action):
     elif action_id == ACTION_STOP:
         saver.parent.vgmaction = True
         send_vgm_action('stop')
+    elif action_id == ACTION_PLAYER_FORWARD:
+        # the frontend saves (or in favourites mode removes) the random track
+        saver.parent.vgmaction = True
+        send_vgm_action('favorite')
+        kodi.log("UMSA SSaver: VGM favourite - dont end saver", kodi.LOGDEBUG)
     else:
         return False
     return True

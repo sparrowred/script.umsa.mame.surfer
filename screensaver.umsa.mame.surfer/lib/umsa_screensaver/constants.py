@@ -15,6 +15,8 @@ ACTION_CONTEXT = (117,)
 ACTION_VOLUME_UP = 88
 ACTION_VOLUME_DOWN = 89
 ACTION_STOP = 13
+# FastForward: key 'f' of Kodi's keyboard map, FF of a remote
+ACTION_PLAYER_FORWARD = 77
 # Also raised by Kodi itself when the mute changes.
 ACTION_MUTE = 91
 

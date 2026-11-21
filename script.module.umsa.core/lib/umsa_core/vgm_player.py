@@ -8,22 +8,34 @@ import os
 import secrets
 import time
 from collections import deque
-from random import randint
+from random import choice, randint
 from threading import Event, Thread
 from zipfile import BadZipFile, ZipFile
 
 from umsa_core import log
 from umsa_core.game_repository import random_vgm_batch
+from umsa_core.vgm_favorites import (
+    add_vgm_favorite,
+    load_vgm_favorites,
+    remove_vgm_favorite,
+)
 from umsa_core.vgm_header import (
     FADE_OUT_SECONDS,
     MAX_PLAYBACK_SECONDS,
     format_vgm_status,
     format_vgm_title,
+    is_short_vgm,
     mame_seconds_to_run,
 )
 from umsa_core.vgm_socket import _parse_vgmplay_port, parse_lua_level
 
 VGM_RANDOM_BATCH_SIZE = 100
+# Modes of the random playback: every track, no short tracks without loop
+# (jingles, ``vgm_header.is_short_vgm``), only the favourite tracks.
+VGM_MODE_ALL = 'all'
+VGM_MODE_SKIP_SHORT = 'skip_short'
+VGM_MODE_FAVORITES = 'favorites'
+VGM_MODES = (VGM_MODE_ALL, VGM_MODE_SKIP_SHORT, VGM_MODE_FAVORITES)
 VGM_RANDOM_MAX_CONSECUTIVE_UNPLAYABLE = 5
 # Music info countdown: refresh interval and bounded join on stop (seconds).
 VGM_INFO_TICK_SECONDS = 1.0
@@ -74,6 +86,13 @@ class VgmPlayer:
         self._level = None  # (gain_db, state) of the last level frame
         self._info_ticker = None
         self._info_ticker_stop = None
+
+        # random playback: its mode, Core data directory and the playing track
+        # (``{'set_id', 'track', 'member', 'title', 'favorite_key'}``); read
+        # by toggle_favorite on another thread
+        self.random_mode = VGM_MODE_ALL
+        self._random_db_path = None
+        self.current_track = None
 
     @property
     def vgm_info_callback(self):
@@ -247,7 +266,7 @@ class VgmPlayer:
 
     def play_random_vgm_thread(self, emurun, textinfo=None, db_path=None,
                                find_roms_func=None, run_func=None,
-                               stop_requested=None):
+                               stop_requested=None, mode=VGM_MODE_ALL):
         """Play random VGM tracks until stopped (runs in the worker thread).
 
         Candidates come from umsa.db in batches. After
@@ -264,10 +283,15 @@ class VgmPlayer:
                 ``False`` means MAME could not play it.
             stop_requested: Optional predicate; ``True`` ends the playback,
                 also when the stop came before this worker started.
+            mode: One of :data:`VGM_MODES`. ``VGM_MODE_FAVORITES`` stops when
+                there is no favourite (left).
         """
         self.playrandomvgm = True
+        self.random_mode = mode if mode in VGM_MODES else VGM_MODE_ALL
+        self._random_db_path = db_path
         candidates = deque()
         consecutive_unplayable = 0
+        last_favorite = None
 
         def keep_playing():
             if not self.playrandomvgm:
@@ -292,16 +316,24 @@ class VgmPlayer:
             while keep_playing():
                 if not db_path:
                     break
-                if not candidates:
-                    candidates.extend(
-                        random_vgm_batch(db_path, VGM_RANDOM_BATCH_SIZE))
-                    if not candidates:
-                        log(
-                            'UMSA Emu: play random vgm - no candidates in '
-                            'database batch, stopping',
-                            level='warning')
+                if self.random_mode == VGM_MODE_FAVORITES:
+                    random_vgm = _next_favorite(db_path, last_favorite)
+                    if random_vgm is None:
+                        log('UMSA Emu: play random vgm - no favourites, stopping',
+                            level='info')
                         break
-                random_vgm = candidates.popleft()
+                    last_favorite = (random_vgm['id'], random_vgm['track'])
+                else:
+                    if not candidates:
+                        candidates.extend(
+                            random_vgm_batch(db_path, VGM_RANDOM_BATCH_SIZE))
+                        if not candidates:
+                            log(
+                                'UMSA Emu: play random vgm - no candidates in '
+                                'database batch, stopping',
+                                level='warning')
+                            break
+                    random_vgm = candidates.popleft()
                 emurun['swl_name'] = 'vgmplay'
                 emurun['set_name'] = random_vgm['name']
                 if find_roms_func:
@@ -318,6 +350,9 @@ class VgmPlayer:
                 try:
                     with ZipFile(vgm_zipfile) as archive:
                         vgm_tracklist = archive.namelist()
+                        random_track = (self._choose_track(
+                            archive, vgm_tracklist, random_vgm)
+                            if vgm_tracklist else None)
                 except (BadZipFile, OSError) as error:
                     if note_unplayable(
                             f'UMSA Emu: play random vgm - unreadable '
@@ -330,7 +365,12 @@ class VgmPlayer:
                             f'{random_vgm["name"]}.zip'):
                         break
                     continue
-                random_track = randint(1, len(vgm_tracklist))
+                if random_track is None:
+                    if note_unplayable(
+                            f'UMSA Emu: play random vgm - no track for mode '
+                            f'{self.random_mode} in {random_vgm["name"]}.zip'):
+                        break
+                    continue
                 play_vgm = f'{random_vgm["name"]}:{random_track:03d}'
                 from umsa_core.vgm_header import (
                     calculate_playback_plan,
@@ -362,9 +402,20 @@ class VgmPlayer:
                     # Stopped while this track was prepared.
                     break
                 started = True
-                if run_func:
-                    started = run_func(play_vgm, close_server=False,
-                                       plan=plan, title=vgm_title)
+                self.current_track = {
+                    'set_id': random_vgm.get('id'),
+                    'track': random_track,
+                    'member': vgm_tracklist[random_track - 1],
+                    'title': vgm_title,
+                    'favorite_key': ((random_vgm['id'], random_vgm['track'])
+                                     if self.random_mode == VGM_MODE_FAVORITES else None),
+                }
+                try:
+                    if run_func:
+                        started = run_func(play_vgm, close_server=False,
+                                           plan=plan, title=vgm_title)
+                finally:
+                    self.current_track = None
                 if started is False:
                     # A broken setup must not skip through tracks forever.
                     if note_unplayable(
@@ -373,5 +424,62 @@ class VgmPlayer:
                     continue
                 consecutive_unplayable = 0
         finally:
+            self.current_track = None
             self.playrandomvgm = False
             self._notify_vgm_stopped()
+
+    def _choose_track(self, archive, tracklist, candidate):
+        """Return the 1-based track of ``candidate`` to play, or ``None``.
+
+        All tracks: a random one. Without short tracks: a random one of the
+        others (``None`` when all are short). Favourites: the saved member,
+        else the saved track number while the zip has it.
+        """
+
+        if self.random_mode == VGM_MODE_FAVORITES:
+            member = candidate.get('member')
+            if member in tracklist:
+                return tracklist.index(member) + 1
+            track = candidate['track']
+            return track if 1 <= track <= len(tracklist) else None
+        if self.random_mode == VGM_MODE_SKIP_SHORT:
+            tracks = [index + 1 for index, member in enumerate(tracklist)
+                      if not is_short_vgm(archive, member)]
+            return choice(tracks) if tracks else None
+        return randint(1, len(tracklist))
+
+    def toggle_favorite(self):
+        """Save the playing random track as favourite, or remove it in favourites mode.
+
+        Safe to call from any thread.
+
+        Returns:
+            ``(result, title)`` with result ``'added'``, ``'exists'`` or
+            ``'removed'``, or ``None`` when no random track plays.
+
+        Raises:
+            sqlite3.Error: status.db could not be written.
+        """
+
+        track = self.current_track
+        db_path = self._random_db_path
+        if track is None or not self.playrandomvgm or not db_path or track['set_id'] is None:
+            return None
+        if track['favorite_key'] is not None:
+            remove_vgm_favorite(db_path, *track['favorite_key'])
+            return 'removed', track['title']
+        added = add_vgm_favorite(db_path, track['set_id'], track['track'], track['member'])
+        return ('added' if added else 'exists'), track['title']
+
+
+def _next_favorite(db_path, last):
+    """Return a random favourite VGM track, not ``last`` (set id, track) when there are others.
+
+    The list is read for every track, so a favourite removed meanwhile is
+    not played again.
+    """
+
+    favorites = load_vgm_favorites(db_path)
+    others = [fav for fav in favorites if (fav['id'], fav['track']) != last]
+    pool = others or favorites
+    return choice(pool) if pool else None

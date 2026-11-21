@@ -45,6 +45,7 @@ from umsa_core.vgm_header import (
     format_vgm_title,  # noqa: F401  (re-exported for the GUI)
 )
 from umsa_core.vgm_player import (
+    VGM_MODE_ALL,
     VGM_RANDOM_BATCH_SIZE,  # noqa: F401  (re-exported)
     VGM_RANDOM_MAX_CONSECUTIVE_UNPLAYABLE,  # noqa: F401  (re-exported)
     VgmPlayer,
@@ -680,8 +681,11 @@ class Emulation:
             if info:
                 self.vgm_player._notify_vgm_stopped()
 
-    def play_random_vgm_thread(self, textinfo=None, db_path=None):
-        """Play random VGM tracks until ``stop_vgm``; runs in the worker thread."""
+    def play_random_vgm_thread(self, textinfo=None, db_path=None, mode=VGM_MODE_ALL):
+        """Play random VGM tracks until ``stop_vgm``; runs in the worker thread.
+
+        ``mode`` is one of ``vgm_player.VGM_MODES``.
+        """
         self.vgm_player.begin_vgm_playback()
         if not self._start_vgm_server():
             self.playrandomvgm = False
@@ -697,7 +701,8 @@ class Emulation:
                 self.emurun, textinfo, db_path,
                 find_roms_func=lambda emurun, rom_paths: self.find_roms(),
                 run_func=run_func,
-                stop_requested=self._vgm_stop.is_set)
+                stop_requested=self._vgm_stop.is_set,
+                mode=mode)
         except Exception as error:  # noqa: BLE001 - a worker must not die silently
             self._report_vgm_error(error)
         finally:
@@ -716,11 +721,11 @@ class Emulation:
             log(f'UMSA VGM: error callback failed: {callback_error}',
                 level='warning')
 
-    def play_random_vgm(self, textinfo=None, db_path=None):
+    def play_random_vgm(self, textinfo=None, db_path=None, mode=VGM_MODE_ALL):
         """Start random VGM playback in a worker thread.
 
-        Returns ``False`` when a VGM playback runs (or still ends) or the
-        worker did not start.
+        ``mode`` is one of ``vgm_player.VGM_MODES``. Returns ``False`` when a
+        VGM playback runs (or still ends) or the worker did not start.
         """
         with self._vgm_start_lock:
             if self._vgm_busy():
@@ -732,7 +737,7 @@ class Emulation:
             # Visible at once: a stop before the worker runs must end it.
             self.playrandomvgm = True
             thread = Thread(target=self.play_random_vgm_thread,
-                args=(textinfo, db_path))
+                args=(textinfo, db_path, mode))
             try:
                 thread.start()
             except RuntimeError as error:
@@ -742,6 +747,11 @@ class Emulation:
                 return False
             self.rvgm_thread = thread
             return True
+
+    def toggle_vgm_favorite(self):
+        """Save or remove the playing random track as favourite (``VgmPlayer.toggle_favorite``)."""
+
+        return self.vgm_player.toggle_favorite()
 
     def play_vgm(self, vgm, sec2run=90, intro=False, info=None, plan=None):
         """Start a single VGM track in a thread.

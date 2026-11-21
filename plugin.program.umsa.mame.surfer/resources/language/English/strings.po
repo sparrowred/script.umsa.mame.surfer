@@ -777,6 +777,42 @@ msgctxt "#32540"
 msgid "the downloaded database holds no software"
 msgstr ""
 
+msgctxt "#32541"
+msgid "Random VGM"
+msgstr ""
+
+msgctxt "#32542"
+msgid "Play no intros"
+msgstr ""
+
+msgctxt "#32543"
+msgid "Just play everything"
+msgstr ""
+
+msgctxt "#32544"
+msgid "Play only favourites ({0})"
+msgstr ""
+
+msgctxt "#32545"
+msgid "VGM favourites"
+msgstr ""
+
+msgctxt "#32546"
+msgid "Added: {0}"
+msgstr ""
+
+msgctxt "#32547"
+msgid "Removed: {0}"
+msgstr ""
+
+msgctxt "#32548"
+msgid "Already a favourite: {0}"
+msgstr ""
+
+msgctxt "#32549"
+msgid "No VGM favourites yet"
+msgstr ""
+
 msgctxt "#32550"
 msgid "UMSA migration"
 msgstr ""

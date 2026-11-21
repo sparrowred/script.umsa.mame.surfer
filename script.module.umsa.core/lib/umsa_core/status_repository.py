@@ -61,6 +61,26 @@ def create_favorite_tables(cursor: sqlite3.Cursor) -> None:
     )
 
 
+def create_vgm_favorite_tables(cursor: sqlite3.Cursor) -> None:
+    """Create the ``vgm_favorites`` table if it does not exist.
+
+    One row per favourite VGM track: the vgmplay set (``sets.id`` of umsa.db),
+    the 1-based track number of MAME's ``-quik <set>:<track>`` and the zip
+    member name the track had when it was saved.
+    """
+
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS vgm_favorites(
+            set_id         INT NOT NULL,
+            track          INT NOT NULL,
+            member         TEXT,
+            PRIMARY KEY (set_id, track)
+        )
+        """
+    )
+
+
 class StatusRepository:
     """Play-history and further-media operations on a caller-owned connection.
 
@@ -300,3 +320,38 @@ class StatusRepository:
     def delete_favorite(self, set_id) -> None:
         with write_savepoint(self._conn, "umsa_status_write") as cursor:
             cursor.execute("DELETE FROM favorites WHERE set_id = ?", (set_id,))
+
+    def add_vgm_favorite(self, set_id, track, member) -> bool:
+        """Save a favourite VGM track; ``False`` if it is a favourite already."""
+
+        with write_savepoint(self._conn, "umsa_status_write") as cursor:
+            cursor.execute(
+                "INSERT OR IGNORE INTO vgm_favorites (set_id, track, member) "
+                "VALUES (?, ?, ?)",
+                (set_id, track, member),
+            )
+            return cursor.rowcount == 1
+
+    def delete_vgm_favorite(self, set_id, track) -> None:
+        with write_savepoint(self._conn, "umsa_status_write") as cursor:
+            cursor.execute(
+                "DELETE FROM vgm_favorites WHERE set_id = ? AND track = ?",
+                (set_id, track),
+            )
+
+    def get_vgm_favorites(self) -> list:
+        """Return the favourite VGM tracks as rows ``set_id``, ``track``, ``member``."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute("SELECT set_id, track, member FROM vgm_favorites")
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+
+    def count_vgm_favorites(self) -> int:
+        cursor = self._conn.cursor()
+        try:
+            return cursor.execute("SELECT COUNT(*) FROM vgm_favorites").fetchone()[0]
+        finally:
+            cursor.close()

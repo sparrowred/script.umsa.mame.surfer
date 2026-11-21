@@ -686,7 +686,7 @@ def parse_recommended_games(rec_text, games):
 
 
 def random_vgm_batch(db_path, limit=100):
-    """Return up to ``limit`` random ``{'name', 'gamename'}`` sets of the vgmplay list.
+    """Return up to ``limit`` random ``{'id', 'name', 'gamename'}`` sets of the vgmplay list.
 
     ``db_path`` is the Core data directory. Uses its own short-lived
     read-only connection; returns ``[]`` on a database error. Callers check
@@ -710,7 +710,7 @@ def random_vgm_batch(db_path, limit=100):
                 level='warning')
             return []
         rows = dbc.execute(
-            "SELECT name, gamename FROM sets \
+            "SELECT id, name, gamename FROM sets \
              WHERE swllink_id = ? ORDER BY RANDOM() LIMIT ?",
             (vgmplay_row[0], limit)).fetchall()
     except sqlite3.Error as error:
@@ -722,4 +722,38 @@ def random_vgm_batch(db_path, limit=100):
             dbc.close()
         db_conn.close()
 
-    return [{'name': row[0], 'gamename': row[1]} for row in rows]
+    return [{'id': row[0], 'name': row[1], 'gamename': row[2]} for row in rows]
+
+
+def vgm_sets_by_ids(db_path, set_ids):
+    """Return ``{set id: {'id', 'name', 'gamename'}}`` for the given set ids.
+
+    ``db_path`` is the Core data directory. Uses its own short-lived
+    read-only connection (VGM worker thread); ids missing from umsa.db are
+    left out, a database error gives ``{}``.
+    """
+
+    ids = list(set_ids)
+    if not ids:
+        return {}
+    db_paths = CoreDataPaths(os.path.abspath(db_path))
+    try:
+        db_conn = connect_sqlite_readonly(db_paths.umsa_db)
+    except sqlite3.Error as error:
+        log(f"UMSA database vgm_sets_by_ids: open failed: {error}", level='warning')
+        return {}
+    result = {}
+    try:
+        for start in range(0, len(ids), 500):
+            block = ids[start:start + 500]
+            placeholders = ",".join(["?"] * len(block))
+            for row in db_conn.execute(
+                    f"SELECT id, name, gamename FROM sets WHERE id IN ({placeholders})",
+                    block):
+                result[row[0]] = {'id': row[0], 'name': row[1], 'gamename': row[2]}
+    except sqlite3.Error as error:
+        log(f"UMSA database vgm_sets_by_ids: read failed: {error}", level='warning')
+        return {}
+    finally:
+        db_conn.close()
+    return result

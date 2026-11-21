@@ -68,6 +68,7 @@ from umsa_gui.constants import (
     ACTION_MOVEMENT_UP,
     ACTION_NOOP,
     ACTION_PLAY_NEXTITEM,
+    ACTION_PLAYER_FORWARD,
     COMPILATION_LABEL,
     FILTER_CATEGORY_LIST,
     FILTER_CONTENT_LIST_ACTIVE,
@@ -184,7 +185,8 @@ class VgmCommandMonitor(xbmc.Monitor):
             self.owner.requests.post(REQUEST_OPEN_SOFTWARE, software_id)
             return
         action = parse_vgm_action_method(method)
-        if action in ('volume_up', 'volume_down', 'next', 'stop', 'start_random'):
+        if action in ('volume_up', 'volume_down', 'next', 'stop', 'start_random',
+                      'favorite'):
             try:
                 screensaver_vgm.handle_vgm_action(
                     self.owner.ctx.screensaver_vgm, action)
@@ -645,6 +647,8 @@ class UMSA(xbmcgui.WindowXMLDialog):
                 self.services.emulation.send_vgmaction(b'volume_up')
             elif action.getId() == 89:
                 self.services.emulation.send_vgmaction(b'volume_down')
+            elif action.getId() in ACTION_PLAYER_FORWARD:
+                screensaver_vgm.toggle_vgm_favorite(self.ctx.screensaver_vgm)
 
         # exit only in main screen, otherwise close popup or stop video
         if action.getId() in ACTION_CANCEL_DIALOG:
@@ -762,7 +766,7 @@ class UMSA(xbmcgui.WindowXMLDialog):
                     elif ret == 4:
                         emulator_setup.marp_replayer(self.ctx.emulator_setup)
                     elif ret == 5:
-                        screensaver_vgm.start_random_vgm(self.ctx.screensaver_vgm)
+                        screensaver_vgm.choose_random_vgm(self.ctx.screensaver_vgm)
                 elif menu_item == M_ASETTINGS:
                     self.setFocus(self.getControl(self.listing.main_focus))
                     try:

@@ -4,11 +4,13 @@ The frontend can start and stop the standalone screensaver add-on and shows
 the VGM information of the running playback.
 """
 
+import traceback
 from dataclasses import dataclass
 
 import xbmc
 import xbmcgui
 from umsa_core.screensaver_request import encode_request
+from umsa_core.vgm_player import VGM_MODE_ALL, VGM_MODE_FAVORITES, VGM_MODE_SKIP_SHORT
 from umsa_core.window_properties import SCREENSAVER_MODE_PROPERTY, SHARED_WINDOW_ID
 from umsa_core_kodi import (
     clear_vgm_info,
@@ -17,6 +19,7 @@ from umsa_core_kodi import (
     set_screensaver_manual,
 )
 
+from . import error_notify
 from . import strings as S
 from .constants import MUSIC_INFO
 from .strings import tr
@@ -118,15 +121,44 @@ def hide_vgm_info(ctx):
         xbmc.log(f"UMSA gui: could not reset VGM label: {error}", xbmc.LOGDEBUG)
 
 
-def start_random_vgm(ctx):
-    """Start the random VGM playback; False when something plays already."""
+def choose_random_vgm(ctx):
+    """Ask how to play random VGM (no intros, everything, favourites) and start it.
+
+    Returns False when nothing was started (cancelled, no favourites, busy).
+    """
+
+    try:
+        favorites = ctx.services.ggdb.status.count_vgm_favorites()
+    except Exception as error:  # noqa: BLE001 - the choice still works
+        xbmc.log(f"UMSA gui: VGM favourites could not be counted: {error}", xbmc.LOGWARNING)
+        favorites = 0
+    modes = (VGM_MODE_SKIP_SHORT, VGM_MODE_ALL, VGM_MODE_FAVORITES)
+    ret = ctx.services.dialog.select(tr(S.VGM_RANDOM_TITLE), [
+        tr(S.VGM_MODE_SKIP_SHORT),
+        tr(S.VGM_MODE_ALL),
+        tr(S.VGM_MODE_FAVORITES, favorites),
+    ])
+    if ret < 0:
+        return False
+    mode = modes[ret]
+    if mode == VGM_MODE_FAVORITES and favorites == 0:
+        ctx.services.dialog.notification(
+            tr(S.VGM_FAVORITES), tr(S.VGM_FAVORITES_NONE),
+            xbmcgui.NOTIFICATION_INFO, 3000, False)
+        return False
+    return start_random_vgm(ctx, mode)
+
+
+def start_random_vgm(ctx, mode=VGM_MODE_ALL):
+    """Start the random VGM playback in ``mode``; False when something plays already."""
 
     if ctx.services.emulation.playvgm or ctx.services.emulation.playrandomvgm:
         return False
     show_vgm_info(ctx, tr(S.VGM_RANDOM_STARTING))
     # the check above is no lock: Emulation refuses a start that lost the race
     # (or while a stopped playback still ends); take the info back then
-    if ctx.services.emulation.play_random_vgm(None, ctx.settings.settings_folder):
+    if ctx.services.emulation.play_random_vgm(
+            None, ctx.settings.settings_folder, mode=mode):
         return True
     hide_vgm_info(ctx)
     return False
@@ -155,3 +187,34 @@ def handle_vgm_action(ctx, action):
         ctx.services.emulation.send_vgmaction(b'exit')
     elif action in ('volume_up', 'volume_down'):
         ctx.services.emulation.send_vgmaction(action.encode())
+    elif action == 'favorite':
+        toggle_vgm_favorite(ctx)
+
+
+
+def toggle_vgm_favorite(ctx):
+    """Save the playing random track as favourite VGM, or remove it in favourites mode.
+
+    Does nothing without a playing random track; the result is shown as a
+    notification. Runs on the window and on the monitor thread.
+    """
+
+    try:
+        outcome = ctx.services.emulation.toggle_vgm_favorite()
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        xbmc.log(f"UMSA gui: VGM favourite could not be changed: {error}\n"
+                 f"{traceback.format_exc()}", xbmc.LOGERROR)
+        error_notify.notify_error(ctx.services.dialog, S.FAVORITE_FAILED, error=error)
+        return
+    if outcome is None:
+        xbmc.log("UMSA gui: VGM favourite: no random track plays", xbmc.LOGDEBUG)
+        return
+    result, title = outcome
+    if result == 'added':
+        message = tr(S.VGM_FAVORITE_ADDED, title)
+    elif result == 'removed':
+        message = tr(S.VGM_FAVORITE_REMOVED, title)
+    else:
+        message = tr(S.VGM_FAVORITE_EXISTS, title)
+    ctx.services.dialog.notification(
+        tr(S.VGM_FAVORITES), message, xbmcgui.NOTIFICATION_INFO, 3000, False)

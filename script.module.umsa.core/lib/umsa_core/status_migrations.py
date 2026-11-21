@@ -11,9 +11,13 @@ import sqlite3
 
 from .emulator_repository import create_emulator_tables
 from .history_repository import create_history_tables
-from .status_repository import create_favorite_tables, create_status_tables
+from .status_repository import (
+    create_favorite_tables,
+    create_status_tables,
+    create_vgm_favorite_tables,
+)
 
-CURRENT_VERSION = 2
+CURRENT_VERSION = 3
 
 
 def _apply_version_1(connection: sqlite3.Connection) -> None:
@@ -36,6 +40,17 @@ def _apply_version_2(connection: sqlite3.Connection) -> None:
     try:
         create_favorite_tables(cursor)
         cursor.execute("PRAGMA user_version = 2")
+    finally:
+        cursor.close()
+
+
+def _apply_version_3(connection: sqlite3.Connection) -> None:
+    """Add the ``vgm_favorites`` table."""
+
+    cursor = connection.cursor()
+    try:
+        create_vgm_favorite_tables(cursor)
+        cursor.execute("PRAGMA user_version = 3")
     finally:
         cursor.close()
 
@@ -69,7 +84,7 @@ def apply_migrations(connection: sqlite3.Connection) -> int:
 
     # Step ``i`` migrates to version ``i + 1``; each runs in its own
     # transaction with its version bump.
-    steps = (_apply_version_1, _apply_version_2)
+    steps = (_apply_version_1, _apply_version_2, _apply_version_3)
     in_caller_transaction = connection.in_transaction
     for step in steps[version:]:
         if not in_caller_transaction:
