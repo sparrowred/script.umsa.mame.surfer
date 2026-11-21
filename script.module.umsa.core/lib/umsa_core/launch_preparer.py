@@ -12,6 +12,25 @@ from umsa_core.rom_finder import NONMAME
 from umsa_core.savestates import state_subdir
 from umsa_core.support import marp_download
 
+DEMUL_LISTROMS_TIMEOUT = 30  # seconds
+
+
+def _demul_section(listroms_text: str, set_name: str) -> str | None:
+    """Return the ``-listroms`` section that lists ``set_name``, or ``None``."""
+
+    section = ''
+    for line in listroms_text.splitlines():
+        if not line.strip():
+            continue
+        if not line[0].isspace():
+            section = line.strip()
+            log(f"UMSA Emu run_emulator: demul - section {section}", level='debug')
+            continue
+        if line.split(None, 1)[0] == set_name:
+            log(f"UMSA Emu run_emulator: demul - found {line}", level='debug')
+            return section
+    return None
+
 
 def _remove_owned_symlink(emurun: dict) -> None:
     """Remove this run's temporary link unless its path has been replaced."""
@@ -169,24 +188,19 @@ class LaunchPreparer:
             params.extend(['-run=dc', f'-image={emurun["chds"][0]}'])
         else:
             # The -listroms section of the set is the -run= value.
-            section = ''
-            found = False
             try:
-                listroms = subprocess.check_output([emurun['emu_exe'], '-listroms'])
-            except subprocess.CalledProcessError:
+                listroms = subprocess.check_output(
+                    [emurun['emu_exe'], '-listroms'],
+                    timeout=DEMUL_LISTROMS_TIMEOUT,
+                    encoding='utf-8', errors='replace')
+            except (OSError, subprocess.SubprocessError) as error:
+                log(f"UMSA Emu run_emulator: demul -listroms failed: {error}",
+                    level='warning')
                 return "Error running Demul -listroms"
-            for i in listroms.splitlines():
-                i = i.decode('utf-8')
-                if len(i) > 0 and i[0] != ' ':
-                    section = i.rstrip()
-                    log(f"UMSA Emu run_emulator: demul - section {section}", level='debug')
-                elif emurun['set_name'] in i:
-                    log(f"UMSA Emu run_emulator: demul - found {i}", level='debug')
-                    found = True
-                    break
+            section = _demul_section(listroms, emurun['set_name'])
             if section == "Atomiswave":
                 section = "awave"
-            if found:
+            if section is not None:
                 params.extend([
                     f'-run={section.lower()}',
                     f'-rom={emurun["set_name"]}'
