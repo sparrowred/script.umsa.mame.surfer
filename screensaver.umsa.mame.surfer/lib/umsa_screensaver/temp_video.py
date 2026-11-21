@@ -182,7 +182,8 @@ def cleanup_temp_dir(vfs, kodi):
 
     directory = temp_dir(vfs)
     try:
-        if not vfs.exists(directory):
+        # xbmcvfs.exists checks a directory only with a trailing slash.
+        if not vfs.exists(path.join(directory, '')):
             return []
     except (OSError, RuntimeError) as error:
         kodi.log(f"UMSA SSaver: cannot check temp dir {directory}: {error}", kodi.LOGERROR)
