@@ -37,9 +37,7 @@ def find_roms(emurun, rom_paths):
     set_clone = emurun.get('set_clone')
     disks = emurun.get('disks', []) or []
 
-    if 'swl_name' in emurun and 'set_name' in emurun and not (swl_name == 'mame' and set_name):
-        zip_name = os.path.join(swl_name, set_name + '.zip')
-    elif swl_name == 'mame':
+    if swl_name == 'mame':
         zip_name = set_name + '.zip'
     else:
         zip_name = os.path.join(swl_name, set_name + '.zip')
@@ -96,9 +94,7 @@ def find_roms(emurun, rom_paths):
     emurun['zips'] = zips
     emurun['chds'] = chds
 
-    if 'swl_name' in emurun and 'set_name' in emurun and not (swl_name == 'mame' and set_name):
-        return zips[0] if zips else None
-    return None
+    return zips[0] if swl_name != 'mame' and zips else None
 
 
 def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
@@ -141,13 +137,14 @@ def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
         publisher = emurun.get('publisher', '')
         filename = description.replace(', ', '_')
         filename = filename.replace('(', '_').replace(')', '').replace(' ', '')
-        filename = filename[0] + '/' + filename
-        if filename[0].isnumeric():
-            filename = '0' + filename[1:]
-        if 'demo' in swl_name:
-            filename = filename + '_' + publisher
-        whdpath = swl_name.split('_')[-1] + '/'
-        filename = os.path.join(nonmame_paths.get('whdload', ''), whdpath, filename + '.lha')
+        if filename:
+            filename = filename[0] + '/' + filename
+            if filename[0].isnumeric():
+                filename = '0' + filename[1:]
+            if 'demo' in swl_name:
+                filename = filename + '_' + publisher
+            whdpath = swl_name.split('_')[-1] + '/'
+            filename = os.path.join(nonmame_paths.get('whdload', ''), whdpath, filename + '.lha')
 
     if os.path.isfile(filename):
         zips.append(filename)

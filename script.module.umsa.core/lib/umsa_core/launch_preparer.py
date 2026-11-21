@@ -375,14 +375,13 @@ class LaunchPreparer:
                 f'swl={emurun["swl_name"]!r} set={emurun["set_name"]!r}',
                 level='warning',
             )
-            ret_val = False
-        elif not emu_infos.get('zip', False):
+            return False
+        if not emu_infos.get('zip', False):
             log(
                 f"UMSA Emu: launch={launch_id} extraction requested "
                 f"for ZIPs={zips!r} CHDs={chds!r}",
                 level="debug",
             )
-            # TODO check len of zips, should not happen?
             if zips and zips[0]:
                 update_dialog(dialog, 20, 'extracting zip...')
                 extract_rom_func = self._extract_rom
@@ -397,7 +396,7 @@ class LaunchPreparer:
                         f'zip={zips[0]!r}',
                         level='warning',
                     )
-                    ret_val = False
+                    return False
             if chds and chds[0]:
                 update_dialog(dialog, 20, 'extracting chd...')
                 extract_chd_func = self._extract_chd
@@ -462,8 +461,16 @@ class LaunchPreparer:
                 log(f"UMSA Emu ERROR: {err}", level='warning')
                 ret_val = False
         elif 'fs-uae-launcher' in exe_lower:
+            launcher_zips = emurun.get('zips') or []
+            if not launcher_zips:
+                log(
+                    f"UMSA Emu: launch={launch_id} fs-uae-launcher needs a zip, "
+                    f"found only CHDs",
+                    level='warning',
+                )
+                return False
             emurun['emulation_start'] = 2
-            emurun['args'] = ['--no-gui', '--config:amiga-model=A1200', emurun['zips'][0]]
+            emurun['args'] = ['--no-gui', '--config:amiga-model=A1200', launcher_zips[0]]
         elif 'fs-uae' in exe_lower:
             self.fsuae(emurun)
 
