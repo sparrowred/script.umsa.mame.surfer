@@ -19,6 +19,7 @@ from umsa_gui.constants import (
     M_ALL,
     M_ALLEMUS,
     M_CAT,
+    M_FAVORITES,
     M_LSSAVER,
     M_MACHINE,
     M_MAKER,
@@ -31,6 +32,7 @@ from umsa_gui.constants import (
     M_SWL,
     M_YEAR,
     OPTION_NEW_SEARCH,
+    OPTIONS_FAVORITES,
     OPTIONS_ORDER,
     OPTIONS_PLAY_STATUS,
     OPTIONS_YEAR_SPAN,
@@ -224,6 +226,13 @@ def last_saver(ctx):
     return results, 0, gl_label, gl_options
 
 
+def favorites(ctx):
+    """Return the favourite sets; a click selects the favourite set."""
+
+    results = ctx.db.software.get_favorites(ctx.favorites_order)
+    return results, 0, tr(S.LIST_FAVORITES), tuple(OPTIONS_FAVORITES)
+
+
 def series(ctx):
     """Show the series of the selected software in a popup list."""
 
@@ -289,6 +298,7 @@ GAMELIST_STRATEGIES = {
     M_ALLEMUS: all_emulators,
     M_SOURCE: source,
     M_LSSAVER: last_saver,
+    M_FAVORITES: favorites,
     M_SERIES: series,
     M_REC: recommended,
     M_SEARCH: search,

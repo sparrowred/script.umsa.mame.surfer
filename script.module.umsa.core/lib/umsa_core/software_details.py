@@ -13,6 +13,10 @@ from .game_labels import make_time_nice
 from .logging import log
 from .status_repository import PLAY_STATUS_DEFAULT, PLAY_STATUS_ORDERS
 
+# Sort orders of the favourites list.
+FAVORITE_ORDERS = ('name', 'year', 'publisher', 'last_played')
+FAVORITE_DEFAULT = 'name'
+
 COUNTRIES = {
     '1NTSC' : ('ntsc',),
     '2PAL'  : ('pal',),
@@ -142,6 +146,83 @@ class SoftwareDetails:
     def get_latest_by_software(self, software_id):
         sets = self._games.get_set_ids_for_software(software_id)
         return self._status.get_latest_by_set_ids(sets)
+
+    def _software_set_ids(self, set_id):
+        """Return all set ids of the software of ``set_id`` (empty: unknown set)."""
+
+        info = self._games.get_set_info_by_id(set_id)
+        if info is None:
+            return []
+        return self._games.get_set_ids_for_software(info['software_id'])
+
+    def get_favorite_for_set(self, set_id):
+        """Return the set info of the favourite of the software of ``set_id``.
+
+        Returns:
+            The ``GameRepository.get_set_info_by_id`` dict of the favourite
+            set, or ``None`` if the software has no favourite.
+        """
+
+        favorite = self._status.get_favorite(self._software_set_ids(set_id))
+        if favorite is None:
+            return None
+        return self._games.get_set_info_by_id(favorite)
+
+    def save_favorite(self, set_id):
+        """Make ``set_id`` the favourite of its software, replacing an older one.
+
+        Raises:
+            ValueError: If ``set_id`` is not a set of umsa.db.
+        """
+
+        set_ids = self._software_set_ids(set_id)
+        if not set_ids:
+            raise ValueError(f"unknown set id: {set_id!r}")
+        self._status.replace_favorite(set_id, set_ids)
+
+    def get_favorites(self, order=FAVORITE_DEFAULT):
+        """Return the favourite sets as game list rows.
+
+        Rows are ``{'id': software id, 'set_id', 'name', 'year', 'maker'}``.
+        ``order`` is one of :data:`FAVORITE_ORDERS`: ``name``, ``year`` and
+        ``publisher`` ascending, ``last_played`` newest first with never
+        played sets last; any other value falls back to ``name``. Favourites
+        whose set no longer exists in umsa.db are skipped; their rows stay.
+        """
+
+        if order not in FAVORITE_ORDERS:
+            log(f"UMSA database get_favorites: unknown order {order!r}, "
+                f"using {FAVORITE_DEFAULT}", level='warning')
+            order = FAVORITE_DEFAULT
+
+        rows = []
+        for set_id in self._status.get_favorite_set_ids():
+            info = self._games.get_set_info_by_id(set_id)
+            if info is None:
+                log(f"UMSA database get_favorites: skipping stale favourite "
+                    f"set_id={set_id}", level='warning')
+                continue
+            rows.append({'id': info['software_id'], 'set_id': set_id,
+                         'name': info['name'], 'year': info['year'],
+                         'maker': info['maker']})
+
+        def by_name(row):
+            return (row['name'] or '').casefold()
+
+        rows.sort(key=by_name)
+        if order == 'year':
+            rows.sort(key=lambda row: str(row['year'] or ''))
+        elif order == 'publisher':
+            rows.sort(key=lambda row: (row['maker'] or '').casefold())
+        elif order == 'last_played':
+            status = self._status.get_status_for_sets(row['set_id'] for row in rows)
+
+            def last_played(row):
+                status_row = status.get(row['set_id'])
+                return (status_row['last_played'] or '') if status_row else ''
+
+            rows.sort(key=last_played, reverse=True)
+        return rows
 
     def get_last_played(self, order):
         """Return the play status list ``(results, pos)``, best first.

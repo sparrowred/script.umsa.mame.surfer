@@ -5,6 +5,7 @@ path resolution) and fills the skin controls that show it.
 """
 
 import os
+import traceback
 from dataclasses import dataclass
 
 import xbmc
@@ -18,7 +19,7 @@ from umsa_core import (
 )
 from umsa_core.dat_parser import DAT_HISTORY, INFO_WIP_LABELS, split_info_text
 
-from . import menu
+from . import error_notify, menu
 from . import strings as S
 from .constants import (
     IMAGE_BIG_LIST,
@@ -28,6 +29,7 @@ from .constants import (
     TEXTLIST,
     TEXTLIST_KEY_NO_INFO,
     TEXTLIST_KEY_PROPERTY,
+    TEXTLIST_KEY_STATUS,
     TEXTLIST_ORDER,
     TEXTLIST_OTHER_CATEGORIES,
 )
@@ -275,7 +277,6 @@ def show_artwork(ctx, howmuch='all'):
         )
 
     list_items = []
-    count = 0
     if ctx.software.actset['id'] in ctx.software.all_dat:
         set_dat = displayed_dat(ctx.software.all_dat[ctx.software.actset['id']])
         for k in sorted(set_dat, key=textlist_sort_key):
@@ -287,7 +288,6 @@ def show_artwork(ctx, howmuch='all'):
             list_item.setLabel(k)
             list_item.setProperty('text', moretext + set_dat[k])
             list_items.append(list_item)
-            count += 1
 
     if len(list_items) == 0:
         list_item = xbmcgui.ListItem()
@@ -296,14 +296,59 @@ def show_artwork(ctx, howmuch='all'):
         list_item.setProperty('text', stattext)
         list_items.append(list_item)
 
+    list_item = xbmcgui.ListItem()
+    list_item.setLabel(tr(S.TEXTLIST_STATUS))
+    list_item.setProperty(TEXTLIST_KEY_PROPERTY, TEXTLIST_KEY_STATUS)
+    list_item.setProperty('text', favorite_text(ctx))
+    list_items.append(list_item)
+
     ctx.view.getControl(TEXTLIST).reset()
     ctx.view.getControl(TEXTLIST).addItems(list_items)
 
-    if count > 1:
-        ctx.view.getControl(SHADOW_DAT).setVisible(True)
-    else:
-        ctx.view.getControl(SHADOW_DAT).setVisible(False)
+    # the status entry makes it always more than one entry
+    ctx.view.getControl(SHADOW_DAT).setVisible(True)
 
     ctx.software.oldset = (ctx.software.actset['swl_name'], ctx.software.actset['name'])
     menu.build_main_menu(ctx.menu)
     xbmc.log("UMSA gui: show_artwork: pics, dats done")
+
+
+def favorite_text(ctx):
+    """Return the text of the TEXTLIST status entry: the favourite set of the software."""
+
+    try:
+        favorite = ctx.services.ggdb.software.get_favorite_for_set(ctx.software.actset['id'])
+    except Exception as error:  # noqa: BLE001 - the text list must still be shown
+        xbmc.log(f"UMSA gui: favourite could not be read: {error}", xbmc.LOGWARNING)
+        favorite = None
+    if favorite is None:
+        return tr(S.FAVORITE_NONE)
+    return tr(S.FAVORITE_SET, favorite['name'])
+
+
+def save_favorite(ctx, list_item):
+    """Save the selected set as favourite of its software and refresh ``list_item``.
+
+    ``list_item`` is the TEXTLIST status entry; a failure is reported to the
+    user and leaves the stored favourite unchanged.
+    """
+
+    try:
+        ctx.services.ggdb.software.save_favorite(ctx.software.actset['id'])
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        xbmc.log(f"UMSA gui: favourite could not be saved: {error}\n"
+                 f"{traceback.format_exc()}", xbmc.LOGERROR)
+        error_notify.notify_error(ctx.services.dialog, S.FAVORITE_FAILED, error=error)
+        return
+    list_item.setProperty('text', favorite_text(ctx))
+
+
+def refresh_favorite_text(ctx):
+    """Update the text of the TEXTLIST status entry, if the list has one."""
+
+    control = ctx.view.getControl(TEXTLIST)
+    for index in range(control.size()):
+        list_item = control.getListItem(index)
+        if list_item.getProperty(TEXTLIST_KEY_PROPERTY) == TEXTLIST_KEY_STATUS:
+            list_item.setProperty('text', favorite_text(ctx))
+            return

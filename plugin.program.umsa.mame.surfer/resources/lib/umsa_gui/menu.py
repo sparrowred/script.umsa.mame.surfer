@@ -17,6 +17,7 @@ from .constants import (
     M_ASETTINGS,
     M_CAT,
     M_EXIT,
+    M_FAVORITES,
     M_FILTER,
     M_LSSAVER,
     M_MACHINE,
@@ -95,6 +96,7 @@ def build_sublist_menu(ctx, select):
         list_items.append(xbmcgui.ListItem(
             tr(S.MENU_SOFTWARELIST, ctx.software.actset['swl_name']), str(M_SWL)))
 
+    list_items.append(xbmcgui.ListItem(tr(S.MENU_FAVORITES), str(M_FAVORITES)))
     list_items.append(xbmcgui.ListItem(tr(S.MENU_SAVER_SESSION), str(M_LSSAVER)))
     list_items.append(xbmcgui.ListItem(tr(S.MENU_PLAY_STATUS), str(M_PLAYSTAT)))
 

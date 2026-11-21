@@ -45,6 +45,9 @@ TEXTLIST = 4033
 TEXTLIST_KEY_PROPERTY = 'key'
 TEXTLIST_KEY_NO_INFO = 'no_info'
 TEXTLIST_KEY_EMU_OUTPUT = 'emu_output'
+# the 'status' entry after the DAT texts shows the favourite set; a click
+# saves the selected set as favourite
+TEXTLIST_KEY_STATUS = 'status'
 # placeholder in TEXTLIST_ORDER for DAT labels not listed by name (support
 # files with another name); they sort alphabetically
 TEXTLIST_OTHER_CATEGORIES = None
@@ -129,6 +132,11 @@ SEARCH_MARP = 'marp'
 OPTION_NEW_SEARCH = 'new search'
 OPTIONS_PLAY_STATUS = ('time_played', 'last_played', 'play_count')
 OPTIONS_ORDER = ('name', 'year', 'publisher')
+# sort options of the favourites list: option key -> SoftwareDetails order
+OPTIONS_FAVORITES = {
+    'fav_name': 'name', 'fav_year': 'year',
+    'fav_publisher': 'publisher', 'fav_last_played': 'last_played',
+}
 OPTIONS_YEAR_SPAN = {'year_span_0': 0, 'year_span_1': 1, 'year_span_2': 2}
 FILTER_OPTION_ALL = 'all'
 FILTER_OPTION_NONE = 'none'
@@ -156,6 +164,7 @@ M_UPD = 81
 M_SSAVER = 82
 M_PLAYSTAT = 83
 M_LSSAVER = 84
+M_FAVORITES = 85
 M_ASETTINGS = 86
 M_EXIT = 9
 M_PLAYERS = 90
@@ -163,7 +172,7 @@ M_PLAYERS = 90
 # order of listmode submenu for select
 SUBMENU_ORDER = {
     M_ALL: 0, M_SERIES: 1, M_MAKER: 2, M_CAT: 3, M_REC: 4, M_YEAR: 5, M_PLAYERS: 6,
-    M_SWL: 7, M_SOURCE: 7, M_SSAVER: 8, M_PLAYSTAT: 9
+    M_SWL: 7, M_SOURCE: 7, M_SSAVER: 8, M_FAVORITES: 8, M_LSSAVER: 9, M_PLAYSTAT: 10
 }
 
 # public filter category labels in writer/file order

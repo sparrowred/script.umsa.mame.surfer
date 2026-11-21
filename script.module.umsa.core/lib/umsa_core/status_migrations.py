@@ -11,9 +11,9 @@ import sqlite3
 
 from .emulator_repository import create_emulator_tables
 from .history_repository import create_history_tables
-from .status_repository import create_status_tables
+from .status_repository import create_favorite_tables, create_status_tables
 
-CURRENT_VERSION = 1
+CURRENT_VERSION = 2
 
 
 def _apply_version_1(connection: sqlite3.Connection) -> None:
@@ -25,6 +25,17 @@ def _apply_version_1(connection: sqlite3.Connection) -> None:
         create_emulator_tables(cursor)
         create_history_tables(cursor)
         cursor.execute("PRAGMA user_version = 1")
+    finally:
+        cursor.close()
+
+
+def _apply_version_2(connection: sqlite3.Connection) -> None:
+    """Add the ``favorites`` table."""
+
+    cursor = connection.cursor()
+    try:
+        create_favorite_tables(cursor)
+        cursor.execute("PRAGMA user_version = 2")
     finally:
         cursor.close()
 
@@ -56,16 +67,19 @@ def apply_migrations(connection: sqlite3.Connection) -> int:
             f"version {CURRENT_VERSION}"
         )
 
-    # version < CURRENT_VERSION: currently exactly the 0 -> 1 migration.
+    # Step ``i`` migrates to version ``i + 1``; each runs in its own
+    # transaction with its version bump.
+    steps = (_apply_version_1, _apply_version_2)
     in_caller_transaction = connection.in_transaction
-    if not in_caller_transaction:
-        connection.execute("BEGIN")
-    try:
-        _apply_version_1(connection)
+    for step in steps[version:]:
         if not in_caller_transaction:
-            connection.commit()
-    except Exception:
-        if not in_caller_transaction:
-            connection.rollback()
-        raise
+            connection.execute("BEGIN")
+        try:
+            step(connection)
+            if not in_caller_transaction:
+                connection.commit()
+        except Exception:
+            if not in_caller_transaction:
+                connection.rollback()
+            raise
     return CURRENT_VERSION

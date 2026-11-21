@@ -129,6 +129,10 @@ msgctxt "#32324"
 msgid "Exit"
 msgstr ""
 
+msgctxt "#32325"
+msgid "Favourites"
+msgstr ""
+
 msgctxt "#32340"
 msgid "Complete list ({0})"
 msgstr ""
@@ -195,6 +199,10 @@ msgstr ""
 
 msgctxt "#32356"
 msgid "loading..."
+msgstr ""
+
+msgctxt "#32357"
+msgid "Favourites"
 msgstr ""
 
 msgctxt "#32358"
@@ -427,6 +435,22 @@ msgstr ""
 
 msgctxt "#32435"
 msgid "never"
+msgstr ""
+
+msgctxt "#32436"
+msgid "Status"
+msgstr ""
+
+msgctxt "#32437"
+msgid "Favourite set: {0}"
+msgstr ""
+
+msgctxt "#32438"
+msgid "No favourite set for this software"
+msgstr ""
+
+msgctxt "#32439"
+msgid "Remove {0} from the favourites?"
 msgstr ""
 
 msgctxt "#32440"
@@ -895,4 +919,8 @@ msgstr ""
 
 msgctxt "#32585"
 msgid "Settings could not be read"
+msgstr ""
+
+msgctxt "#32586"
+msgid "Favourite could not be changed"
 msgstr ""

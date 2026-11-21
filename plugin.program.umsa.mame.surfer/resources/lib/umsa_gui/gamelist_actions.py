@@ -41,6 +41,7 @@ from .constants import (
     KIND_SELECT,
     M_ALLEMUS,
     M_CAT,
+    M_FAVORITES,
     M_MACHINE,
     M_MAKER,
     M_MEDIA,
@@ -309,6 +310,7 @@ def gamelist_context(ctx):
     if "::" in list_id:
         what, list_id = list_id.split("::")
     label = ctx.view.getControl(GAME_LIST).getSelectedItem().getLabel()
+    set_id = ctx.view.getControl(GAME_LIST).getSelectedItem().getProperty('set_id')
 
     xbmc.log(f"UMSA gui: gamelist_context: what {what}, list_id {list_id}, label {label}")
 
@@ -328,5 +330,27 @@ def gamelist_context(ctx):
             xbmc.log(f'UMSA gui: {dict(ctx.services.ggdb.emulators.get_emulator(emu_conn_id=list_id))}')
             emulator_setup.configure_emulator(ctx.emulator,
                 emu_info=ctx.services.ggdb.emulators.get_emulator(emu_conn_id=list_id), reconfigure=True)
+    elif ctx.listing.listmode_shown == M_FAVORITES and set_id:
+        delete_favorite(ctx, int(set_id), label)
     else:
         gamelist_workflows.gamelist_switch_filter(ctx.gamelist)
+
+
+def delete_favorite(ctx, set_id, label):
+    """Ask, then delete the favourite ``set_id`` and drop its game list entry.
+
+    The list is not reloaded: with one favourite left ``update_gamelist``
+    would select that software instead of listing it.
+    """
+
+    if not ctx.services.dialog.yesno(
+            tr(S.LIST_FAVORITES), tr(S.FAVORITE_DELETE_CONFIRM, label)):
+        return
+    try:
+        ctx.services.ggdb.status.delete_favorite(set_id)
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        _report(ctx, S.FAVORITE_FAILED, f'delete favourite {set_id}', error)
+        return
+    control = ctx.view.getControl(GAME_LIST)
+    control.removeItem(control.getSelectedPosition())
+    artwork_presenter.refresh_favorite_text(ctx.artwork)

@@ -7,6 +7,8 @@ value (a new ``ggdb``, the history pointer) is seen by every module.
 
 from dataclasses import dataclass, field
 
+from umsa_core.software_details import FAVORITE_DEFAULT
+
 from .constants import KIND_SOFTWARE, SOFTWARE_BUTTON
 
 
@@ -102,6 +104,7 @@ class ListState:
         listmode_shown: Submenu entry (``M_*``) whose list the game list shows, or None.
         searchold: The stored search term.
         year_span: ± span of the shown year list.
+        favorites_order: Sort order of the favourites list (``FAVORITE_ORDERS``).
         enter: Set when a gamelist select happens.
         main_focus: Control to return to when the game list is left.
     """
@@ -111,5 +114,6 @@ class ListState:
     listmode_shown: object = None
     searchold: object = None
     year_span: int = 0
+    favorites_order: str = FAVORITE_DEFAULT
     enter: object = None
     main_focus: int = SOFTWARE_BUTTON

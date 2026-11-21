@@ -1,4 +1,4 @@
-"""Repository for play status and further media in status.db (``sets``).
+"""Repository for play status, further media and favourites in status.db.
 
 Owns the table schema. Writes use :func:`umsa_core.sqlite.write_savepoint`;
 reads return ``sqlite3.Row``. Formatting lives in
@@ -40,6 +40,22 @@ def create_status_tables(cursor: sqlite3.Cursor) -> None:
             emu_id         INT,
             marp           TEXT,
             youtube        TEXT
+        )
+        """
+    )
+
+
+def create_favorite_tables(cursor: sqlite3.Cursor) -> None:
+    """Create the ``favorites`` table if it does not exist.
+
+    One row per favourite set (``sets.id`` of umsa.db); "one favourite per
+    software" is enforced by :meth:`StatusRepository.replace_favorite`.
+    """
+
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS favorites(
+            set_id         INT PRIMARY KEY NOT NULL
         )
         """
     )
@@ -230,3 +246,57 @@ class StatusRepository:
                     "INSERT INTO sets (id, marp, youtube) VALUES(?,?,?)",
                     (set_id, marp or None, youtube or None),
                 )
+
+    def get_favorite(self, set_ids: Iterable) -> int | None:
+        """Return the favourite set id among ``set_ids``, or ``None``."""
+
+        ids = list(set_ids)
+        cursor = self._conn.cursor()
+        try:
+            for start in range(0, len(ids), _IN_BLOCK):
+                block = ids[start:start + _IN_BLOCK]
+                placeholders = ",".join(["?"] * len(block))
+                cursor.execute(
+                    f"SELECT set_id FROM favorites WHERE set_id IN ({placeholders}) "
+                    "LIMIT 1",
+                    block,
+                )
+                row = cursor.fetchone()
+                if row is not None:
+                    return row[0]
+            return None
+        finally:
+            cursor.close()
+
+    def get_favorite_set_ids(self) -> list:
+        """Return the set ids of all favourites."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute("SELECT set_id FROM favorites")
+            return [row[0] for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
+    def replace_favorite(self, set_id, software_set_ids: Iterable) -> None:
+        """Make ``set_id`` the only favourite among ``software_set_ids``.
+
+        ``software_set_ids`` are all sets of the software of ``set_id``; their
+        favourites are deleted and ``set_id`` is inserted in one savepoint.
+        """
+
+        ids = list(software_set_ids)
+        with write_savepoint(self._conn, "umsa_status_write") as cursor:
+            for start in range(0, len(ids), _IN_BLOCK):
+                block = ids[start:start + _IN_BLOCK]
+                placeholders = ",".join(["?"] * len(block))
+                cursor.execute(
+                    f"DELETE FROM favorites WHERE set_id IN ({placeholders})", block
+                )
+            cursor.execute(
+                "INSERT OR REPLACE INTO favorites (set_id) VALUES (?)", (set_id,)
+            )
+
+    def delete_favorite(self, set_id) -> None:
+        with write_savepoint(self._conn, "umsa_status_write") as cursor:
+            cursor.execute("DELETE FROM favorites WHERE set_id = ?", (set_id,))

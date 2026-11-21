@@ -109,6 +109,7 @@ from umsa_gui.constants import (
     MEDIA_LABEL,
     MUSIC_INFO,
     OPTION_NEW_SEARCH,
+    OPTIONS_FAVORITES,
     OPTIONS_ORDER,
     OPTIONS_PLAY_STATUS,
     OPTIONS_YEAR_SPAN,
@@ -120,6 +121,7 @@ from umsa_gui.constants import (
     TEXTLIST,
     TEXTLIST_KEY_NO_INFO,
     TEXTLIST_KEY_PROPERTY,
+    TEXTLIST_KEY_STATUS,
 )
 from umsa_gui.filter_ui import empty_filter_lists
 from umsa_gui.gamelist import GamelistSettle
@@ -534,13 +536,16 @@ class UMSA(xbmcgui.WindowXMLDialog):
         # option lists carry their key in label2
         item = selected.getLabel2()
         if control_id == TEXTLIST:
-            if selected.getProperty(TEXTLIST_KEY_PROPERTY) == TEXTLIST_KEY_NO_INFO:
+            key = selected.getProperty(TEXTLIST_KEY_PROPERTY)
+            if key == TEXTLIST_KEY_NO_INFO:
+                return
+            if key == TEXTLIST_KEY_STATUS:
+                artwork_presenter.save_favorite(self.ctx.artwork_presenter, selected)
                 return
             # text viewer: show the text of the entry itself, entries like
             # 'Emulator output' exist only in the list, not in all_dat
-            else:
-                self.services.dialog.textviewer(
-                    selected.getLabel(), selected.getProperty('text'))
+            self.services.dialog.textviewer(
+                selected.getLabel(), selected.getProperty('text'))
 
         elif control_id == GAME_LIST_OPTIONS:
             if item == OPTION_NEW_SEARCH:
@@ -548,6 +553,9 @@ class UMSA(xbmcgui.WindowXMLDialog):
 
             elif item in OPTIONS_PLAY_STATUS:
                 gamelist_workflows.show_play_status(self.ctx.gamelist, item)
+
+            elif item in OPTIONS_FAVORITES:
+                gamelist_workflows.show_favorites(self.ctx.gamelist, OPTIONS_FAVORITES[item])
 
             elif item in OPTIONS_ORDER:
                 self.services.ggdb.gamelist.set_order(item)

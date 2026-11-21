@@ -55,6 +55,10 @@ OPTION_LABELS = {
     'time_played': S.OPTION_TIME_PLAYED,
     'last_played': S.OPTION_LAST_PLAYED,
     'play_count': S.OPTION_PLAY_COUNT,
+    'fav_name': S.OPTION_NAME,
+    'fav_year': S.OPTION_YEAR,
+    'fav_publisher': S.OPTION_PUBLISHER,
+    'fav_last_played': S.OPTION_LAST_PLAYED,
     'all swls': S.OPTION_ALL_SWLS,
     'get connected swls': S.OPTION_CONNECTED_SWLS,
 }
@@ -118,6 +122,17 @@ def show_play_status(ctx, key):
     ctx.view.setFocus(control)
 
 
+def show_favorites(ctx, order):
+    """Refill the game list with the favourites sorted by ``order`` and keep the order."""
+
+    ctx.listing.favorites_order = order
+    rows = ctx.services.ggdb.software.get_favorites(order)
+    control = ctx.view.getControl(GAME_LIST)
+    control.reset()
+    control.addItems(list_items(rows))
+    ctx.view.setFocus(control)
+
+
 @dataclass
 class GamelistUiCtx:
     """Game list control, its state and what a list entry needs."""
@@ -140,7 +155,8 @@ class GamelistUiCtx:
 class GamelistCtx:
     """What a gamelist strategy (``gamelist_strategies``) works with.
 
-    ``year_span`` is the ± span of the year list.
+    ``year_span`` is the ± span of the year list, ``favorites_order`` the
+    sort order of the favourites list.
     """
 
     db: object = None
@@ -149,6 +165,7 @@ class GamelistCtx:
     lastptr: int = 0
     searchold: object = None
     year_span: int = 0
+    favorites_order: object = None
     popup_gamelist: object = None
     show_rec: object = None
 
@@ -252,6 +269,7 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
             lastptr=ctx.history.lastptr,
             searchold=new_term if new_term is not None else ctx.listing.searchold,
             year_span=ctx.listing.year_span,
+            favorites_order=ctx.listing.favorites_order,
             popup_gamelist=(partial(popup_gamelist, ctx) if focus
                             else partial(popup_gamelist, ctx, focus=False)),
             show_rec=(partial(media_list.show_rec, ctx.media) if focus
@@ -468,7 +486,7 @@ def show_fulllist(ctx, what, label):
     """Show full list of maker, cat, year...
 
     Menu entries without such a list (Show all, Series, Recommended,
-    Screensaver session, Play Status) are ignored.
+    Favourites, Screensaver session, Play Status) are ignored.
     """
 
     if what == M_MAKER:
