@@ -1,5 +1,7 @@
 """VGM header parser and playback plan (duration in seconds, fade-out)."""
 
+from __future__ import annotations
+
 import gzip
 import math
 import struct

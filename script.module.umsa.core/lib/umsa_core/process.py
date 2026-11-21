@@ -1,16 +1,18 @@
 """Start emulator processes and own one (:class:`ProcessRunner`)."""
 
+from __future__ import annotations
+
 import os
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
 from os import SEEK_END, PathLike
 from subprocess import Popen
 from tempfile import TemporaryFile
-from typing import BinaryIO
+from typing import BinaryIO, Sequence, Union
 
-ProcessCommand = str | Sequence[str]
-WorkingDirectory = str | PathLike
+ProcessCommand = Union[str, Sequence[str]]
+WorkingDirectory = Union[str, PathLike]
 
 # read_output() returns at most this many bytes from the end of each stream.
 OUTPUT_TAIL_BYTES = 1024 * 1024

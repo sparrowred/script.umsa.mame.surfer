@@ -7,8 +7,8 @@ without Kodi, :func:`time_wait` never reports a stop request.
 
 from __future__ import annotations
 
-from collections.abc import Callable
 from time import sleep as _time_sleep
+from typing import Callable
 
 Wait = Callable[[int], bool]
 

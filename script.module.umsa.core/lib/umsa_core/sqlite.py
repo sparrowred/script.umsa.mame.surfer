@@ -1,16 +1,18 @@
 """Kodi-independent SQLite connection helpers."""
 
+from __future__ import annotations
+
 import os
 import re
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from os import PathLike
-from typing import Any
+from typing import Any, Callable, Optional, Union
 from urllib.request import pathname2url
 
-DatabasePath = str | PathLike
-RowFactory = Callable[..., Any] | None
+DatabasePath = Union[str, PathLike]
+RowFactory = Optional[Callable[..., Any]]
 
 _SAVEPOINT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 

@@ -616,7 +616,7 @@ def year_span_names(year, span):
         raise ValueError(f"span must not be negative: {span}")
     if not year:
         return None
-    base = year.removesuffix('?')
+    base = year[:-1] if year.endswith('?') else year
     if not _CONCRETE_YEAR.fullmatch(base) or base == '0000':
         return None
     names = []

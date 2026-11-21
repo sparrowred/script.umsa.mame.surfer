@@ -5,6 +5,7 @@ advances the playlist and the image modes forward volume/next/stop/favourite
 to a running VGM; without one, next-item asks the frontend to start random VGM.
 """
 
+from . import video_playlist
 from .constants import (
     ACTION_CONTEXT,
     ACTION_MOVEMENT_RIGHT,
@@ -81,11 +82,8 @@ def handle_action(saver, action, kodi, vgm_active, send_vgm_action,
                 return
             saver.parent.player.playnext()
         elif action.getId() in ACTION_CONTEXT:
-            # The software id travels in the votes label.
-            s_id = None
-            try:
-                s_id = int(saver.parent.player.getVideoInfoTag().getVotes())
-            except (TypeError, ValueError):
+            s_id = video_playlist.read_software_id(saver.parent.player.getVideoInfoTag())
+            if s_id is None:
                 kodi.log("UMSA SSaver: no software id for video context", kodi.LOGWARNING)
             saver.open_software(s_id)
             saver.shutdown_video_mode()

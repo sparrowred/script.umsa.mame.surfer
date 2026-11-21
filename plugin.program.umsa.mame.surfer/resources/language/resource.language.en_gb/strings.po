@@ -24,8 +24,16 @@ msgctxt "#32101"
 msgid "Open UMSA settings"
 msgstr ""
 
+msgctxt "#32102"
+msgid "Open screensaver settings"
+msgstr ""
+
 msgctxt "#32201"
 msgid "Opens the UMSA settings (emulators, media, frontend, maintenance) of the UMSA Core add-on."
+msgstr ""
+
+msgctxt "#32202"
+msgid "Opens the settings of the UMSA screensaver add-on (modes, timing, wall layout)."
 msgstr ""
 
 # frontend texts (umsa_gui/strings.py)

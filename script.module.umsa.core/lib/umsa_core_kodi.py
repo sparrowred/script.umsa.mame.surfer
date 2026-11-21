@@ -123,8 +123,9 @@ def get_core_settings() -> SharedSettings:
     An empty ``rom_temp_dir`` is replaced by the Kodi temp folder.
     """
 
-    addon = xbmcaddon.Addon(id=CORE_ADDON_ID)
-    settings = SharedSettings.from_raw(addon.getSetting)
+    values = xbmcaddon.Addon(id=CORE_ADDON_ID).getSettings()
+    settings = SharedSettings.from_settings(
+        values.getBool, values.getInt, values.getString)
     if not settings.rom_temp_dir:
         settings = dataclasses.replace(
             settings, rom_temp_dir=xbmcvfs.translatePath(DEFAULT_ROM_TEMP_DIR))

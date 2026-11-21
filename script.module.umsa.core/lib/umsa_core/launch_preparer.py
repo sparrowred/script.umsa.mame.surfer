@@ -1,5 +1,7 @@
 """Fill the ``emurun`` dict of a launch: emulator, arguments, extracted files."""
 
+from __future__ import annotations
+
 import os
 import subprocess
 from collections.abc import Callable

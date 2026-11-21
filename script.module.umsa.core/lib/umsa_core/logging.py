@@ -1,6 +1,8 @@
 """Logging for Core: the host add-on registers a callback with :func:`set_log`."""
 
-from collections.abc import Callable
+from __future__ import annotations
+
+from typing import Callable
 
 LogCallback = Callable[..., None]
 

@@ -4,6 +4,8 @@ They own the Kodi lifecycle (window callbacks, playlist, controls); the
 work is delegated to the focused modules next to them.
 """
 
+from __future__ import annotations
+
 from collections import deque
 from os import path
 from time import monotonic
@@ -58,7 +60,6 @@ from .constants import (
 from .image_validator import PIL
 from .strings import tr
 from .video_playlist import (
-    attach_set_id,
     read_set_id,
     read_software_id,
 )
@@ -79,7 +80,6 @@ __all__ = [
     'Overlay',
     'Player',
     'Saver',
-    'attach_set_id',
     'read_set_id',
 ]
 
@@ -344,8 +344,8 @@ class Saver(xbmcgui.WindowXMLDialog):
         self.settings = parsed.as_legacy_dict()
 
     def notify_user(self, message):
-        xbmc.executebuiltin(
-            f'XBMC.Notification({tr(S.NOTIFICATION_HEADING)},{message},3000)')
+        xbmcgui.Dialog().notification(
+            tr(S.NOTIFICATION_HEADING), message, xbmcgui.NOTIFICATION_INFO, 3000)
 
     def set_mode_property(self, mode):
         xbmcgui.Window(WINDOW_ID).setProperty(MODE_PROPERTY, mode)
@@ -472,7 +472,7 @@ class Saver(xbmcgui.WindowXMLDialog):
                 rand_vid, artwork_selector.left_picture_type(rand_vid), source_roots)
             xbmc.log(f"UMSA SSaver {snapshot}", xbmc.LOGDEBUG)
             video_item = video_playlist.build_video_item(
-                rand_vid, machine_pic, snapshot, attach_set_id, xbmcgui)
+                rand_vid, machine_pic, snapshot, xbmcgui)
             self.playlist.add(url=filename, listitem=video_item)
             self._video_playlist_urls.append(filename)
             xbmc.log(f"UMSA SSaver: playlist size {self.playlist.size()}, pos {self.playlist.getposition()}", xbmc.LOGDEBUG)
@@ -883,8 +883,8 @@ class Player(xbmc.Player):
         """Record the displayed video once a stream is available.
 
         Once per playback instance and only in video mode. Missing
-        ``umsa_set_id`` metadata (Kodi < 20 has no unique-ID API) and
-        database failures are logged; no exception escapes this callback.
+        ``umsa_set_id`` metadata and database failures are logged; no
+        exception escapes this callback.
         """
 
         try:

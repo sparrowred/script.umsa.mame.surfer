@@ -1,5 +1,7 @@
 """Batocera folder mapping of MAME drivers and software lists."""
 
+from __future__ import annotations
+
 
 def load_batocera_mapping(mapping_file: str) -> dict[str, str]:
     """Return ``{driver source or '<swl>.xml': Batocera folder}`` from the mapping file.

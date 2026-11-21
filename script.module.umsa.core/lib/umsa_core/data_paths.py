@@ -1,10 +1,13 @@
 """Paths of the shared UMSA profile data (databases, filters, scan logs)."""
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from os import PathLike
 from pathlib import Path
+from typing import Union
 
-PathInput = str | PathLike
+PathInput = Union[str, PathLike]
 
 
 @dataclass(frozen=True)

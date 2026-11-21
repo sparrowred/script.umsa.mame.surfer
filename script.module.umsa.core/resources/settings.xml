@@ -116,6 +116,9 @@
 				<setting id="open_screensaver_settings" type="action" label="30110" help="30210">
 					<level>0</level>
 					<data>Addon.OpenSettings(screensaver.umsa.mame.surfer)</data>
+					<dependencies>
+						<dependency type="visible" on="property" name="InfoBool">System.HasAddon(screensaver.umsa.mame.surfer) + System.AddonIsEnabled(screensaver.umsa.mame.surfer)</dependency>
+					</dependencies>
 					<control type="button" format="action">
 						<close>true</close>
 					</control>

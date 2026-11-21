@@ -658,7 +658,7 @@ class ArtworkScanner:
                         interrupted = True
                         break
                     name, ext = os.path.splitext(f)
-                    ext_clean = ext.removeprefix('.')
+                    ext_clean = ext[1:] if ext.startswith('.') else ext
                     if not ext_clean:
                         continue
                     if name in swl_dict:

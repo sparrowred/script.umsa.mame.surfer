@@ -4,6 +4,8 @@ The listener binds to 127.0.0.1; a connection is accepted only after the
 ``HELLO|<token>`` handshake of the current playback.
 """
 
+from __future__ import annotations
+
 import hmac
 import math
 import select

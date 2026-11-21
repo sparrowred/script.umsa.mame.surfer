@@ -95,9 +95,10 @@ class VideoLabels:
         try:
             tag = self.player.getVideoInfoTag()
             saver.overlay_control(INFO_LABEL).setLabel(tag.getTitle())
-            saver.overlay_control(INFO_DETAIL).setLabel(tag.getGenre())
+            saver.overlay_control(INFO_DETAIL).setLabel(' / '.join(tag.getGenres()))
             saver.overlay_control(PIC_MACHINE).setImage(tag.getTrailer())
-            saver.show_left_art(tag.getDirector(), left_art.ARTWORK)
+            directors = tag.getDirectors()
+            saver.show_left_art(directors[0] if directors else '', left_art.ARTWORK)
         except RuntimeError:
             self.state = self.IDLE
             return

@@ -89,6 +89,12 @@ def ask_search_term():
     return keyboard.getText()
 
 
+def _label_list(value):
+    """Return ``[str(value)]``; ``[]`` for ``None`` or ``''`` (the setters reject ``None``)."""
+
+    return [] if value is None or value == '' else [str(value)]
+
+
 def list_items(rows):
     """Game-list entries for ``rows`` (``name``, ``id``, optional ``year``/``maker``).
 
@@ -104,7 +110,10 @@ def list_items(rows):
             continue
         item = xbmcgui.ListItem(row['name'], str(row['id']))
         if 'year' in row:
-            item.setInfo('video', {'Writer': row['year'], 'Studio': row['maker']})
+            # the skin shows year and maker as ListItem.Writer / ListItem.Studio
+            tag = item.getVideoInfoTag()
+            tag.setWriters(_label_list(row['year']))
+            tag.setStudios(_label_list(row['maker']))
         if row.get('set_id') is not None:
             # the set a click selects (search results)
             item.setProperty('set_id', str(row['set_id']))

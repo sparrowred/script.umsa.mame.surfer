@@ -1,5 +1,7 @@
 """Artwork paths, root keys and layout categories of artwork types."""
 
+from __future__ import annotations
+
 import hashlib
 import os
 from typing import Any

@@ -1,12 +1,14 @@
 """Typed access to the UMSA settings, which all live in the Core add-on.
 
-``SharedSettings.from_raw`` turns the raw Kodi strings into typed values; the
-resolve helpers derive the effective MAME paths. Callers pass ``getSetting``
-and the file checks, so this module needs no Kodi.
+``SharedSettings.from_settings`` builds the settings from the typed getters of
+the host; the resolve helpers derive the effective MAME paths. Callers pass
+the getters and the file checks, so this module needs no Kodi.
 """
 
 import os
 from dataclasses import dataclass, fields
+
+from .logging import log
 
 ASPECT_RATIOS = {
     "16:9": 1.7777,
@@ -72,29 +74,27 @@ class SharedSettings:
     aspect_ratio: str = DEFAULT_ASPECT_RATIO
 
     @classmethod
-    def from_raw(cls, get):
-        """Build the settings from ``get(setting_id) -> str`` (Kodi getSetting).
+    def from_settings(cls, get_bool, get_int, get_string):
+        """Build the settings from typed getters ``get_<type>(setting_id) -> value``.
 
-        Empty or invalid values fall back to the field default, so a fresh
-        profile or a hand-edited settings file never raises here.
+        The type of the field default picks the getter (``bool``, ``int``,
+        else ``str``; ``path`` settings are strings). Never raises: a getter
+        that raises or returns another type, an empty string and a value out
+        of range or not in the choices give the field default. Strings are
+        stripped.
         """
 
         defaults = cls()
         values = {}
         for field in fields(cls):
-            raw = get(field.name)
-            raw = raw.strip() if isinstance(raw, str) else raw
             default = getattr(defaults, field.name)
             if isinstance(default, bool):
-                values[field.name] = (
-                    default if raw in (None, "") else raw == "true")
+                value = _read_setting(get_bool, field.name, bool, default)
             elif isinstance(default, int):
-                try:
-                    values[field.name] = int(raw)
-                except (TypeError, ValueError):
-                    values[field.name] = default
+                value = _read_setting(get_int, field.name, int, default)
             else:
-                values[field.name] = raw if raw else default
+                value = _read_setting(get_string, field.name, str, default).strip()
+            values[field.name] = value if value != "" else default
 
         if values["emulation_start"] not in EMULATION_START_MODES:
             values["emulation_start"] = defaults.emulation_start
@@ -125,6 +125,21 @@ class SharedSettings:
         return ASPECT_RATIOS.get(
             self.aspect_ratio, ASPECT_RATIOS[DEFAULT_ASPECT_RATIO]
         )
+
+
+def _read_setting(getter, setting_id, kind, default):
+    """Return ``getter(setting_id)``; ``default`` when it raises or is no ``kind``."""
+
+    try:
+        value = getter(setting_id)
+    except Exception as error:  # noqa: BLE001 - a host getter may raise anything for a missing or mistyped setting
+        log(f"UMSA settings: {setting_id} unreadable, default used: {error}", level="debug")
+        return default
+    # type(), not isinstance(): bool is an int subclass
+    if type(value) is not kind:
+        log(f"UMSA settings: {setting_id} is {type(value).__name__}, default used", level="debug")
+        return default
+    return value
 
 
 def _is_windows(platform):

@@ -46,16 +46,15 @@ def record_video_display(ggdb, video_tag, kodi, read_set_id, read_software_id,
                          log_prefix=VIDEO_LOG_PREFIX):
     """Record the video that is played in the video screensaver.
 
-    The set id comes from the ``umsa_set_id`` unique id (Kodi 20 or newer),
-    the software id from ``Votes``. Missing metadata or database handle are
-    logged and return ``False``; the database write itself may raise, the
-    caller keeps the screensaver running.
+    The set id comes from ``umsa_set_id``, the software id from
+    ``umsa_software_id``. Missing metadata or database handle are logged and
+    return ``False``; the database write itself may raise, the caller keeps
+    the screensaver running.
     """
 
-    if video_tag is None or not hasattr(video_tag, 'getUniqueID'):
+    if video_tag is None:
         kodi.log(
-            f"{log_prefix}: video history recording unavailable "
-            "(Kodi has no InfoTagVideo.getUniqueID)",
+            f"{log_prefix}: no video info tag, history not recorded",
             kodi.LOGWARNING)
         return False
     set_id = read_set_id(video_tag)
@@ -125,8 +124,8 @@ def record_video_playback(player, guard, kodi, read_set_id, read_software_id,
     """Record the video of the current playback instance.
 
     Only in the video mode and once per playback instance. A missing
-    ``umsa_set_id`` (Kodi < 20 has no unique-ID API) or database handle is
-    logged; the database write may raise and is caught by the caller.
+    ``umsa_set_id`` or database handle is logged; the database write may
+    raise and is caught by the caller.
     """
 
     saver = getattr(player.parent, 'saver', None)

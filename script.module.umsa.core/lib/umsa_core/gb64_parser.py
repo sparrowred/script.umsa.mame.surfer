@@ -94,7 +94,7 @@ def parse_cover_filename(filename: str) -> tuple[str, str, str] | None:
     """
 
     filebase, filext = os.path.splitext(filename)
-    extension = filext.removeprefix('.')
+    extension = filext[1:] if filext.startswith('.') else filext
 
     tokens = filebase.split('_')
     if not tokens:

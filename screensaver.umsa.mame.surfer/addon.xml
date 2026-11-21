@@ -2,7 +2,7 @@
 <addon id="screensaver.umsa.mame.surfer" name="UMSA MAME Surfer Screensaver"
         version="0.1.0" provider-name="sparrowred">
   <requires>
-    <import addon="xbmc.python" version="3.0.0"/>
+    <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.umsa.core" version="0.1.0"/>
   </requires>
   <extension point="xbmc.ui.screensaver" library="addon.py"/>

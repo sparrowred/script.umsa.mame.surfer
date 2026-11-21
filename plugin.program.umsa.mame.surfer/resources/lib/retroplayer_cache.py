@@ -158,7 +158,6 @@ def run_retroplayer(ctx):
 
     try:
         game_item = xbmcgui.ListItem(playfile)
-        game_item.setInfo(type='game', infoLabels={'title': ctx.actset['gamename']})
         game_tag = game_item.getGameInfoTag()
         game_tag.setTitle(ctx.actset['name'])
         game_tag.setPlatform(ctx.actset['machine_label'])

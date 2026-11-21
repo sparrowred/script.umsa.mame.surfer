@@ -7,6 +7,8 @@ the dictionary the Kodi window code uses (``Saver.settings``).
 from dataclasses import dataclass
 from random import choice
 
+import xbmc
+
 from .constants import AR_NORM
 
 SETTING_TIME = 'ssaver_time'
@@ -24,6 +26,46 @@ SETTING_SROWS = 'ssaver_srows'
 SETTING_SROWS_B = 'ssaver_srows_b'
 SETTING_FREE = 'ssaver_free'
 SETTING_TITLES = 'ssaver_titles'
+
+# Equal to the <default> values of resources/settings.xml; the type picks the typed getter.
+SETTING_DEFAULTS = {
+    SETTING_TIME: 10,
+    SETTING_MODE_SWITCH: 0,
+    SETTING_INFO: True,
+    SETTING_VIDEOS: True,
+    SETTING_VIDEO_MUTE: False,
+    SETTING_SLIDE: True,
+    SETTING_WALL: True,
+    SETTING_CROSS: True,
+    SETTING_CROSS_PREFILL: False,
+    SETTING_TROWS: 5,
+    SETTING_TROWS_B: 7,
+    SETTING_SROWS: 3,
+    SETTING_SROWS_B: 5,
+    SETTING_FREE: 0,
+    SETTING_TITLES: 'Random',
+}
+
+
+def _read(values, setting_id):
+    """Return the value of ``setting_id`` from the Kodi ``Settings`` object ``values``.
+
+    Kodi's typed getters raise for an unknown id or a value of another type;
+    then the default of :data:`SETTING_DEFAULTS` is returned (logged).
+    """
+
+    default = SETTING_DEFAULTS[setting_id]
+    if isinstance(default, bool):
+        getter = values.getBool
+    elif isinstance(default, int):
+        getter = values.getInt
+    else:
+        getter = values.getString
+    try:
+        return getter(setting_id)
+    except Exception as error:  # noqa: BLE001 - Kodi's typed getters may raise anything for a missing or mistyped setting
+        xbmc.log(f"UMSA SSaver: setting {setting_id} unreadable, default used: {error}", xbmc.LOGDEBUG)
+        return default
 
 
 @dataclass(frozen=True)
@@ -72,38 +114,40 @@ class ScreensaverSettings:
         """Build the settings from the Kodi add-on and the Core settings.
 
         ``addon`` is the screensaver's ``xbmcaddon.Addon``, ``core_settings``
-        the shared Core settings.
+        the shared Core settings. A setting Kodi cannot read gives its
+        default, so this never raises for the add-on settings.
         """
 
+        values = addon.getSettings()
         types = []
-        if addon.getSetting(SETTING_VIDEOS) == 'true':
+        if _read(values, SETTING_VIDEOS):
             types.append('videos')
-        if addon.getSetting(SETTING_SLIDE) == 'true':
+        if _read(values, SETTING_SLIDE):
             types.append('slide')
-        if addon.getSetting(SETTING_WALL) == 'true':
+        if _read(values, SETTING_WALL):
             types.append('wall')
-        if addon.getSetting(SETTING_CROSS) == 'true':
+        if _read(values, SETTING_CROSS):
             types.append('cross')
 
         wall = WallSettings(
-            trows=int(addon.getSetting(SETTING_TROWS)),
-            trows_b=int(addon.getSetting(SETTING_TROWS_B)),
-            srows=int(addon.getSetting(SETTING_SROWS)),
-            srows_b=int(addon.getSetting(SETTING_SROWS_B)),
-            free=int(addon.getSetting(SETTING_FREE)),
-            titles=addon.getSetting(SETTING_TITLES),
+            trows=_read(values, SETTING_TROWS),
+            trows_b=_read(values, SETTING_TROWS_B),
+            srows=_read(values, SETTING_SROWS),
+            srows_b=_read(values, SETTING_SROWS_B),
+            free=_read(values, SETTING_FREE),
+            titles=_read(values, SETTING_TITLES),
         )
 
         return cls(
             own_artwork=core_settings.own_artwork_dir,
             progettosnaps=core_settings.progettosnaps_dir,
             ar_x=core_settings.aspect_ratio_factor,
-            time=int(addon.getSetting(SETTING_TIME)),
-            info=addon.getSetting(SETTING_INFO) == 'true',
+            time=_read(values, SETTING_TIME),
+            info=_read(values, SETTING_INFO),
             types=tuple(types),
-            video_mute=addon.getSetting(SETTING_VIDEO_MUTE) == 'true',
-            cross_prefill=addon.getSetting(SETTING_CROSS_PREFILL) == 'true',
-            mode_switch_minutes=int(addon.getSetting(SETTING_MODE_SWITCH) or 0),
+            video_mute=_read(values, SETTING_VIDEO_MUTE),
+            cross_prefill=_read(values, SETTING_CROSS_PREFILL),
+            mode_switch_minutes=_read(values, SETTING_MODE_SWITCH),
             music_info=core_settings.show_music_info,
             wall=wall,
         )
