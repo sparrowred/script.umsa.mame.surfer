@@ -21,6 +21,7 @@ from . import (
     artwork_presenter,
     emulator_setup,
     error_notify,
+    media_list,
     optional_plugins,
     software_selector,
 )
@@ -35,10 +36,12 @@ from .constants import (
     ENTRY_ACTION,
     ENTRY_SEARCH,
     ENTRY_SERIES,
+    ENTRY_VGM_TRACK,
     GAME_LIST,
     KIND_MACHINES,
     KIND_MEDIA,
     KIND_SELECT,
+    KIND_VGM_TRACKS,
     M_ALLEMUS,
     M_CAT,
     M_FAVORITES,
@@ -178,6 +181,12 @@ def gamelist_click(ctx):
             {'icon': artwork_presenter.get_machine_pic(ctx.artwork, ctx.software.actset)})
         ctx.view.getControl(SET_LIST).getSelectedItem().setProperty(
             'Machine', machine_label)
+    elif kind == KIND_VGM_TRACKS and what == ENTRY_VGM_TRACK:
+        set_name = ctx.listing.vgm_set
+        try:
+            _play_vgm_track(ctx, set_name, int(list_id))
+        except Exception as error:  # noqa: BLE001 - reported to the user
+            _report(ctx, S.VGM_FAILED, f'VGM {set_name}:{list_id}', error)
     elif kind == KIND_MEDIA:
         if list_id[-3:] == 'mp4':
             try:
@@ -191,7 +200,7 @@ def gamelist_click(ctx):
             emulator_setup.marp_replayer(ctx.emulator, dl_file=list_id, set_name=what)
         elif what == "vgm":
             try:
-                _play_vgm(ctx, list_id)
+                media_list.show_vgm_tracks(ctx.gamelist.media, list_id)
             except Exception as error:  # noqa: BLE001 - reported to the user
                 _report(ctx, S.VGM_FAILED, f'VGM {list_id!r}', error)
         elif what == "yt":
@@ -237,30 +246,22 @@ def _report(ctx, title_id, what, error):
     error_notify.notify_error(ctx.services.dialog, title_id, error=error)
 
 
-def _play_vgm(ctx, list_id):
-    """Let the user pick a track of the VGM set ``list_id`` and play it.
+def _play_vgm_track(ctx, set_name, track):
+    """Play track ``track`` (1-based) of the vgmplay set ``set_name``.
 
     A refused start (``play_vgm`` returns False: a playback runs) stays
     silent.
     """
 
-    vgm_zipfile = ctx.services.emulation.find_roms('vgmplay', list_id)
+    vgm_zipfile = ctx.services.emulation.find_roms('vgmplay', set_name)
     xbmc.log(f"UMSA gui: get vgmfile - {vgm_zipfile}")
-    vgm_tracklist = zipfile.ZipFile(vgm_zipfile).namelist()
-    select = vgm_tracklist.copy()
-    if select:
-        which_track = ctx.services.dialog.select(tr(S.SELECT_VGM_TRACK), select)
-        if which_track > -1:
-            track = vgm_tracklist[which_track]
-            header = parse_vgm_header(vgm_zipfile, track, logger=log)
-            plan = calculate_playback_plan(
-                header,
-                max_seconds=ctx.settings.vgm_max_duration)
-            # Core turns the title into "<title> -MM:ss (<dB> dB)"
-            title = format_vgm_title(track, ctx.software.actset['gamename'])
-            ctx.services.emulation.play_vgm(
-                f'{list_id}:{which_track+1:03d}',
-                info=title, plan=plan)
+    with zipfile.ZipFile(vgm_zipfile) as archive:
+        member = archive.namelist()[track - 1]
+    header = parse_vgm_header(vgm_zipfile, member, logger=log)
+    plan = calculate_playback_plan(header, max_seconds=ctx.settings.vgm_max_duration)
+    # Core turns the title into "<title> -MM:ss (<dB> dB)"
+    title = format_vgm_title(member, ctx.software.actset['gamename'])
+    ctx.services.emulation.play_vgm(f'{set_name}:{track:03d}', info=title, plan=plan)
 
 
 def open_manual(ctx, path):
@@ -314,7 +315,12 @@ def gamelist_context(ctx):
 
     xbmc.log(f"UMSA gui: gamelist_context: what {what}, list_id {list_id}, label {label}")
 
-    if what == "emu_conn":
+    if what == ENTRY_VGM_TRACK:
+        try:
+            media_list.toggle_vgm_track_favorite(ctx.gamelist.media, int(list_id))
+        except Exception as error:  # noqa: BLE001 - reported to the user
+            _report(ctx, S.FAVORITE_FAILED, f'VGM favourite {list_id}', error)
+    elif what == "emu_conn":
         if ctx.services.dialog.yesno(
                 tr(S.EMU_TITLE, label), tr(S.EMU_WHAT_TO_DO),
                 nolabel=tr(S.EMU_RECONFIGURE), yeslabel=tr(S.EMU_REMOVE)):

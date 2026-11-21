@@ -63,7 +63,8 @@ class SoftwareState:
         actset: The selected set.
         oldset: ``(swl, set)`` the text list was built for.
         vidman: Number of ``(videos, manuals)``.
-        vgms: The vgmplay sets of the software; ``vgm_titles`` holds their titles.
+        vgms: The vgmplay sets of the software; ``vgm_titles`` holds their titles,
+            ``vgm_ids`` their set ids.
         machine_cabinets: Scanned machine cabinets (machine wraplist).
         already_playing: A video played already when the add-on started: never stop it.
     """
@@ -77,6 +78,7 @@ class SoftwareState:
     vidman: object = None
     vgms: object = None
     vgm_titles: dict = field(default_factory=dict)
+    vgm_ids: dict = field(default_factory=dict)
     machine_cabinets: dict = field(default_factory=dict)
     already_playing: object = None
 
@@ -105,6 +107,7 @@ class ListState:
         searchold: The stored search term.
         year_span: ± span of the shown year list.
         favorites_order: Sort order of the favourites list (``FAVORITE_ORDERS``).
+        vgm_set: vgmplay set whose tracks the game list shows (``KIND_VGM_TRACKS``).
         enter: Set when a gamelist select happens.
         main_focus: Control to return to when the game list is left.
     """
@@ -115,5 +118,6 @@ class ListState:
     searchold: object = None
     year_span: int = 0
     favorites_order: str = FAVORITE_DEFAULT
+    vgm_set: object = None
     enter: object = None
     main_focus: int = SOFTWARE_BUTTON

@@ -15,6 +15,30 @@ from .sqlite import connect_sqlite
 from .status_repository import StatusRepository
 
 
+def resolve_favorite_track(tracklist, track, member):
+    """Return the 1-based track of a saved favourite in ``tracklist``, or ``None``.
+
+    The saved member name wins (the zip order may change); without it the
+    saved track number counts while the zip has that many tracks.
+    """
+
+    if member in tracklist:
+        return tracklist.index(member) + 1
+    return track if 1 <= track <= len(tracklist) else None
+
+
+def favorite_tracks(tracklist, rows):
+    """Return the set of 1-based tracks of ``tracklist`` that are favourites.
+
+    ``rows`` carry ``track`` and ``member``
+    (``StatusRepository.get_vgm_favorites_for_set``).
+    """
+
+    tracks = {resolve_favorite_track(tracklist, row['track'], row['member']) for row in rows}
+    tracks.discard(None)
+    return tracks
+
+
 def _status_repository(db_path):
     """Return a ``StatusRepository`` on a new status.db connection (caller closes it)."""
 

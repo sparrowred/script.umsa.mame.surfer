@@ -18,6 +18,7 @@ from umsa_core.vgm_favorites import (
     add_vgm_favorite,
     load_vgm_favorites,
     remove_vgm_favorite,
+    resolve_favorite_track,
 )
 from umsa_core.vgm_header import (
     FADE_OUT_SECONDS,
@@ -437,11 +438,8 @@ class VgmPlayer:
         """
 
         if self.random_mode == VGM_MODE_FAVORITES:
-            member = candidate.get('member')
-            if member in tracklist:
-                return tracklist.index(member) + 1
-            track = candidate['track']
-            return track if 1 <= track <= len(tracklist) else None
+            return resolve_favorite_track(
+                tracklist, candidate['track'], candidate.get('member'))
         if self.random_mode == VGM_MODE_SKIP_SHORT:
             tracks = [index + 1 for index, member in enumerate(tracklist)
                       if not is_short_vgm(archive, member)]

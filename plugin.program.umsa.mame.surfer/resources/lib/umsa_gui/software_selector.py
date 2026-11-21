@@ -230,6 +230,12 @@ def select_software(ctx, software_id, set_id=None):
     }
     ctx.software.vgms = set(vgm_titles) or None
     ctx.software.vgm_titles = vgm_titles
+    ctx.software.vgm_ids = {
+        set_info['name']: set_info['id']
+        for machine in all_info
+        for set_info in machine
+        if set_info['swl_name'] == 'vgmplay'
+    }
     xbmc.log(f"UMSA gui: {ctx.software.vgms}", xbmc.LOGDEBUG)
 
     # Auto-play a video first; the intro VGM is only the fallback.

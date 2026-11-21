@@ -46,6 +46,7 @@ from umsa_gui import (
     error_notify,
     filter_ui,
     gamelist_actions,
+    media_list,
     menu,
     scan_orchestrator,
     screensaver_vgm,
@@ -82,6 +83,7 @@ from umsa_gui.constants import (
     GAME_LIST_LABEL_ID,
     GAME_LIST_OPTIONS,
     GAME_LIST_SORT,
+    KIND_VGM_TRACKS,
     LEFT_IMAGE_HORI,
     LEFT_IMAGE_VERT,
     LISTMODE_MENU,
@@ -880,7 +882,11 @@ class UMSA(xbmcgui.WindowXMLDialog):
             if action.getId() in ACTION_ENTER:
                 gamelist_actions.gamelist_click(self.ctx.gamelist_actions)
             elif action.getId() in ACTION_MOVEMENT_LEFT:
-                self.setFocus(self.getControl(LISTMODE_MENU))
+                # the VGM track list goes back to the media list
+                if self.listing.gamelist_kind == KIND_VGM_TRACKS:
+                    media_list.choose_media(self.ctx.media_list)
+                else:
+                    self.setFocus(self.getControl(LISTMODE_MENU))
             elif action.getId() in ACTION_CONTEXT:
                 gamelist_actions.gamelist_context(self.ctx.gamelist_actions)
             elif action.getId() in ACTION_LIST_SCROLL:

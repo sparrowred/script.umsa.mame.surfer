@@ -349,6 +349,17 @@ class StatusRepository:
         finally:
             cursor.close()
 
+    def get_vgm_favorites_for_set(self, set_id) -> list:
+        """Return the favourite tracks of one vgmplay set as rows ``track``, ``member``."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                "SELECT track, member FROM vgm_favorites WHERE set_id = ?", (set_id,))
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+
     def count_vgm_favorites(self) -> int:
         cursor = self._conn.cursor()
         try:

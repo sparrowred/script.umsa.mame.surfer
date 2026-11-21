@@ -195,13 +195,13 @@ def parse_vgm_header(
         return _invalid_header(member, f"Parse error: {err}")
 
 
-def is_short_vgm(archive: ZipFile, member: str) -> bool:
-    """Return whether ``member`` is a track without loop shorter than ``SHORT_VGM_SECONDS``.
+def read_vgm_lengths(archive: ZipFile, member: str) -> tuple[float, float] | None:
+    """Return ``(total_seconds, loop_seconds)`` of a zip member, or ``None``.
 
     Reads only the first bytes of the member as a stream (a ``.vgz`` is
-    decompressed only that far), so all tracks of a zip can be checked in a
-    few milliseconds. An unreadable header counts as not short: the playback
-    plan deals with it.
+    decompressed only that far), so all tracks of a zip take a few
+    milliseconds. ``loop_seconds`` is 0 for a track without loop; an
+    unreadable header gives ``None``.
     """
     try:
         with archive.open(member) as stream:
@@ -213,16 +213,41 @@ def is_short_vgm(archive: ZipFile, member: str) -> bool:
             else:
                 data = stream.read(_HEADER_PREFIX_BYTES)
     except (BadZipFile, OSError, EOFError, KeyError, zlib.error):
-        return False
+        return None
     if data[0:4] != b'Vgm ' or len(data) < _HEADER_PREFIX_BYTES:
-        return False
+        return None
     # same rate rule as parse_vgm_header
     rate = struct.unpack_from('<I', data, 0x24)[0] or 44100
     if rate in (60, 50):
         rate = 44100
     total = struct.unpack_from('<I', data, 0x18)[0]
     loop_cnt = struct.unpack_from('<I', data, 0x20)[0]
-    return not loop_cnt and total / rate < SHORT_VGM_SECONDS
+    return total / rate, loop_cnt / rate
+
+
+def vgm_track_lengths(zip_path: str) -> list:
+    """Return ``[(member, (total_seconds, loop_seconds) or None), ...]`` in zip order.
+
+    The list position + 1 is the track number of MAME's ``-quik <set>:<track>``.
+
+    Raises:
+        BadZipFile, OSError: The zip cannot be opened.
+    """
+    with ZipFile(zip_path) as archive:
+        return [(member, read_vgm_lengths(archive, member))
+                for member in archive.namelist()]
+
+
+def is_short_vgm(archive: ZipFile, member: str) -> bool:
+    """Return whether ``member`` is a track without loop shorter than ``SHORT_VGM_SECONDS``.
+
+    An unreadable header counts as not short: the playback plan deals with it.
+    """
+    lengths = read_vgm_lengths(archive, member)
+    if lengths is None:
+        return False
+    total, loop = lengths
+    return not loop and total < SHORT_VGM_SECONDS
 
 
 def _validate_header(h: VGMHeader) -> None:

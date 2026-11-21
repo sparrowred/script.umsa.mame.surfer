@@ -406,7 +406,7 @@ msgid "Choose Media"
 msgstr ""
 
 msgctxt "#32428"
-msgid "Select VGM track:"
+msgid "VGM tracks: {0}"
 msgstr ""
 
 msgctxt "#32429"
@@ -655,6 +655,14 @@ msgstr ""
 
 msgctxt "#32499"
 msgid "Load state {0} ({1})"
+msgstr ""
+
+msgctxt "#32500"
+msgid "{0} ({1})"
+msgstr ""
+
+msgctxt "#32501"
+msgid "{0} ({1} ∞)"
 msgstr ""
 
 msgctxt "#32510"
