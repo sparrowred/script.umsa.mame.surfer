@@ -14,6 +14,7 @@ import xbmc
 import xbmcaddon
 import xbmcgui
 import xbmcvfs
+from umsa_core.window_properties import VGM_ACTION_STOP
 from umsa_core_kodi import (
     get_core_settings,
     is_frontend_running,
@@ -508,7 +509,7 @@ class Saver(xbmcgui.WindowXMLDialog):
         elif vgm_active():
             xbmc.log("UMSA SSaver: videos with sound, stopping the VGM playback",
                      xbmc.LOGINFO)
-            send_vgm_action('stop')
+            send_vgm_action(VGM_ACTION_STOP)
 
     def restore_video_sound(self):
         """Give Kodi its sound back when the screensaver muted it; repeated calls are safe."""

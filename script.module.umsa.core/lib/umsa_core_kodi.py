@@ -18,13 +18,12 @@ from umsa_core.window_properties import (
     SCREENSAVER_MODE_PROPERTY,
     SCREENSAVER_RUNNING_PROPERTY,
     SHARED_WINDOW_ID,
+    VGM_INFO_PROPERTY,
+    VGM_PLAYING_PROPERTY,
 )
 
 CORE_ADDON_ID = "script.module.umsa.core"
 
-VGM_WINDOW_ID = 10000
-VGM_INFO_PROPERTY = "UMSA.VGM.Info"
-VGM_PLAYING_PROPERTY = "UMSA.VGM.Playing"
 VGM_SENDER = CORE_ADDON_ID
 VGM_ACTION_METHOD = "UMSA.VGM.Action"
 
@@ -177,7 +176,7 @@ def publish_vgm_info(text: str, show: bool = True) -> None:
     control keys also when the setting hides the text.
     """
 
-    window = xbmcgui.Window(VGM_WINDOW_ID)
+    window = xbmcgui.Window(SHARED_WINDOW_ID)
     window.setProperty(VGM_PLAYING_PROPERTY, "true")
     if show and text:
         window.setProperty(VGM_INFO_PROPERTY, text)
@@ -186,13 +185,13 @@ def publish_vgm_info(text: str, show: bool = True) -> None:
 
 
 def clear_vgm_info() -> None:
-    window = xbmcgui.Window(VGM_WINDOW_ID)
+    window = xbmcgui.Window(SHARED_WINDOW_ID)
     window.clearProperty(VGM_INFO_PROPERTY)
     window.clearProperty(VGM_PLAYING_PROPERTY)
 
 
 def vgm_active() -> bool:
-    return xbmcgui.Window(VGM_WINDOW_ID).getProperty(VGM_PLAYING_PROPERTY) == "true"
+    return xbmcgui.Window(SHARED_WINDOW_ID).getProperty(VGM_PLAYING_PROPERTY) == "true"
 
 
 def send_vgm_action(action: str) -> None:

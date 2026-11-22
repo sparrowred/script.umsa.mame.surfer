@@ -5,6 +5,15 @@ advances the playlist and the image modes forward volume/next/stop/favourite
 to a running VGM; without one, next-item asks the frontend to start random VGM.
 """
 
+from umsa_core.window_properties import (
+    VGM_ACTION_FAVORITE,
+    VGM_ACTION_NEXT,
+    VGM_ACTION_START_RANDOM,
+    VGM_ACTION_STOP,
+    VGM_ACTION_VOLUME_DOWN,
+    VGM_ACTION_VOLUME_UP,
+)
+
 from . import video_playlist
 from .constants import (
     ACTION_CONTEXT,
@@ -35,23 +44,23 @@ def _send_vgm_action(saver, action_id, kodi, send_vgm_action):
 
     if action_id == ACTION_VOLUME_UP:
         saver.parent.vgmaction = True
-        send_vgm_action('volume_up')
+        send_vgm_action(VGM_ACTION_VOLUME_UP)
         kodi.log("UMSA SSaver: sound volume + dont end saver", kodi.LOGDEBUG)
     elif action_id == ACTION_VOLUME_DOWN:
         saver.parent.vgmaction = True
-        send_vgm_action('volume_down')
+        send_vgm_action(VGM_ACTION_VOLUME_DOWN)
         kodi.log("UMSA SSaver: sound volume - dont end saver", kodi.LOGDEBUG)
     elif action_id in ACTION_PLAY_NEXTITEM+ACTION_MOVEMENT_RIGHT:
         saver.parent.vgmaction = True
-        send_vgm_action('next')
+        send_vgm_action(VGM_ACTION_NEXT)
         kodi.log("UMSA SSaver: next song - dont end saver", kodi.LOGDEBUG)
     elif action_id == ACTION_STOP:
         saver.parent.vgmaction = True
-        send_vgm_action('stop')
+        send_vgm_action(VGM_ACTION_STOP)
     elif action_id == ACTION_PLAYER_FORWARD:
         # the frontend saves (or in favourites mode removes) the random track
         saver.parent.vgmaction = True
-        send_vgm_action('favorite')
+        send_vgm_action(VGM_ACTION_FAVORITE)
         kodi.log("UMSA SSaver: VGM favourite - dont end saver", kodi.LOGDEBUG)
     else:
         return False
@@ -108,7 +117,7 @@ def handle_action(saver, action, kodi, vgm_active, send_vgm_action,
         # Without a VGM only next-item, not the right key, starts the random playback.
         elif action.getId() in ACTION_PLAY_NEXTITEM and can_start_vgm():
             saver.parent.vgmaction = True
-            send_vgm_action('start_random')
+            send_vgm_action(VGM_ACTION_START_RANDOM)
             kodi.log("UMSA SSaver: start random vgm - dont end saver", kodi.LOGDEBUG)
         else:
             _stop_saver(saver)

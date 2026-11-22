@@ -11,7 +11,16 @@ import xbmc
 import xbmcgui
 from umsa_core.screensaver_request import encode_request
 from umsa_core.vgm_player import VGM_MODE_ALL, VGM_MODE_FAVORITES, VGM_MODE_SKIP_SHORT
-from umsa_core.window_properties import SCREENSAVER_MODE_PROPERTY, SHARED_WINDOW_ID
+from umsa_core.window_properties import (
+    SCREENSAVER_MODE_PROPERTY,
+    SHARED_WINDOW_ID,
+    VGM_ACTION_FAVORITE,
+    VGM_ACTION_NEXT,
+    VGM_ACTION_START_RANDOM,
+    VGM_ACTION_STOP,
+    VGM_ACTION_VOLUME_DOWN,
+    VGM_ACTION_VOLUME_UP,
+)
 from umsa_core_kodi import (
     clear_vgm_info,
     is_emulator_running,
@@ -167,7 +176,7 @@ def start_random_vgm(ctx, mode=VGM_MODE_ALL):
 def handle_vgm_action(ctx, action):
     """Run a VGM control action requested by another add-on."""
 
-    if action == 'start_random':
+    if action == VGM_ACTION_START_RANDOM:
         # the screensaver asks for music ("." without a running VGM)
         if is_emulator_running():
             return
@@ -179,15 +188,15 @@ def handle_vgm_action(ctx, action):
     if not (ctx.services.emulation.playvgm or ctx.services.emulation.playrandomvgm):
         return
     xbmc.log(f"UMSA gui: VGM action from screensaver: {action}", xbmc.LOGDEBUG)
-    if action == 'stop':
+    if action == VGM_ACTION_STOP:
         clear_vgm_info()
         # no waiting inside a monitor callback
         ctx.services.emulation.stop_vgm(timeout=0)
-    elif action == 'next':
+    elif action == VGM_ACTION_NEXT:
         ctx.services.emulation.send_vgmaction(b'exit')
-    elif action in ('volume_up', 'volume_down'):
+    elif action in (VGM_ACTION_VOLUME_UP, VGM_ACTION_VOLUME_DOWN):
         ctx.services.emulation.send_vgmaction(action.encode())
-    elif action == 'favorite':
+    elif action == VGM_ACTION_FAVORITE:
         toggle_vgm_favorite(ctx)
 
 

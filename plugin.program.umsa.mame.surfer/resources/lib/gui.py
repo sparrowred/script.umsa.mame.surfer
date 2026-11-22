@@ -25,6 +25,7 @@ from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.emulation import Emulation
 from umsa_core.game_labels import split_gamename
 from umsa_core.scans import Scans
+from umsa_core.window_properties import VGM_ACTIONS
 from umsa_core_kodi import (
     VGM_SENDER,
     clear_stale_screensaver_state,
@@ -189,8 +190,7 @@ class VgmCommandMonitor(xbmc.Monitor):
             self.owner.requests.post(REQUEST_OPEN_SOFTWARE, software_id)
             return
         action = parse_vgm_action_method(method)
-        if action in ('volume_up', 'volume_down', 'next', 'stop', 'start_random',
-                      'favorite'):
+        if action in VGM_ACTIONS:
             try:
                 screensaver_vgm.handle_vgm_action(
                     self.owner.ctx.screensaver_vgm, action)
