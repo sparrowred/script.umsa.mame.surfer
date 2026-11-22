@@ -46,6 +46,7 @@ LAUNCH_FAILED = 'launch_failed'
 
 # subprocess defines these only on Windows.
 _CREATE_NO_WINDOW = 0x08000000
+_CREATE_NEW_CONSOLE = 0x00000010
 _WM_CLOSE = 0x0010
 
 
@@ -63,6 +64,17 @@ def hidden_console_kwargs() -> dict:
     if not is_windows():
         return {}
     return {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', _CREATE_NO_WINDOW)}
+
+
+def new_console_kwargs() -> dict:
+    """Return the ``Popen`` arguments that give a console program a window of its own.
+
+    Windows only (the replacement of a terminal); ``{}`` elsewhere.
+    """
+
+    if not is_windows():
+        return {}
+    return {'creationflags': getattr(subprocess, 'CREATE_NEW_CONSOLE', _CREATE_NEW_CONSOLE)}
 
 
 class ProcessLaunchError(OSError):

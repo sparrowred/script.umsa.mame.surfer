@@ -192,7 +192,7 @@ msgid "Normal: start the emulator directly. Watch: capture the emulator output a
 msgstr ""
 
 msgctxt "#30205"
-msgid "Terminal program used by the Fallback start mode, for example xterm. It is called with -e and the emulator command."
+msgid "Terminal program used by the Fallback start mode, for example xterm. It is called with -e and the emulator command. Not used on Windows: there the program gets a console window of its own."
 msgstr ""
 
 msgctxt "#30206"

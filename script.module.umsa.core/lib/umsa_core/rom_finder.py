@@ -116,7 +116,7 @@ def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
         dosext = '.bat'
         dospath = os.path.join(nonmame_paths.get('exodos', ''), 'eXo/eXoDOS/!dos/', set_name)
         if os.path.isdir(dospath):
-            dosfiles = os.listdir(dospath)
+            dosfiles = sorted(os.listdir(dospath))
             shellname = ''
             for i in dosfiles:
                 if dosext in i and not any(x in i for x in ('install', 'exception')):

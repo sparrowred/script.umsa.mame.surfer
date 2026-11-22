@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ntpath
 import os
+import stat
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -35,6 +37,45 @@ def _demul_section(listroms_text: str, set_name: str) -> str | None:
     return None
 
 
+def _is_junction(info) -> bool:
+    """Return whether ``os.lstat`` info is a Windows directory junction."""
+
+    tag = getattr(stat, 'IO_REPARSE_TAG_MOUNT_POINT', None)
+    return tag is not None and getattr(info, 'st_reparse_tag', None) == tag
+
+
+def _is_directory_link(info) -> bool:
+    # os.path.islink is False for a junction before Python 3.12.
+    return stat.S_ISLNK(info.st_mode) or _is_junction(info)
+
+
+def _create_junction(source_dir: str, link_path: str) -> None:
+    """Create a directory junction ``link_path`` -> ``source_dir`` (Windows).
+
+    Needs no rights, unlike a symlink, but only points to a local drive
+    (``OSError`` for a network path).
+    """
+
+    import _winapi  # CPython on Windows only
+
+    _winapi.CreateJunction(source_dir, link_path)
+
+
+def _create_directory_link(source_dir, link_path) -> None:
+    if process_module.is_windows():
+        _create_junction(str(source_dir), str(link_path))
+    else:
+        os.symlink(source_dir, link_path, target_is_directory=True)
+
+
+def _remove_directory_link(link_path, info) -> None:
+    # rmdir removes a junction itself, never the folder it points to.
+    if _is_junction(info):
+        os.rmdir(link_path)
+    else:
+        os.unlink(link_path)
+
+
 def _remove_owned_symlink(emurun: dict) -> None:
     """Remove this run's temporary link unless its path has been replaced."""
 
@@ -53,7 +94,7 @@ def _remove_owned_symlink(emurun: dict) -> None:
         )
         return
     if (
-        not os.path.islink(link_path)
+        not _is_directory_link(info)
         or info.st_dev != device
         or info.st_ino != inode
     ):
@@ -64,7 +105,7 @@ def _remove_owned_symlink(emurun: dict) -> None:
         )
         return
     try:
-        os.unlink(link_path)
+        _remove_directory_link(link_path, info)
     except FileNotFoundError:
         log(
             f"UMSA Emu: launch={launch_id} temporary CHD symlink already "
@@ -141,7 +182,11 @@ class LaunchPreparer:
         self._cache_layout = layout
 
     def prepare_exodos_run(self, emurun, emu_infos):
-        """Prepare ``emurun`` for eXoDOS (terminal start, ``alt`` launcher if set)."""
+        """Prepare ``emurun`` for eXoDOS (``alt`` launcher if set).
+
+        Linux/macOS: through the terminal (mode 2). Windows: the batch file
+        directly from its folder (mode 0, own console window).
+        """
         alt = "shell"
         if 'alt' in emu_infos.get('exe', ''):
             alt = "alt"
@@ -151,7 +196,16 @@ class LaunchPreparer:
             find_nonmame = find_nonmame_roms
         find_nonmame(emurun, self.nonmame, alt)
         emurun['args'] = []
-        emurun['emulation_start'] = 2
+        script = emurun.get('emu_exe')
+        if process_module.is_windows() and script:
+            # cmd may read "/eXoDOS" of a mixed path as a switch; the
+            # scripts use paths relative to their own folder.
+            script = ntpath.normpath(script)
+            emurun['emu_exe'] = script
+            emurun['working_dir'] = ntpath.dirname(script)
+            emurun['emulation_start'] = 0
+        else:
+            emurun['emulation_start'] = 2
 
     def prepare_marp_run(self, emurun, emu_infos):
         """Prepare ``emurun`` for a MARP replay; downloads the ``.inp`` file."""
@@ -244,7 +298,8 @@ class LaunchPreparer:
     def _prepare_chd_directory_symlink(self, emurun):
         """Link the CHD folder beside the ROM ZIP if needed; return the link or ``None``.
 
-        The link is recorded in ``emurun`` so only this launch removes it.
+        The link is a symlink, on Windows a directory junction (local drives
+        only). It is recorded in ``emurun`` so only this launch removes it.
 
         Raises:
             OSError: When a file is missing or another path is in the way.
@@ -294,7 +349,8 @@ class LaunchPreparer:
             return None
 
         if os.path.lexists(link_path):
-            if link_path.is_symlink() and os.path.realpath(link_path) == str(source_dir):
+            if (_is_directory_link(os.lstat(link_path))
+                    and os.path.realpath(link_path) == str(source_dir)):
                 log(
                     f"UMSA Emu: launch={launch_id} reusing existing CHD "
                     f"symlink {link_path} -> {source_dir}",
@@ -305,7 +361,7 @@ class LaunchPreparer:
                 f"refusing to replace existing path: {link_path}"
             )
 
-        os.symlink(source_dir, link_path, target_is_directory=True)
+        _create_directory_link(source_dir, link_path)
         info = os.lstat(link_path)
         emurun["_chd_directory_symlink"] = (
             str(link_path), info.st_dev, info.st_ino)

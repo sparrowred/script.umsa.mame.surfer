@@ -18,6 +18,7 @@ from umsa_core import (
     ProcessStatus,
     log,
 )
+from umsa_core import process as process_module
 
 # Some names below are re-exported for callers that import them from here.
 from umsa_core.abort import ShutdownRequested, resolve_wait
@@ -31,6 +32,7 @@ from umsa_core.process import (
     LAUNCH_FAILED,
     LAUNCH_PERMISSION_DENIED,
     LAUNCH_PROGRAM_MISSING,
+    LAUNCH_WORKING_DIR_MISSING,
     launch_popen,
 )
 from umsa_core.rom_extractor import extract_rom
@@ -280,7 +282,8 @@ class Emulation:
         """Start the emulator of ``emurun``.
 
         ``emulation_start`` 0/1 starts a process without pipes in
-        ``self.process``; 2 runs it in the terminal and blocks until it ends.
+        ``self.process``; 2 runs it in the terminal – on Windows in a console
+        window of its own – and blocks until it ends.
 
         Raises:
             ProcessLaunchError: When the terminal fallback cannot start.
@@ -298,9 +301,23 @@ class Emulation:
                 hide_console=self.emurun.get('hide_console', False), **popen_env)
         elif self.emurun['emulation_start'] == 2: # Fallback
             self.process = None
-            # Most terminals hand the -e string to a shell; shlex.join quotes
-            # every argument so names with quotes, $() or backticks stay data.
-            torun = [self.terminal, '-e', shlex.join(args)]
+            if process_module.is_windows():
+                # No terminal with -e on Windows: the program gets a console
+                # window of its own and Kodi waits, as for the terminal.
+                torun = args
+                program = args[0] if args else None
+                cwd = self.emurun.get('working_dir') or None
+                if cwd and not os.path.isdir(cwd):
+                    raise ProcessLaunchError(
+                        f'could not start {torun!r}: working directory {cwd!r} does not exist',
+                        LAUNCH_WORKING_DIR_MISSING, cwd)
+                run_kwargs = {'cwd': cwd, **process_module.new_console_kwargs()}
+            else:
+                # Most terminals hand the -e string to a shell; shlex.join quotes
+                # every argument so names with quotes, $() or backticks stay data.
+                torun = [self.terminal, '-e', shlex.join(args)]
+                program = self.terminal
+                run_kwargs = {}
             launch_id = self.emurun.get("launch_id", "unknown")
             started_at = monotonic()
             log(
@@ -309,7 +326,7 @@ class Emulation:
                 f'{self.emurun.get("working_dir")!r} terminal_command={torun!r}',
                 level='debug')
             try:
-                completed = subprocess.run(torun, check=False)
+                completed = subprocess.run(torun, check=False, **run_kwargs)
             except OSError as error:
                 log(
                     f'UMSA Emulation: launch={launch_id} could not start '
@@ -323,7 +340,7 @@ class Emulation:
                     reason = LAUNCH_FAILED
                 raise ProcessLaunchError(
                     f'could not start terminal fallback {torun!r}: {error}',
-                    reason, self.terminal if reason != LAUNCH_FAILED else None,
+                    reason, program if reason != LAUNCH_FAILED else None,
                 ) from error
             duration = monotonic() - started_at
             log(
