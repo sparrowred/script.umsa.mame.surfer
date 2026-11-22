@@ -15,6 +15,7 @@ from zipfile import BadZipFile, ZipFile
 from umsa_core import log
 from umsa_core import process as process_module
 from umsa_core.game_repository import random_vgm_batch
+from umsa_core.rom_finder import find_roms
 from umsa_core.vgm_favorites import (
     add_vgm_favorite,
     load_vgm_favorites,
@@ -23,10 +24,12 @@ from umsa_core.vgm_favorites import (
 from umsa_core.vgm_header import (
     FADE_OUT_SECONDS,
     MAX_PLAYBACK_SECONDS,
+    calculate_playback_plan,
     format_vgm_status,
     format_vgm_title,
     is_short_vgm,
     mame_seconds_to_run,
+    parse_vgm_header,
 )
 from umsa_core.vgm_socket import _parse_vgmplay_port, parse_lua_level
 
@@ -342,7 +345,6 @@ class VgmPlayer:
                 if find_roms_func:
                     find_roms_func(emurun, self.rom_paths)
                 else:
-                    from umsa_core.rom_finder import find_roms
                     find_roms(emurun, self.rom_paths)
                 if not emurun.zips:
                     if note_unplayable(
@@ -375,10 +377,6 @@ class VgmPlayer:
                         break
                     continue
                 play_vgm = f'{random_vgm["name"]}:{random_track:03d}'
-                from umsa_core.vgm_header import (
-                    calculate_playback_plan,
-                    parse_vgm_header,
-                )
                 header = parse_vgm_header(
                     vgm_zipfile,
                     vgm_tracklist[random_track - 1],

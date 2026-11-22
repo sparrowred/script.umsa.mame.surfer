@@ -11,10 +11,12 @@ from pathlib import Path
 
 from umsa_core import log
 from umsa_core import process as process_module
+from umsa_core.chd_extractor import extract_chd
 from umsa_core.cmdline import get_cmd_line_options
 from umsa_core.emurun import EmuRun
 from umsa_core.rom_cache import CacheLayout, cache_archives
-from umsa_core.rom_finder import NONMAME
+from umsa_core.rom_extractor import extract_rom
+from umsa_core.rom_finder import NONMAME, find_nonmame_roms, find_roms
 from umsa_core.savestates import state_subdir
 from umsa_core.support import marp_download
 
@@ -194,7 +196,6 @@ class LaunchPreparer:
             alt = "alt"
         find_nonmame = self._find_nonmame_roms
         if find_nonmame is None:
-            from umsa_core.rom_finder import find_nonmame_roms
             find_nonmame = find_nonmame_roms
         find_nonmame(emurun, self.nonmame, alt)
         emurun.args = []
@@ -415,11 +416,9 @@ class LaunchPreparer:
         )
         find_nonmame = self._find_nonmame_roms
         if find_nonmame is None:
-            from umsa_core.rom_finder import find_nonmame_roms
             find_nonmame = find_nonmame_roms
         find_roms_func = self._find_roms
         if find_roms_func is None:
-            from umsa_core.rom_finder import find_roms
             find_roms_func = find_roms
         uses_mame_rompath = emurun.swl_name not in NONMAME
         if not uses_mame_rompath:
@@ -451,7 +450,6 @@ class LaunchPreparer:
                 update_dialog(dialog, 20, 'extracting zip...')
                 extract_rom_func = self._extract_rom
                 if extract_rom_func is None:
-                    from umsa_core.rom_extractor import extract_rom
                     extract_rom_func = extract_rom
                 extract_error = extract_rom_func(emurun)
                 if extract_error:
@@ -466,7 +464,6 @@ class LaunchPreparer:
                 update_dialog(dialog, 20, 'extracting chd...')
                 extract_chd_func = self._extract_chd
                 if extract_chd_func is None:
-                    from umsa_core.chd_extractor import extract_chd
                     extract_chd_func = extract_chd
                 extract_chd_func(emurun, self.chdman_exe, sleep, dialog, wait)
             log(
