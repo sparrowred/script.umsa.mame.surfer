@@ -23,7 +23,7 @@ class DatEntry:
         file: The label (``dat.file``): the input file name without extension
             for a DAT block (``mameinfo``, ``sysinfo`` ...), :data:`DAT_HISTORY`
             for the History XML, :data:`DRIVER_WIP` for a driver block.
-        entry: The whole entry text, every line ended by ``[CR]``; ``None``
+        entry: The whole entry text, every line ended by ``\\n``; ``None``
             for an empty History ``<text>`` element.
         set_ids: The ids of every matched UMSA set, in discovery order; an id
             may appear more than once.
@@ -82,7 +82,9 @@ _TAG_LINES = frozenset(('$mame', '$bio', '$cmd', '$story', '$drv'))
 #: own (:func:`split_info_text`), mapped to the label of that entry.
 INFO_WIP_LABELS = {'mameinfo': 'WIP Mame', 'messinfo': 'WIP Mess'}
 
-_CR = '[CR]'
+_CR = '\n'
+# Line break of texts written before dat.db stored plain ``\n``.
+_OLD_CR = '[CR]'
 _RECOMMENDED = 'Recommended Games'
 _WIP = 'WIP:'
 # Lines that end a "Recommended Games" section: a heading ("Other Emulators:",
@@ -95,6 +97,16 @@ _VERSION_PATTERNS = (
     re.compile(r'(\d+\.\d+\w*)\s+version', re.IGNORECASE),
 )
 _DATE_PATTERN = re.compile(r'(?:latest|last) update:\s*(.+?)\s*$', re.IGNORECASE)
+
+
+def split_text_lines(text) -> list:
+    """Split a stored DAT text into lines.
+
+    Accepts both ``\\n`` and the ``[CR]`` of an older dat.db. A trailing line
+    break gives a trailing empty line.
+    """
+
+    return text.replace(_OLD_CR, _CR).split(_CR)
 
 
 def driver_lookup_keys(source) -> tuple:
@@ -121,8 +133,8 @@ def recommended_text(text) -> str:
     heading (a line ending with ``:``), a ``Romset:``/``CHD:``/``LEVELS:``
     line, the next section or the end of the text. The result has the format
     :func:`umsa_core.game_repository.parse_recommended_games` reads: per
-    section ``- <group>:[CR]`` (nothing for a section without group), then
-    one ``<name>[CR]`` per line. A text without section (or ``None``) gives
+    section ``- <group>:\\n`` (nothing for a section without group), then
+    one ``<name>\\n`` per line. A text without section (or ``None``) gives
     ``''``.
     """
 
@@ -130,7 +142,7 @@ def recommended_text(text) -> str:
         return ''
     parts = []
     inside = False
-    for line in text.split(_CR):
+    for line in split_text_lines(text):
         if line.startswith(_RECOMMENDED):
             inside = True
             if '(' in line:
@@ -145,7 +157,7 @@ def recommended_text(text) -> str:
 
 
 def _join_paragraphs(lines) -> str:
-    """Join text lines with ``[CR]``, collapsing empty lines into one paragraph break.
+    """Join text lines with ``\\n``, collapsing empty lines into one paragraph break.
 
     Empty lines at the ends are dropped.
     """
@@ -178,7 +190,7 @@ def split_info_text(text) -> tuple:
     rest: list[str] = []
     wip: list[str] = []
     target: list[str] | None = rest
-    for line in text.split(_CR):
+    for line in split_text_lines(text):
         if line.rstrip() == _WIP:
             target = wip
             continue
@@ -290,7 +302,7 @@ def _is_sysinfo_stub(text: str) -> bool:
 
     if "just a stub" in text:
         return True
-    return all(not part or part[0] == '=' for part in text.split(_CR))
+    return all(not part or part[0] == '=' for part in split_text_lines(text))
 
 
 def _finish_block(block: _Block, label: str, all_sets: Mapping[str, int],

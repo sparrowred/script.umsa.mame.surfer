@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 import sqlite3
 
+from .dat_parser import split_text_lines
 from .data_paths import CoreDataPaths
 from .logging import log
 from .sqlite import connect_sqlite_readonly, require_row_connection
@@ -668,7 +669,7 @@ def parse_recommended_games(rec_text, games):
 
     rec_list = []
     pos = 0
-    for rec_gamename in rec_text.split('[CR]'):
+    for rec_gamename in split_text_lines(rec_text):
         if rec_gamename == '':
             continue
         if rec_gamename[0] == '-':

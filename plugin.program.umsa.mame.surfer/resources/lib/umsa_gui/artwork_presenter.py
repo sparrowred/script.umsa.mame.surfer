@@ -69,6 +69,12 @@ def textlist_sort_key(category):
     return rank, category
 
 
+def kodi_text(text):
+    """Return a Core text with its line breaks as Kodi label markup ``[CR]``."""
+
+    return text.replace('\n', '[CR]')
+
+
 def displayed_dat(set_dat):
     """Return the DAT texts of a set as TEXTLIST shows them.
 
@@ -284,7 +290,7 @@ def show_artwork(ctx, howmuch='all'):
 
             list_item = xbmcgui.ListItem()
             list_item.setLabel(k)
-            list_item.setProperty('text', moretext + set_dat[k])
+            list_item.setProperty('text', moretext + kodi_text(set_dat[k]))
             list_items.append(list_item)
 
     if len(list_items) == 0:
