@@ -15,6 +15,7 @@ from pathlib import Path
 from .data_paths import CoreDataPaths
 from .history_repository import FILTER_CATEGORY_ORDER, HistoryRepository
 from .logging import log
+from .sqlite import write_savepoint
 
 _DECIMAL_RE = re.compile(r"^[0-9]+$")
 
@@ -225,7 +226,7 @@ def _record_failure(repo: HistoryRepository, error: str) -> bool:
         return False
 
 
-def run_legacy_import(connection, paths: CoreDataPaths) -> ImportResult:  # noqa: C901 - one branch per legacy table
+def run_legacy_import(connection, paths: CoreDataPaths) -> ImportResult:
     """Run (or resume) the one-time legacy import.
 
     Discover, validate all, commit data + marker + pending-delete list in one
@@ -318,20 +319,15 @@ def run_legacy_import(connection, paths: CoreDataPaths) -> ImportResult:  # noqa
         "pending_cleanup": recognized,
     }
 
-    in_caller_transaction = connection.in_transaction
-    if not in_caller_transaction:
-        connection.execute("BEGIN")
     try:
-        repo.save_lastgames(lastgames_ids)
-        for name, selections in filters.items():
-            repo.save_filter_selections(name, selections)
-        repo.record_import_marker(marker_data)
-        if not in_caller_transaction:
-            connection.commit()
+        with write_savepoint(connection, "umsa_legacy_import"):
+            repo.save_lastgames(lastgames_ids)
+            for name, selections in filters.items():
+                repo.save_filter_selections(name, selections)
+            repo.record_import_marker(marker_data)
     except Exception as exc:
-        if not in_caller_transaction:
-            connection.rollback()
-        # Separate transaction; if it fails too, the next startup retries.
+        # Written after the savepoint is undone; if it fails too, the next
+        # startup retries.
         try:
             repo.record_import_marker(
                 {

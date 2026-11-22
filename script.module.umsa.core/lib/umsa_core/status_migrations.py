@@ -1,7 +1,7 @@
 """Versioned ``status.db`` schema migrations via ``PRAGMA user_version``.
 
-Each migration runs in one transaction with its version bump; a failure rolls
-it back and propagates. A newer database fails instead of being downgraded.
+Each migration runs in its own savepoint with its version bump; a failure is
+undone and propagates. A newer database fails instead of being downgraded.
 Works on a caller-owned connection.
 """
 
@@ -11,6 +11,7 @@ import sqlite3
 
 from .emulator_repository import create_emulator_tables
 from .history_repository import create_history_tables
+from .sqlite import write_savepoint
 from .status_repository import (
     create_favorite_tables,
     create_status_tables,
@@ -58,8 +59,8 @@ def _apply_version_3(connection: sqlite3.Connection) -> None:
 def apply_migrations(connection: sqlite3.Connection) -> int:
     """Migrate ``status.db`` up to :data:`CURRENT_VERSION` and return the version.
 
-    Commits only a transaction it opened itself; an open caller transaction is
-    joined, not committed. A failure rolls back and re-raises.
+    Each step runs in its own savepoint and is committed only when no caller
+    transaction is open. A failing step is undone and the error propagates.
 
     Raises:
         RuntimeError: If the database version is newer than
@@ -82,19 +83,9 @@ def apply_migrations(connection: sqlite3.Connection) -> int:
             f"version {CURRENT_VERSION}"
         )
 
-    # Step ``i`` migrates to version ``i + 1``; each runs in its own
-    # transaction with its version bump.
+    # Step ``i`` migrates to version ``i + 1``.
     steps = (_apply_version_1, _apply_version_2, _apply_version_3)
-    in_caller_transaction = connection.in_transaction
     for step in steps[version:]:
-        if not in_caller_transaction:
-            connection.execute("BEGIN")
-        try:
+        with write_savepoint(connection, "umsa_status_migration"):
             step(connection)
-            if not in_caller_transaction:
-                connection.commit()
-        except Exception:
-            if not in_caller_transaction:
-                connection.rollback()
-            raise
     return CURRENT_VERSION
