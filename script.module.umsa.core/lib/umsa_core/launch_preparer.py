@@ -59,7 +59,7 @@ def _create_junction(source_dir: str, link_path: str) -> None:
 
     import _winapi  # CPython on Windows only
 
-    _winapi.CreateJunction(source_dir, link_path)
+    _winapi.CreateJunction(source_dir, link_path)  # type: ignore[attr-defined]  # Windows-only API
 
 
 def _create_directory_link(source_dir, link_path) -> None:

@@ -136,10 +136,10 @@ def _post_wm_close(pid: int) -> int:
     import ctypes
     from ctypes import wintypes
 
-    user32 = ctypes.WinDLL('user32', use_last_error=True)
+    user32 = ctypes.WinDLL('user32', use_last_error=True)  # type: ignore[attr-defined]  # Windows-only API
     windows = []
 
-    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)  # type: ignore[attr-defined]  # Windows-only API
     def collect(hwnd, _lparam):
         owner = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))

@@ -150,7 +150,7 @@ def _join_paragraphs(lines) -> str:
     Empty lines at the ends are dropped.
     """
 
-    out = []
+    out: list[str] = []
     for line in lines:
         if line or (out and out[-1]):
             out.append(line)
@@ -175,9 +175,9 @@ def split_info_text(text) -> tuple:
         return '', ''
     if _WIP not in text and _RECOMMENDED not in text:
         return text, ''
-    rest = []
-    wip = []
-    target = rest
+    rest: list[str] = []
+    wip: list[str] = []
+    target: list[str] | None = rest
     for line in text.split(_CR):
         if line.rstrip() == _WIP:
             target = wip
@@ -261,9 +261,9 @@ class _Block:
                     for name in swl_str.split(',') if name]
         self.sets = [name for name in sets_str.split(',') if name]
         # ``blank`` notes empty lines since the last text line.
-        self.lines = []
+        self.lines: list[str] = []
         self.blank = False
-        self.driver = None
+        self.driver: str | None = None
 
     def text(self) -> str:
         return ''.join(line + _CR for line in self.lines)
@@ -361,7 +361,7 @@ def parse_dat(fobj: Iterable[str], all_sets: Mapping[str, int], datfile: str,
     if report is None:
         report = DatFileReport(datfile)
     label = os.path.splitext(datfile)[0]
-    header = []
+    header: list[str] = []
     header_read = False
     block = None
 
@@ -432,7 +432,7 @@ def parse_history(source, all_sets: Mapping[str, int],
 
     if report is None:
         report = DatFileReport('history.xml')
-    root = None
+    root: ET.Element | None = None
     depth = 0
     for event, elem in ET.iterparse(source, events=('start', 'end')):
         if event == 'start':
@@ -446,4 +446,5 @@ def parse_history(source, all_sets: Mapping[str, int],
         if depth == 1:
             yield from _history_entry(elem, all_sets, report)
             elem.clear()
-            root.remove(elem)
+            if root is not None:
+                root.remove(elem)

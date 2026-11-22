@@ -172,6 +172,7 @@ class VgmSocketServer:
         with self._lock:
             self._close_all()
             self._port_env = port_env
+            port: int | None
             if port_env is None:
                 port = VGMPLAY_DEFAULT_PORT
             else:

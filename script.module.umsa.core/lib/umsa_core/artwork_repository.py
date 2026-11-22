@@ -153,7 +153,7 @@ class ArtworkRepository:
                 f"FROM {self._qt('art_set')} WHERE id in ({placeholders})",
                 set_ids_list,
             )
-            art_set = {}
+            art_set: dict = {}
             for i in cursor.fetchall():
                 row = dict(i)
                 row["filename"] = row.get("relative_path")
@@ -224,7 +224,7 @@ class ArtworkRepository:
                 "(source,root_key,scan_unit,status,last_error,updated_at) "
                 "VALUES (?,?,?,?,?,datetime('now'))"
             )
-            args = (source, root_key, scan_unit, status, last_error)
+            args: tuple[str | None, ...] = (source, root_key, scan_unit, status, last_error)
         else:
             statement = (
                 f"INSERT OR REPLACE INTO {self._qt('art_scan_unit')} "

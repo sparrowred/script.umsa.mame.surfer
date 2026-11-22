@@ -319,7 +319,7 @@ def calculate_playback_plan(header: VGMHeader, max_seconds: int = MAX_PLAYBACK_S
     """
     
     if not header.header_valid or not header.header_sane:
-        duration = min(HEADER_REJECTION_FALLBACK, max_seconds)
+        duration: float = min(HEADER_REJECTION_FALLBACK, max_seconds)
         return PlaybackPlan(
             seconds_to_run=duration,
             loop_repetitions=0,

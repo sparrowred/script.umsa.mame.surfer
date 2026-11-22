@@ -197,7 +197,7 @@ class DatRepository:
                 f"WHERE {self._qt('dat_set')}.id in ({placeholders})",
                 ids,
             )
-            set_file = {}
+            set_file: dict[int, dict] = {}
             for row in cursor.fetchall():
                 set_id = row[0]
                 if set_id not in set_file:
