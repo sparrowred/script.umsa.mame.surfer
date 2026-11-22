@@ -23,10 +23,7 @@ def split_gamename(complete_name):
 
     version = search(r'([vV]\d+\.\d+)', gamename)
     if version:
-        if not detail:
-            detail = version.group()
-        else:
-            detail = f'{version.group()} {detail}'
+        detail = f'{version.group()} {detail}' if detail else version.group()
 
     return gamename, detail
 

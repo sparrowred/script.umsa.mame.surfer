@@ -37,7 +37,7 @@ class Contexts:
     scan_orchestrator: ScanCtx
 
 
-def build_contexts(*, view, services, history, software, filters, listing,
+def build_contexts(*, view, services, history, software, filters, listing,  # noqa: PLR0913 - wires one context per workflow module
                    settings, settle, backlog, run_emulator, exit, start_scan,
                    refuse_while_scanning, read_settings, core_data_paths):
     """Create the contexts of all workflow modules from the shared blocks.

@@ -75,10 +75,7 @@ def category_list_items():
 
     items = []
     for name in FILTER_CATEGORIES:
-        if name in FILTER_CATEGORY_KEYS:
-            key = name
-        else:
-            key = FILTER_ENTRY_KEYS.get(name, '')
+        key = name if name in FILTER_CATEGORY_KEYS else FILTER_ENTRY_KEYS.get(name, '')
         # the separator has no key and shows as it is
         items.append(xbmcgui.ListItem(category_label(key) if key else name, key))
     return items
@@ -124,7 +121,7 @@ def filter_category(ctx):
         else:
             # the entry after the saved filters creates a new one
             ret = ctx.services.dialog.select(
-                tr(S.FILTER_SAVE), list(files) + [tr(S.FILTER_CREATE_NEW)])
+                tr(S.FILTER_SAVE), [*files, tr(S.FILTER_CREATE_NEW)])
             if ret == -1:
                 return
             if ret == len(files):
@@ -182,10 +179,7 @@ def filter_content(ctx, which_content):
     Called on an action in one of the two filter content lists.
     """
 
-    if which_content == 'active':
-        contentlist = FILTER_CONTENT_LIST_ACTIVE
-    else:
-        contentlist = FILTER_CONTENT_LIST_INACTIVE
+    contentlist = FILTER_CONTENT_LIST_ACTIVE if which_content == 'active' else FILTER_CONTENT_LIST_INACTIVE
 
     filter_category_name = ctx.filters.act_filter_category
     filter_content_id = ctx.view.getControl(contentlist).getSelectedItem().getLabel2()

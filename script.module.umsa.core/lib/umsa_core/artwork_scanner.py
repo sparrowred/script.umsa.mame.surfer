@@ -319,7 +319,7 @@ class ArtworkScanner:
         finally:
             lock_ctx.__exit__(None, None, None)
 
-    def _scan_locked(self, paths=None, source=None, only_types=None, resume=True,
+    def _scan_locked(self, paths=None, source=None, only_types=None, resume=True,  # noqa: C901, PLR0912, PLR0915 - resume, retry and abort in one loop
                      cancel_event=None):
         """Scan ``<root>/<type>/<software_list>/<set>.<ext>`` (MAME: ``<type>/<type>``).
 
@@ -400,7 +400,7 @@ class ArtworkScanner:
                             log(f"UMSA artwork scan: aborting scan, file handles "
                                 f"still exhausted listing {what} '{path}' "
                                 f"({_format_os_error(exc)})", level='error')
-                            raise _ArtworkScanResourceError(what, path, exc)
+                            raise _ArtworkScanResourceError(what, path, exc) from exc
                         resource_retried = True
                         log(f"UMSA artwork scan: file handles exhausted listing "
                             f"{what} '{path}' ({_format_os_error(exc)}); single "

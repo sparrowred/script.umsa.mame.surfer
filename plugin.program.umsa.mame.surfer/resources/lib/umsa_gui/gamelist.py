@@ -366,7 +366,7 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
     xbmc.log(f'UMSA gui: update_gamelist: time overall: {(time3-time1)*1000:.0f}ms')
 
 
-def popup_gamelist(ctx, gamelist, label, pos=0, sort=None, options=None,
+def popup_gamelist(ctx, gamelist, label, pos=0, sort=None, options=None,  # noqa: PLR0913 - many options
                    kind=KIND_SOFTWARE, select_what=None, focus=True):
     """Pop up gamelist.
 

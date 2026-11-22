@@ -101,7 +101,8 @@ def build_sublist_menu(ctx, select):
     list_items.append(xbmcgui.ListItem(tr(S.MENU_SHOW_ALL), str(M_ALL)))
 
     last_val = ctx.history.last[ctx.history.lastptr] if ctx.history.last else None
-    xbmc.log(f"UMSA gui: build_sublist_menu: last={ctx.history.last}, lastptr={ctx.history.lastptr}, last_val={last_val}")
+    xbmc.log(f"UMSA gui: build_sublist_menu: last={ctx.history.last}, lastptr={ctx.history.lastptr}, "
+             f"last_val={last_val}")
     series = ctx.services.ggdb.games.check_series(last_val) if last_val is not None else 0
     xbmc.log(f"UMSA gui: build_sublist_menu: series={series}")
     if series:

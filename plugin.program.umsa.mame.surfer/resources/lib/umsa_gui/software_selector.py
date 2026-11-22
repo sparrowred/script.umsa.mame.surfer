@@ -112,7 +112,7 @@ def fill_set_list(ctx, pos):
     ctx.view.getControl(SET_LIST).addItems(set_list_items)
 
 
-def select_software(ctx, software_id, set_id=None):
+def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0915 - selection dialog flow with many branches
     """Get all machines and sets for a software and fill skin.
 
     ``set_id`` (search result) selects that set instead of the latest played

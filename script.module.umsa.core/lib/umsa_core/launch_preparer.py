@@ -141,7 +141,7 @@ class LaunchPreparer:
     uses the Core functions.
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913 - one parameter per collaborator
         self,
         mame_exe,
         mame_dir,
@@ -382,7 +382,7 @@ class LaunchPreparer:
 
         _remove_owned_symlink(emurun)
 
-    def other_emulator(self, emurun, emu_infos, dialog=None, sleep=None, wait=None):
+    def other_emulator(self, emurun, emu_infos, dialog=None, sleep=None, wait=None):  # noqa: C901, PLR0912, PLR0915 - one branch per preparation step
         """Prepare ``emurun`` for a non-MAME emulator; ``False`` when it cannot start.
 
         Finds the files, extracts or caches them and sets the arguments.

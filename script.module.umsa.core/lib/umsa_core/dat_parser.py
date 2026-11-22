@@ -413,10 +413,7 @@ def _history_entry(entry, all_sets: Mapping[str, int], report: DatFileReport):
                 name = innerchild.attrib['name']
                 if not name:
                     continue
-                if child.tag == 'systems':
-                    key = f"mame:{name}"
-                else:
-                    key = f"{innerchild.attrib['list']}:{name}"
+                key = f"mame:{name}" if child.tag == 'systems' else f"{innerchild.attrib['list']}:{name}"
                 keys.append(key)
                 if key in all_sets:
                     set_ids.append(all_sets[key])

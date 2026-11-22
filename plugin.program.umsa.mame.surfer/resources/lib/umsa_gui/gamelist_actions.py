@@ -116,7 +116,7 @@ class GamelistActionsCtx:
     selector: object = None
 
 
-def gamelist_click(ctx):
+def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch per list kind and click target
     """Handle a click on a game list entry."""
 
     what = ""

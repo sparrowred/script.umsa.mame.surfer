@@ -76,7 +76,7 @@ class CoreDataPaths:
 
 # Maintenance commands of the Core settings (maintenance.py).
 MAINTENANCE_DELETE_COMMANDS = ("delete_umsa_db", "delete_status_db", "delete_media_db")
-MAINTENANCE_COMMANDS = ("clean_status", "retry_import") + MAINTENANCE_DELETE_COMMANDS
+MAINTENANCE_COMMANDS = ("clean_status", "retry_import", *MAINTENANCE_DELETE_COMMANDS)
 
 
 def maintenance_targets(paths: CoreDataPaths, command: str) -> list[Path]:

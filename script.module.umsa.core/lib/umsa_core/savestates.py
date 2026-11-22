@@ -82,4 +82,4 @@ def list_savestates(state_dir, subdir):
 def with_savestate(args, slot):
     if isinstance(args, str):
         args = [args]
-    return list(args) + ['-state', slot]
+    return [*args, '-state', slot]

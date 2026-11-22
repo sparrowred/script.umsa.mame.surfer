@@ -171,7 +171,7 @@ class ExodosScanner:
         finally:
             lock_ctx.__exit__(None, None, None)
 
-    def _scan_locked(self, exodos_path, cancel_event=None):
+    def _scan_locked(self, exodos_path, cancel_event=None):  # noqa: PLR0915 - scan loop with abort handling
         """Run the eXoDOS scan while the caller holds the scan lock."""
 
         summary = {

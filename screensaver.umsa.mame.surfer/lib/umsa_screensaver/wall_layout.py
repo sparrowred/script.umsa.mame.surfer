@@ -53,7 +53,7 @@ def resolve_wall(wall, available_types=WALL_ART_TYPES, row_picker=randint):
                  if art_type in available_types]
 
     if mode == RANDOM:
-        if len(available) == 1:
+        if len(available) == 1:  # noqa: SIM108 - readability
             art_types = list(available)
         else:
             art_types = [ART_TITLES] if row_picker(0, 1) else [ART_SNAP]
@@ -75,10 +75,7 @@ def resolve_wall(wall, available_types=WALL_ART_TYPES, row_picker=randint):
         rows = wall['srows']
         rows_b = wall['srows_b']
 
-    if rows < rows_b:
-        rows = row_picker(rows, rows_b)
-    else:
-        rows = row_picker(rows_b, rows)
+    rows = row_picker(rows, rows_b) if rows < rows_b else row_picker(rows_b, rows)
     return rows, art_types, known
 
 

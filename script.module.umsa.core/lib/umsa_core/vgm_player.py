@@ -267,7 +267,7 @@ class VgmPlayer:
             vgm_port_env, FADE_OUT_SECONDS if fade_out else None, self.vgm_token)
         return vgm_args, emurun.env
 
-    def play_random_vgm_thread(self, emurun, textinfo=None, db_path=None,
+    def play_random_vgm_thread(self, emurun, textinfo=None, db_path=None,  # noqa: C901, PLR0912, PLR0915 - playback loop with many stop conditions
                                find_roms_func=None, run_func=None,
                                stop_requested=None, mode=VGM_MODE_ALL):
         """Play random VGM tracks until stopped (runs in the worker thread).
@@ -389,7 +389,8 @@ class VgmPlayer:
                 log(
                     f'UMSA Emu: VGM PLAN: {play_vgm} | {plan.reason} \n'
                     f'UMSA Emu: VGM total={header.total_seconds:.1f}s loop={header.loop_seconds:.1f}s \n'
-                    f'UMSA Emu: VGM intro={header.intro_seconds:.1f}s -> run={plan.seconds_to_run:.1f}s reps={plan.loop_repetitions} \n',
+                    f'UMSA Emu: VGM intro={header.intro_seconds:.1f}s -> run={plan.seconds_to_run:.1f}s '
+                    f'reps={plan.loop_repetitions} \n',
                     level='debug')
                 vgm_title = format_vgm_title(
                     vgm_tracklist[random_track - 1], random_vgm["gamename"])

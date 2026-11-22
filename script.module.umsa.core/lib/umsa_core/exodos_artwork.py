@@ -219,7 +219,7 @@ def _cleanup_obsolete_units(art_repo, root_key, present_units, classify):
     return {'removed': removed, 'error': None}
 
 
-def _scan_images(exodos_path, exodos_sets, art_repo, root_key,
+def _scan_images(exodos_path, exodos_sets, art_repo, root_key,  # noqa: C901, PLR0912, PLR0915 - one branch per image layout
                  report_progress, is_cancelled):
     """Index the ``Images/MS-DOS`` tree in one pass.
 
@@ -384,7 +384,7 @@ def _scan_images(exodos_path, exodos_sets, art_repo, root_key,
     return result
 
 
-def _scan_videosnaps(exodos_path, exodos_sets, art_repo, root_key,
+def _scan_videosnaps(exodos_path, exodos_sets, art_repo, root_key,  # noqa: C901, PLR0912 - one branch per video layout
                      report_progress, is_cancelled):
     """Index the ``Content/GameData/eXoDOS`` archives in one pass.
 

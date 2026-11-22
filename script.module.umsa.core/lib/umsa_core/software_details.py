@@ -245,7 +245,8 @@ class SoftwareDetails:
             if software and software['id'] in software_dict:
                 software_dict[software['id']]["play_count"] += i['play_count']
                 software_dict[software['id']]["time_played"] += i['time_played']
-                software_dict[software['id']]["last_played"] = max(software_dict[software['id']]["last_played"], i['last_played'])
+                software_dict[software['id']]["last_played"] = max(
+                    software_dict[software['id']]["last_played"], i['last_played'])
             elif software:
                 software_dict[software['id']] = {
                     "time_played": i['time_played'],
@@ -283,7 +284,7 @@ class SoftwareDetails:
 
         return results, 0
 
-    def get_all_for_software(self, software_id, set_id=None):
+    def get_all_for_software(self, software_id, set_id=None):  # noqa: C901, PLR0912 - one branch per grouping case
         """Return all sets of a software and of software with the same name.
 
         Returns ``(machines, pos_machine, pos_set, all_dat, all_art)``:
@@ -333,16 +334,10 @@ class SoftwareDetails:
 
                 if machine['system_id'] == 270257: # mame
                     # Arcade sets are grouped by their parent.
-                    if machine['cloneof_id']:
-                        resulting_machine = machine['cloneof_id']
-                    else:
-                        resulting_machine = machine['id']
+                    resulting_machine = machine['cloneof_id'] or machine['id']
                     best_machine = None
                     machine_name = 'mame'
-                    if machine['category_flag']: # ismachine
-                        machine_label = machine['category']
-                    else:
-                        machine_label = 'Arcade'
+                    machine_label = machine['category'] if machine['category_flag'] else 'Arcade'  # ismachine
                     set_drivers[machine['id']] = machine['source']
                 else: # swl
                     resulting_machine = str(machine['system_id'])
@@ -380,7 +375,8 @@ class SoftwareDetails:
                     count += 1
                 # The earliest year sorts the machine.
                 else:
-                    diff_machines[resulting_machine]['year'] = min(diff_machines[resulting_machine]['year'], machine['year'])
+                    diff_machines[resulting_machine]['year'] = min(
+                        diff_machines[resulting_machine]['year'], machine['year'])
 
                 diff_machines[resulting_machine]['setlist'].append({
                     'id': machine['id'],

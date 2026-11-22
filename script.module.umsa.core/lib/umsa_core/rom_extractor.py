@@ -48,13 +48,12 @@ def _extract_into(folder, zip_file, swl_name):
         zfiles = _listing(folder)
 
     # Other emulators recognise the system by the extension.
-    if swl_name in EXTENSIONS:
-        if os.path.splitext(zfiles[0])[1] != EXTENSIONS[swl_name]:
-            os.rename(
-                os.path.join(folder, zfiles[0]),
-                # EXTENSIONS values already start with a dot.
-                os.path.join(folder, zfiles[0] + EXTENSIONS[swl_name])
-            )
+    if swl_name in EXTENSIONS and os.path.splitext(zfiles[0])[1] != EXTENSIONS[swl_name]:
+        os.rename(
+            os.path.join(folder, zfiles[0]),
+            # EXTENSIONS values already start with a dot.
+            os.path.join(folder, zfiles[0] + EXTENSIONS[swl_name])
+        )
 
 
 def extract_rom(emurun):

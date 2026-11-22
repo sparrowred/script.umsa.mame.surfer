@@ -110,7 +110,7 @@ def choose_update(ctx):
         ctx.start_scan(UPDATE_SCANS[ret])
 
 
-def update(ctx, what, core_data_paths):
+def update(ctx, what, core_data_paths):  # noqa: C901, PLR0915 - one branch per scan kind with its dialogs
     """Update the UMSA database, the artwork or the support files.
 
     For ``what == 'db'`` it returns True when the new umsa.db is open and False

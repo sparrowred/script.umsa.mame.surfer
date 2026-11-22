@@ -75,7 +75,7 @@ def normalize_set_id(value: Any) -> int:
     """
 
     if isinstance(value, bool):
-        raise ValueError(f"invalid set id {value!r}")  # noqa: TRY004 - callers catch ValueError, not TypeError
+        raise ValueError(f"invalid set id {value!r}")
     if isinstance(value, int):
         set_id = value
     elif isinstance(value, str):
@@ -84,7 +84,7 @@ def normalize_set_id(value: Any) -> int:
             raise ValueError(f"invalid set id {value!r}")
         set_id = int(stripped)
     else:
-        raise ValueError(f"invalid set id {value!r}")  # noqa: TRY004 - callers catch ValueError, not TypeError
+        raise ValueError(f"invalid set id {value!r}")
     if set_id <= 0:
         raise ValueError(f"invalid set id {value!r}")
     return set_id

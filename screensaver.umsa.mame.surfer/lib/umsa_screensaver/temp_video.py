@@ -56,7 +56,7 @@ def is_in_temp_dir(file_path, vfs):
         return False
 
 
-def extract_exodos_video(art, roots, vfs, kodi):
+def extract_exodos_video(art, roots, vfs, kodi):  # noqa: PLR0911 - one early return per failure case
     """Extract an eXoDOS videosnap from a ZIP archive to Kodi's temp dir.
 
     Args:

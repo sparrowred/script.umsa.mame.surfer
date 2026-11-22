@@ -192,7 +192,8 @@ class DatRepository:
         cursor = self._conn.cursor()
         try:
             cursor.execute(
-                f"SELECT {self._qt('dat_set')}.id, {self._qt('dat')}.file, {self._qt('dat')}.entry FROM {self._qt('dat')} "
+                f"SELECT {self._qt('dat_set')}.id, {self._qt('dat')}.file, {self._qt('dat')}.entry "
+                f"FROM {self._qt('dat')} "
                 f"JOIN {self._qt('dat_set')} ON {self._qt('dat')}.id = {self._qt('dat_set')}.dat_id "
                 f"WHERE {self._qt('dat_set')}.id in ({placeholders})",
                 ids,

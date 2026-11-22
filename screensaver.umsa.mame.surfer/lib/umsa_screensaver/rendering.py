@@ -171,7 +171,7 @@ def render_left_picture(ctx, art, roots):
 
     saver = ctx.saver
     if art['type'] in SCREEN_ROW_TYPES:
-        if 'left_pic' in art:
+        if 'left_pic' in art:  # noqa: SIM108 - readability
             snapshot = art['left_pic']
         else:
             snapshot = saver.get_set_artwork(art, left_picture_type(art), roots)
@@ -320,7 +320,7 @@ class RenderSession:
         self._wait_before_retry()
         return True
 
-    def run(self):
+    def run(self):  # noqa: C901, PLR0912 - wall loop with many mode branches
         """Run the render loop of an image mode until it is left.
 
         Ends when the saver stops (``saver.running == 'no'``) or the timed

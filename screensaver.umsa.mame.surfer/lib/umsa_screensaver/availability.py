@@ -17,7 +17,7 @@ from .constants import (
 IMAGE_MODES = (MODE_CROSS, MODE_SLIDE, MODE_WALL)
 
 # Order of the timed mode switch; the muted video mode joins at the end.
-ROTATION_ORDER = IMAGE_MODES + (MODE_VIDEOS,)
+ROTATION_ORDER = (*IMAGE_MODES, MODE_VIDEOS)
 
 REASON_OK = 'ok'
 REASON_NO_MODES = 'no_modes'
@@ -161,7 +161,7 @@ def plan_start(ggdb, candidates, configured=None, chooser=choice):
 
     if MODE_VIDEOS in candidates:
         if mode_available(ggdb, MODE_VIDEOS):
-            plan = StartPlan(candidates=viable_images + [MODE_VIDEOS])
+            plan = StartPlan(candidates=[*viable_images, MODE_VIDEOS])
             plan.mode = chooser(plan.candidates)
             return plan
         fallback = image_fallback_modes(ggdb, configured or images)

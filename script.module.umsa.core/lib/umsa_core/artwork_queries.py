@@ -152,10 +152,7 @@ class ArtworkQueries:
             {'machine_name': games.get_machine_name(end_result['swl_system_id'])[0]})
 
         if 'snap' in art_types or 'titles' in art_types:
-            if end_result['swl_name'] == 'mame':
-                machine = rand_art['id']
-            else:
-                machine = end_result['swl_system_id']
+            machine = rand_art['id'] if end_result['swl_name'] == 'mame' else end_result['swl_system_id']
             art_displayinfo = self._execute(
                 "SELECT display_rotation, display_type \
                 FROM sets WHERE id = ?", (machine,)
@@ -165,10 +162,7 @@ class ArtworkQueries:
             end_result.update({'display_rotation': 0, 'display_type': ''})
 
         if (end_result['swl_name'] == 'exodos') or (end_result['swl_name'].startswith('gb64_')):
-            if end_result['type'] in ('snap', 'titles', 'videosnaps'):
-                lefttype = 'covers'
-            else:
-                lefttype = 'snap'
+            lefttype = 'covers' if end_result['type'] in ('snap', 'titles', 'videosnaps') else 'snap'
             artwork = ArtworkRepository(self._get_connection(), schema="art")
             leftpic = artwork.get_artwork_record_for_set_type(
                 rand_art['id'], lefttype

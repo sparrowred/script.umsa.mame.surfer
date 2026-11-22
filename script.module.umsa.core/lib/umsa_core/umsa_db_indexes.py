@@ -9,7 +9,7 @@ import time
 
 from .logging import log
 
-# (index name, table, indexed expression) – the 30 indexes of the
+# (index name, table, indexed expression) - the 30 indexes of the
 # umsa.info build of 2026-11-15
 UMSA_INDEXES = (
     ('ix_compilations_compilation_id', 'compilations', 'compilation_id'),

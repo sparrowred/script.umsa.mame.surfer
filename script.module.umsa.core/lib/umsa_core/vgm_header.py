@@ -117,30 +117,27 @@ def parse_vgm_header(
             data = gzip.decompress(data)
         if data[0:4] != b'Vgm ' or len(data) < 0x28:
             return _invalid_header(member, "Invalid VGM magic or truncated header")
-        
+
         rate = struct.unpack_from('<I', data, 0x24)[0] or 44100
         if rate in (60, 50):  # recording rate in Hz; VGM samples are 44100 Hz
             rate = 44100
         total = struct.unpack_from('<I', data, 0x18)[0]
         loop_off = struct.unpack_from('<I', data, 0x1c)[0]
         loop_cnt = struct.unpack_from('<I', data, 0x20)[0]
-        
+
         # Volume modifier at 0x7C (signed byte, VGM 1.60+).
         volume_modifier = 0
         header_gain_factor = 1.0
         header_gain_db = 0.0
         if len(data) > 0x7C:
             mod_byte = data[0x7C]
-            if mod_byte >= 128:
-                volume_modifier = mod_byte - 256
-            else:
-                volume_modifier = mod_byte
+            volume_modifier = mod_byte - 256 if mod_byte >= 128 else mod_byte
             # VGM spec: -63 (0xC1) is replaced with -64 for 0.25 factor
             if volume_modifier == -63:
                 volume_modifier = -64
             header_gain_factor = 2.0 ** (volume_modifier / 32.0)
             header_gain_db = 20.0 * math.log10(header_gain_factor) if header_gain_factor > 0 else -float('inf')
-        
+
         # Extra header at 0xBC (VGM 1.70+).
         extra_header_present = False
         has_chip_volumes = False
@@ -158,13 +155,13 @@ def parse_vgm_header(
                             entry_count = data[vol_pos]
                             if entry_count > 0:
                                 has_chip_volumes = True
-        
+
         total_s = total / rate if rate else 0
         loop_s = loop_cnt / rate if loop_cnt and rate else 0
         has_loop = bool(loop_cnt)
         intro_s = (total - loop_cnt) / rate if loop_cnt and rate else None
         loop_only = has_loop and (intro_s is not None and intro_s < LOOP_ONLY_INTRO_THRESHOLD)
-        
+
         header = VGMHeader(
             total_seconds=round(total_s, 2),
             loop_seconds=round(loop_s, 2),
@@ -185,10 +182,10 @@ def parse_vgm_header(
             extra_header_present=extra_header_present,
             has_chip_volumes=has_chip_volumes
         )
-        
+
         _validate_header(header)
         return header
-        
+
     except (BadZipFile, OSError, EOFError, struct.error, ValueError, zlib.error) as err:
         if logger is not None:
             logger(
@@ -272,19 +269,20 @@ def _validate_header(h: VGMHeader) -> None:
     """Apply the sanity checks, setting ``header_sane`` and ``rejection_reason``."""
     if not (SANITY_MIN_SAMPLE_RATE <= h.sample_rate <= SANITY_MAX_SAMPLE_RATE):
         h.header_sane = False
-        h.rejection_reason = f"Sample rate {h.sample_rate} outside [{SANITY_MIN_SAMPLE_RATE}, {SANITY_MAX_SAMPLE_RATE}]"
+        h.rejection_reason = (
+            f"Sample rate {h.sample_rate} outside [{SANITY_MIN_SAMPLE_RATE}, {SANITY_MAX_SAMPLE_RATE}]")
         return
-    
+
     if h.total_seconds > SANITY_MAX_DURATION:
         h.header_sane = False
         h.rejection_reason = f"Total duration {h.total_seconds:.1f}s exceeds maximum {SANITY_MAX_DURATION}s"
         return
-    
+
     if h.total_samples <= 0:
         h.header_sane = False
         h.rejection_reason = f"Total samples {h.total_samples} not positive"
         return
-    
+
     if h.has_loop:
         if h.loop_samples <= 0:
             h.header_sane = False
@@ -317,7 +315,7 @@ def calculate_playback_plan(header: VGMHeader, max_seconds: int = MAX_PLAYBACK_S
     Invalid header: ``HEADER_REJECTION_FALLBACK``; no loop: the track plus
     2 s; loop only: one loop; otherwise intro + 3 loops.
     """
-    
+
     if not header.header_valid or not header.header_sane:
         duration: float = min(HEADER_REJECTION_FALLBACK, max_seconds)
         return PlaybackPlan(
@@ -328,7 +326,7 @@ def calculate_playback_plan(header: VGMHeader, max_seconds: int = MAX_PLAYBACK_S
             fallback_used=True,
             header=header
         )
-    
+
     if not header.has_loop:
         # Non-looping: play actual duration + 2s margin. The track ends on
         # its own, only a capped one is cut and needs the fade-out.
@@ -343,7 +341,7 @@ def calculate_playback_plan(header: VGMHeader, max_seconds: int = MAX_PLAYBACK_S
             header=header,
             fade_out=natural > max_seconds,
         )
-    
+
     if header.loop_only:
         reps = 1
         duration = min(header.loop_seconds * reps, max_seconds)
@@ -355,7 +353,7 @@ def calculate_playback_plan(header: VGMHeader, max_seconds: int = MAX_PLAYBACK_S
             fallback_used=False,
             header=header
         )
-    
+
     target = header.intro_seconds + header.loop_seconds * 3
     duration = min(target, max_seconds)
     reps = max(1, int((duration - header.intro_seconds) / header.loop_seconds))

@@ -210,7 +210,7 @@ class DatScanner:
         finally:
             lock_ctx.__exit__(None, None, None)
 
-    def _scan_locked(self, datdir, cancel_event, summary):
+    def _scan_locked(self, datdir, cancel_event, summary):  # noqa: C901, PLR0912, PLR0915 - scan loop with abort handling
         """Run the DAT scan while the shared lock is held by the caller."""
 
         db_paths = self._db_paths

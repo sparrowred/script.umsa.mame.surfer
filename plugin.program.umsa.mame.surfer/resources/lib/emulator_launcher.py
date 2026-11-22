@@ -105,7 +105,7 @@ def _choose_savestate(ctx: LaunchCtx) -> bool:
     return True
 
 
-def _launch_emulator(ctx: LaunchCtx) -> None:
+def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - one branch per launch kind
     """Run the launch workflow of every emulator except RetroPlayer."""
 
     emu_infos = ctx.emu_infos or {}

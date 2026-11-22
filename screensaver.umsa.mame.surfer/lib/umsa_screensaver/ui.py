@@ -473,7 +473,8 @@ class Saver(xbmcgui.WindowXMLDialog):
                 rand_vid, machine_pic, snapshot, xbmcgui)
             self.playlist.add(url=filename, listitem=video_item)
             self._video_playlist_urls.append(filename)
-            xbmc.log(f"UMSA SSaver: playlist size {self.playlist.size()}, pos {self.playlist.getposition()}", xbmc.LOGDEBUG)
+            xbmc.log(f"UMSA SSaver: playlist size {self.playlist.size()}, pos {self.playlist.getposition()}",
+                     xbmc.LOGDEBUG)
             return True
 
         xbmc.log("UMSA SSaver: exhausted candidate attempts, no playable video found", xbmc.LOGWARNING)

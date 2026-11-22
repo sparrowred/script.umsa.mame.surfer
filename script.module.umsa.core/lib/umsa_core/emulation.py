@@ -80,7 +80,7 @@ def parse_mame_ini(ini_file):
 
     mame_ini = {}
     try:
-        with open(ini_file, 'r', encoding='utf-8', errors='replace') as fobj:
+        with open(ini_file, encoding='utf-8', errors='replace') as fobj:
             for line in fobj:
                 line = line.strip()
                 if len(line) == 0:
@@ -127,7 +127,7 @@ def resolve_mame_paths(mame_ini, mame_dir):
 class Emulation:
     """Launch emulators and play VGM tracks with MAME; owns the processes."""
 
-    def __init__(self, temp_dir='.', mame_ini_file=None, mame_dir='.', mame_exe=None,
+    def __init__(self, temp_dir='.', mame_ini_file=None, mame_dir='.', mame_exe=None,  # noqa: PLR0913 - one parameter per emulator setting
                     chdman_exe=None, vgmlua_script=None, vgm_info_callback=None, nonmame=None,
                     terminal='', vgmplay_exe='', vgm_stopped_callback=None,
                     vgm_max_duration=MAX_PLAYBACK_SECONDS, rom_cache=False,
@@ -204,7 +204,7 @@ class Emulation:
             return {}
         return resolve_mame_paths(parse_mame_ini(mame_ini_file), mame_dir)
 
-    def apply_settings(self, temp_dir, mame_ini_file, mame_dir, mame_exe, chdman_exe,
+    def apply_settings(self, temp_dir, mame_ini_file, mame_dir, mame_exe, chdman_exe,  # noqa: PLR0913 - one parameter per emulator setting
                        nonmame, terminal, vgmplay_exe, vgm_max_duration,
                        rom_cache=False, cache_layout=None, vgm_port=None):
         """Take over changed settings without recreating the instance.
@@ -282,8 +282,8 @@ class Emulation:
         """Start the emulator of ``emurun``.
 
         ``emulation_start`` 0/1 starts a process without pipes in
-        ``self.process``; 2 runs it in the terminal – on Windows in a console
-        window of its own – and blocks until it ends.
+        ``self.process``; 2 runs it in the terminal - on Windows in a console
+        window of its own - and blocks until it ends.
 
         Raises:
             ProcessLaunchError: When the terminal fallback cannot start.
@@ -359,7 +359,7 @@ class Emulation:
 
         args = []
         if isinstance(self.emurun.args, list):
-            args = [self.emurun.emu_exe]+self.emurun.args
+            args = [self.emurun.emu_exe, *self.emurun.args]
         elif isinstance(self.emurun.args, str):
             args = [self.emurun.emu_exe, self.emurun.args]
         else:

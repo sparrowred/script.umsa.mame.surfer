@@ -35,10 +35,7 @@ def find_roms(emurun, rom_paths):
     set_clone = emurun.set_clone
     disks = emurun.disks or []
 
-    if swl_name == 'mame':
-        zip_name = set_name + '.zip'
-    else:
-        zip_name = os.path.join(swl_name, set_name + '.zip')
+    zip_name = set_name + '.zip' if swl_name == 'mame' else os.path.join(swl_name, set_name + '.zip')
 
     if swl_name == 'mame':
         set_dirs = [set_name]

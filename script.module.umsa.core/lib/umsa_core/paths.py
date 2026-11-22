@@ -17,7 +17,7 @@ def load_batocera_mapping(mapping_file: str = DEFAULT_BATOCERA_MAPPING) -> dict[
     """
     mapping: dict[str, str] = {}
     try:
-        with open(mapping_file, 'r', encoding='utf-8') as f:
+        with open(mapping_file, encoding='utf-8') as f:
             for line in f:
                 line = line.rstrip()
                 if not line or line[0] == '#':

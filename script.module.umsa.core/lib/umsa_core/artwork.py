@@ -211,10 +211,7 @@ def _build_legacy_path(art: dict[str, Any], set_info: dict[str, Any],
     progettosnaps = source_roots.get('progettosnaps', '')
     own_artwork = source_roots.get('own_artwork', '')
 
-    if art_path_flag:
-        path_root = progettosnaps
-    else:
-        path_root = own_artwork
+    path_root = progettosnaps if art_path_flag else own_artwork
 
     if set_info['swl_name'] == 'mame':
         filename = os.path.join(

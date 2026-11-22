@@ -288,7 +288,7 @@ class GB64Scanner:
         finally:
             lock_ctx.__exit__(None, None, None)
 
-    def _scan_locked(self, gb64_root, cancel_event=None):
+    def _scan_locked(self, gb64_root, cancel_event=None):  # noqa: C901, PLR0912, PLR0915 - scan loop with abort handling
         """Scan ``gb64_root``, the folder with ``Games``, ``Extras`` and ``Screenshots``.
 
         A missing root, an unloadable or empty set mapping aborts before

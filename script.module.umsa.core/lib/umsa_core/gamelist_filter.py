@@ -175,10 +175,7 @@ def define_filter(connection: sqlite3.Connection, filter_lists: dict):
         count = _fetch_scalar(cursor)
         cursor.execute("SELECT COUNT (software.id) FROM software")
         all_count = _fetch_scalar(cursor)
-        if all_count > 0:
-            percent = round(count / float(all_count) * 100)
-        else:
-            percent = 0
+        percent = round(count / float(all_count) * 100) if all_count > 0 else 0
     finally:
         cursor.close()
 
@@ -340,7 +337,7 @@ def _complete_window(cursor, cond, params, order, keys, boundary):
         cursor.execute(
             f"SELECT COUNT(*), TOTAL({before_sql}), TOTAL(software.id = ?) "
             f"{_COMPLETE_FROM} WHERE {cond}",
-            before_params + [boundary[3]] + params)
+            [*before_params, boundary[3], *params])
         total, before, found = cursor.fetchone()
         member = bool(found)
         if member:
@@ -418,7 +415,7 @@ def _execute_complete(connection, state, set_id, software_id, prevnext):
     return slist, pos, result_count
 
 
-def execute_statement(connection: sqlite3.Connection, state: GamelistFilter,
+def execute_statement(connection: sqlite3.Connection, state: GamelistFilter,  # noqa: C901, PLR0912, PLR0915 - one branch per filter category
                       set_id=None, software_id=None, prevnext=None):
     """Run one game list query for ``state``; return ``(slist, pos, result_count)``.
 
@@ -522,10 +519,7 @@ def execute_statement(connection: sqlite3.Connection, state: GamelistFilter,
         while attempt < 2:
             attempt += 1
             if not prevnext:
-                if where:
-                    i_where = "WHERE "+where
-                else:
-                    i_where = ""
+                i_where = "WHERE " + where if where else ""
                 i_params = list(where_params)
                 limit = ""
                 i_order = order

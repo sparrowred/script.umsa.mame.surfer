@@ -1,5 +1,6 @@
 """Extract a MAME CHD CD-ROM to CUE/BIN or GDI with chdman (cancellable)."""
 
+import contextlib
 import os
 import re
 import shutil
@@ -25,17 +26,13 @@ class CHDExtractionError(RuntimeError):
 def _terminate_and_reap_process(process):
     """Stop a child process and reap it, killing it if it ignores terminate."""
     if process.poll() is None:
-        try:
+        with contextlib.suppress(ProcessLookupError):
             process.terminate()
-        except ProcessLookupError:
-            pass
         try:
             process.wait(timeout=CHD_PROCESS_STOP_TIMEOUT)
         except subprocess.TimeoutExpired:
-            try:
+            with contextlib.suppress(ProcessLookupError):
                 process.kill()
-            except ProcessLookupError:
-                pass
             process.wait()
     else:
         process.wait()
@@ -89,10 +86,7 @@ def extract_chd(emurun, chdman_exe, sleep=None, dialog=None, wait=None):
     log("UMSA Emu: starting chd extract", level='info')
     folder = emurun.folder
     chd_name = os.path.basename(emurun.chds[0])
-    if emurun.swl_name == 'dc':
-        file_ext = '.gdi'
-    else:
-        file_ext = '.cue'
+    file_ext = '.gdi' if emurun.swl_name == 'dc' else '.cue'
     launch_file = chd_name + file_ext
     if os.path.isdir(folder):
         extracted = _extracted_files(folder, launch_file)

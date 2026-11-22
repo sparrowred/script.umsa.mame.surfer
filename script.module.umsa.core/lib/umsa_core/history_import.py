@@ -225,7 +225,7 @@ def _record_failure(repo: HistoryRepository, error: str) -> bool:
         return False
 
 
-def run_legacy_import(connection, paths: CoreDataPaths) -> ImportResult:
+def run_legacy_import(connection, paths: CoreDataPaths) -> ImportResult:  # noqa: C901 - one branch per legacy table
     """Run (or resume) the one-time legacy import.
 
     Discover, validate all, commit data + marker + pending-delete list in one

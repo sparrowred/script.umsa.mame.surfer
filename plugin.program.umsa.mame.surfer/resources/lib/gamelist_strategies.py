@@ -96,7 +96,7 @@ def year(ctx):
         return results, pos, tr(S.LIST_YEAR, base, count), ()
 
     results, pos, count = ctx.db.gamelist.get_by_years(names, ctx.actset['id'])
-    if ctx.year_span:
+    if ctx.year_span:  # noqa: SIM108 - readability
         gl_label = tr(S.LIST_YEAR_RANGE, names[0], names[-2], count)
     else:
         gl_label = tr(S.LIST_YEAR, names[0], count)

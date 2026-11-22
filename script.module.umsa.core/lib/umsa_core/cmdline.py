@@ -4,6 +4,8 @@
 reads what it needs from the game repository.
 """
 
+import contextlib
+
 from .logging import log
 
 
@@ -32,10 +34,8 @@ def create_cmdline(parts, devices, setname):
                     )
                     if not first_device:
                         first_device = device[0]
-                    try:
+                    with contextlib.suppress(ValueError):
                         parts_list.remove(part)
-                    except ValueError:
-                        pass
                     break
             if hit:
                 break
@@ -63,10 +63,7 @@ def get_cmd_line_options(games, set_id, set_name, machine_name, swl_name):
     swlopt = repo.get_swl_options(swl_name)
     if swlopt is None:
         log(f"UMSA database: get_cmd_line_options: unknown swl {swl_name!r}", level='debug')
-    if swlopt and swlopt[0]:
-        swl_options = swlopt[0].strip().split(' ')
-    else:
-        swl_options = None
+    swl_options = swlopt[0].strip().split(' ') if swlopt and swlopt[0] else None
 
     machine_id = repo.get_machine_id(machine_name)
 
@@ -117,11 +114,11 @@ def get_cmd_line_options(games, set_id, set_name, machine_name, swl_name):
                 more_options += [_set]
 
         # With a known device, -statename keeps the save states per device.
-        cmd_options = [machine_name]+more_options+_cmd_options+[
-            '-statename', f'%g/%d_{first_device}', ]
+        cmd_options = [machine_name, *more_options, *_cmd_options,
+                       '-statename', f'%g/%d_{first_device}']
 
     elif swl_options:
-        cmd_options = [machine_name] + swl_options + [set_name]
+        cmd_options = [machine_name, *swl_options, set_name]
     else:
         cmd_options = [machine_name, set_name]
     cmd_options.extend(['-snapname', f'{swl_name}/{set_name}/%i'])
