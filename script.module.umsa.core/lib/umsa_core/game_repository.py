@@ -24,6 +24,27 @@ def _dict_or_none(row):
     return None if row is None else dict(row)
 
 
+# Columns of :func:`_set_info_from_row`; callers append ``AND <condition>``.
+_SET_INFO_QUERY = (
+    "SELECT v.id, v.gamename, y.name, m.name, s.id "
+    "FROM software s, sets v, swl, year y, maker m "
+    "WHERE s.id = v.softwarelink_id AND v.swllink_id = swl.id "
+    "AND y.id = v.year_id AND m.id = v.publisher_id"
+)
+
+
+def _set_info_from_row(row) -> dict:
+    """Build the set info dict from a ``(set id, gamename, year, maker, software id)`` row."""
+    return {
+        'software_id'   : row[4],
+        'set_id'        : row[0],
+        'name'          : row[1],
+        'year'          : row[2],
+        'maker'         : row[3],
+        'label'         : f"{row[2]} - {row[1]}, {row[3]}",
+    }
+
+
 class GameRepository:
     """Read-only game-table queries on a caller-owned connection."""
 
@@ -133,25 +154,37 @@ class GameRepository:
         cursor = self._conn.cursor()
         try:
             cursor.execute(
-                "SELECT v.id, v.gamename, y.name, m.name, s.id "
-                "FROM software s, sets v, "
-                "     swl, year y, maker m "
-                "WHERE s.id = v.softwarelink_id AND v.swllink_id = swl.id "
-                "AND y.id = v.year_id AND m.id = v.publisher_id "
-                "AND v.id = ?",
+                f"{_SET_INFO_QUERY} AND v.id = ?",
                 (set_id,)
             )
             db_fetch = cursor.fetchone()
             if db_fetch is None:
                 return None
-            return {
-                'software_id'   : db_fetch[4],
-                'set_id'        : db_fetch[0],
-                'name'          : db_fetch[1],
-                'year'          : db_fetch[2],
-                'maker'         : db_fetch[3],
-                'label'         : f"{db_fetch[2]} - {db_fetch[1]}, {db_fetch[3]}",
-            }
+            return _set_info_from_row(db_fetch)
+        finally:
+            cursor.close()
+
+    def get_set_infos_by_ids(self, set_ids) -> dict:
+        """Return ``{set id: info dict}`` for every existing set of ``set_ids``.
+
+        The dicts are those of :meth:`get_set_info_by_id`; unknown and falsy
+        ids are missing. The ids are queried in blocks below SQLite's
+        variable limit.
+        """
+        ids = [set_id for set_id in set_ids if set_id]
+        result = {}
+        cursor = self._conn.cursor()
+        try:
+            for start in range(0, len(ids), _IN_BLOCK):
+                block = ids[start:start + _IN_BLOCK]
+                placeholders = ",".join(["?"] * len(block))
+                cursor.execute(
+                    f"{_SET_INFO_QUERY} AND v.id IN ({placeholders})",
+                    block,
+                )
+                for db_fetch in cursor.fetchall():
+                    result[db_fetch[0]] = _set_info_from_row(db_fetch)
+            return result
         finally:
             cursor.close()
 
@@ -474,24 +507,12 @@ class GameRepository:
         cursor = self._conn.cursor()
         try:
             cursor.execute(
-                "SELECT v.id, v.gamename, y.name, m.name, s.id "
-                "FROM software s, sets v, "
-                "     swl, year y, maker m "
-                "WHERE s.id = v.softwarelink_id AND v.swllink_id = swl.id "
-                "AND y.id = v.year_id AND m.id = v.publisher_id "
-                "AND v.name = ? AND swl.name = ?",
+                f"{_SET_INFO_QUERY} AND v.name = ? AND swl.name = ?",
                 (setname, swlname)
             )
             db_fetch = cursor.fetchone()
 
-            return {
-                'software_id'   : db_fetch[4],
-                'set_id'        : db_fetch[0],
-                'name'          : db_fetch[1],
-                'year'          : db_fetch[2],
-                'maker'         : db_fetch[3],
-                'label'         : f"{db_fetch[2]} - {db_fetch[1]}, {db_fetch[3]}",
-            }
+            return _set_info_from_row(db_fetch)
         finally:
             cursor.close()
 

@@ -192,8 +192,10 @@ class SoftwareDetails:
             order = FAVORITE_DEFAULT
 
         rows = []
-        for set_id in self._status.get_favorite_set_ids():
-            info = self._games.get_set_info_by_id(set_id)
+        set_ids = self._status.get_favorite_set_ids()
+        infos = self._games.get_set_infos_by_ids(set_ids)
+        for set_id in set_ids:
+            info = infos.get(set_id)
             if info is None:
                 log(f"UMSA database get_favorites: skipping stale favourite "
                     f"set_id={set_id}", level='warning')
