@@ -294,7 +294,8 @@ class Emulation:
         # (captured launches go through start_managed_process).
         if self.emurun['emulation_start'] in (0, 1): # Normal, Watch
             self.process = launch_popen(
-                args, self.emurun['working_dir'], **popen_env)
+                args, self.emurun['working_dir'],
+                hide_console=self.emurun.get('hide_console', False), **popen_env)
         elif self.emurun['emulation_start'] == 2: # Fallback
             self.process = None
             # Most terminals hand the -e string to a shell; shlex.join quotes

@@ -13,6 +13,7 @@ from threading import Event, Thread
 from zipfile import BadZipFile, ZipFile
 
 from umsa_core import log
+from umsa_core import process as process_module
 from umsa_core.game_repository import random_vgm_batch
 from umsa_core.vgm_favorites import (
     add_vgm_favorite,
@@ -250,14 +251,19 @@ class VgmPlayer:
         self._level = None
         if self._vgm_title:
             self._notify_vgm_info(self.vgm_status(self._planned_seconds))
-        vgm_args = ['-videodriver', 'dummy', '-video', 'none', '-nojoystick', '-nowriteconfig',
+        vgm_args = ['-video', 'none', '-nojoystick', '-nowriteconfig',
             '-seconds_to_run', str(self._planned_seconds), '-autoboot_script', self.lua_script,
             '-volume', '1', 'vgmplay', '-quik', vgm]
+        if not process_module.is_windows():
+            # SDL builds (Linux, macOS): no display needed. The Windows OSD of
+            # the official mame.exe does not know the option and MAME ends.
+            vgm_args[:0] = ['-videodriver', 'dummy']
         emurun.update({
             'args': vgm_args,
             'emu_exe': self.vgmplay_exe or self.mame_exe,
             'emulation_start': 0,
             'working_dir': self.mame_dir,
+            'hide_console': True,
             'env': self._vgm_process_env(
                 vgm_port_env, FADE_OUT_SECONDS if fade_out else None,
                 self.vgm_token),

@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from umsa_core import log
+from umsa_core import process as process_module
 from umsa_core.cmdline import get_cmd_line_options
 from umsa_core.rom_cache import CacheLayout, cache_archives
 from umsa_core.rom_finder import NONMAME
@@ -194,7 +195,8 @@ class LaunchPreparer:
                 listroms = subprocess.check_output(
                     [emurun['emu_exe'], '-listroms'],
                     timeout=DEMUL_LISTROMS_TIMEOUT,
-                    encoding='utf-8', errors='replace')
+                    encoding='utf-8', errors='replace',
+                    **process_module.hidden_console_kwargs())
             except (OSError, subprocess.SubprocessError) as error:
                 log(f"UMSA Emu run_emulator: demul -listroms failed: {error}",
                     level='warning')

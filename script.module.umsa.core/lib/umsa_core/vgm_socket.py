@@ -225,7 +225,9 @@ class VgmSocketServer:
                     return False
                 try:
                     conn, _ = listener.accept()
-                except TimeoutError:
+                # socket.timeout is an alias of TimeoutError only since
+                # Python 3.10; Kodi 20/21 on Windows/Xbox run 3.8.
+                except (socket.timeout, TimeoutError):
                     continue
                 except Exception as err:
                     self._log(f"UMSA VGM: accept failed: {err}", level='debug')

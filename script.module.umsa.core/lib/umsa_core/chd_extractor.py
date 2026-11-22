@@ -7,6 +7,7 @@ import subprocess
 
 from umsa_core import log
 
+from . import process as process_module
 from .abort import ShutdownRequested, resolve_wait
 from .rom_cache import staged_dir
 
@@ -109,7 +110,8 @@ def extract_chd(emurun, chdman_exe, sleep=None, dialog=None, wait=None):
             proc = subprocess.Popen(
                 [chdman_exe, 'extractcd', '-i', emurun['chds'][0], '-o',
                  os.path.join(staging, launch_file)],
-                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
+                **process_module.hidden_console_kwargs())
             percent = 0
             while proc.poll() is None:
                 progress = parse_chdman_progress(

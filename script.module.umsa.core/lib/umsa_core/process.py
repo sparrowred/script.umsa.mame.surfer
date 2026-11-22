@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import Enum
@@ -43,6 +44,26 @@ LAUNCH_PROGRAM_MISSING = 'program_missing'
 LAUNCH_PERMISSION_DENIED = 'permission_denied'
 LAUNCH_FAILED = 'launch_failed'
 
+# subprocess defines these only on Windows.
+_CREATE_NO_WINDOW = 0x08000000
+_WM_CLOSE = 0x0010
+
+
+def is_windows() -> bool:
+    return os.name == 'nt'
+
+
+def hidden_console_kwargs() -> dict:
+    """Return the ``Popen`` arguments that start a console program without a window.
+
+    Kodi has no console, so Windows would open a visible one for every
+    console program it starts. ``{}`` on other systems.
+    """
+
+    if not is_windows():
+        return {}
+    return {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', _CREATE_NO_WINDOW)}
+
 
 class ProcessLaunchError(OSError):
     """Raised when the operating system cannot start a requested process.
@@ -59,13 +80,14 @@ class ProcessLaunchError(OSError):
 
 
 def launch_popen(command: ProcessCommand, cwd: WorkingDirectory | None,
-                 **popen_kwargs) -> Popen:
+                 hide_console: bool = False, **popen_kwargs) -> Popen:
     """Start ``command`` with ``Popen``; the one place that starts emulators.
 
     A missing working directory is reported before anything is started.
     Every ``OSError`` of ``Popen`` becomes a ``ProcessLaunchError`` whose
     ``reason`` tells a missing working directory, a missing program and a
-    missing permission apart.
+    missing permission apart. ``hide_console``: on Windows no console window
+    for a console program (flags are OR-ed into ``creationflags``).
     """
 
     if cwd and not os.path.isdir(cwd):
@@ -73,6 +95,9 @@ def launch_popen(command: ProcessCommand, cwd: WorkingDirectory | None,
             f"could not start process {command!r}: working directory "
             f"{cwd!r} does not exist",
             LAUNCH_WORKING_DIR_MISSING, cwd)
+    if hide_console:
+        for key, value in hidden_console_kwargs().items():
+            popen_kwargs[key] = popen_kwargs.get(key, 0) | value
     try:
         return Popen(command, cwd=cwd, **popen_kwargs)
     except OSError as error:
@@ -87,6 +112,33 @@ def launch_popen(command: ProcessCommand, cwd: WorkingDirectory | None,
         raise ProcessLaunchError(
             f"could not start process {command!r}: {error}", reason, path,
         ) from error
+
+
+def _post_wm_close(pid: int) -> int:
+    """Post ``WM_CLOSE`` to the visible top-level windows of ``pid``; return their number.
+
+    Windows only: a program that gets ``WM_CLOSE`` ends normally (MAME saves
+    NVRAM and cfg), ``TerminateProcess`` does not.
+    """
+
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL('user32', use_last_error=True)
+    windows = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def collect(hwnd, _lparam):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(hwnd):
+            windows.append(hwnd)
+        return True
+
+    user32.EnumWindows(collect, 0)
+    for hwnd in windows:
+        user32.PostMessageW(hwnd, _WM_CLOSE, 0, 0)
+    return len(windows)
 
 
 def _program(command: ProcessCommand):
@@ -169,8 +221,21 @@ class ProcessRunner:
         return ProcessStatus(ProcessState.STOPPED, exit_code)
 
     def terminate(self) -> None:
-        if self._process is not None:
-            self._process.terminate()
+        """Ask the owned process to end.
+
+        Windows: ``WM_CLOSE`` to its windows first, because ``Popen.terminate``
+        is ``TerminateProcess`` there; without a window ``Popen.terminate``.
+        """
+
+        if self._process is None:
+            return
+        if is_windows() and self._process.poll() is None:
+            try:
+                if _post_wm_close(self._process.pid):
+                    return
+            except (OSError, AttributeError, ValueError):
+                pass
+        self._process.terminate()
 
     def kill(self) -> None:
         if self._process is not None:
