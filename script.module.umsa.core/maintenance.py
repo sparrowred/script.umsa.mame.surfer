@@ -1,11 +1,12 @@
 """Maintenance actions of the settings: ``RunScript(script.module.umsa.core,<command>)``.
 
-Deletes databases after a confirmation. A running frontend holds umsa.db and
-status.db open, so it is asked to close first; with a running screensaver
-nothing is deleted.
+Deletes databases and retries the legacy import of history and filters, each
+after a confirmation. A running frontend holds umsa.db and status.db open, so
+it is asked to close first; with a running screensaver nothing runs.
 """
 
 import os
+import sqlite3
 import sys
 
 import xbmc
@@ -20,6 +21,9 @@ from umsa_core.data_paths import (
     MAINTENANCE_COMMANDS,
     maintenance_targets,
 )
+from umsa_core.history_import import retry_import
+from umsa_core.sqlite import connect_sqlite
+from umsa_core.status_migrations import apply_migrations
 from umsa_core_kodi import (
     get_core_data_paths,
     is_frontend_running,
@@ -74,8 +78,51 @@ def _delete(paths):
     return deleted, errors
 
 
+def _retry_import(dialog):
+    """Retry the failed legacy import and notify the result.
+
+    Returns ``True`` when the import completed. Exception texts and
+    ``result.error`` go to the log only, never into a notification.
+    """
+
+    paths = get_core_data_paths(create=False)
+    try:
+        connection = connect_sqlite(paths.status_db)
+        connection.row_factory = sqlite3.Row
+        try:
+            apply_migrations(connection)
+            result = retry_import(connection, paths)
+        finally:
+            connection.close()
+    except (sqlite3.Error, OSError, RuntimeError, ValueError) as exc:
+        _log(f"retry_import failed: {exc!r}", xbmc.LOGERROR)
+        dialog.notification(HEADING, "Import retry failed, see the Kodi log",
+                            xbmcgui.NOTIFICATION_ERROR, 6000)
+        return False
+
+    _log(f"retry_import -> {result}")
+    if result.status in ("completed", "completed_discards", "completed_no_source"):
+        message = f"Import retried: {result.status}"
+        if result.discarded:
+            message += "; discarded: " + ", ".join(result.discarded)
+        if result.pending_cleanup:
+            remaining = ", ".join(os.path.basename(path) for path in result.pending_cleanup)
+            message += f"; not removed: {remaining}"
+        dialog.notification(HEADING, message, xbmcgui.NOTIFICATION_INFO, 5000)
+        return True
+
+    message = f"Import retry did not complete: {result.status}"
+    if result.discarded:
+        message += "; discarded: " + ", ".join(result.discarded)
+    dialog.notification(HEADING, message, xbmcgui.NOTIFICATION_ERROR, 6000)
+    return False
+
+
 def run(command, dialog=None, monitor=None):
-    """Run one maintenance ``command``; return ``True`` if files were deleted."""
+    """Run one maintenance ``command``.
+
+    Returns ``True`` if files were deleted or the legacy import completed.
+    """
 
     dialog = dialog or xbmcgui.Dialog()
     monitor = monitor or xbmc.Monitor()
@@ -93,8 +140,20 @@ def run(command, dialog=None, monitor=None):
                             xbmcgui.NOTIFICATION_WARNING, 4000)
         return False
 
-    what = DESCRIPTIONS[command]
     frontend = is_frontend_running()
+    if command == "retry_import":
+        question = "Retry the import of history and filters from the old add-on?"
+        if frontend:
+            question = f"UMSA is running and will be closed.[CR]{question}"
+        if not dialog.yesno(HEADING, question):
+            return False
+        if (frontend and not _wait_for_frontend_close(monitor)
+                and not dialog.yesno(
+                    HEADING, "UMSA did not close.[CR]Retry the import anyway?")):
+            return False
+        return _retry_import(dialog)
+
+    what = DESCRIPTIONS[command]
     question = f"Delete {what}?"
     if frontend:
         question = f"UMSA is running and will be closed.[CR]{question}"

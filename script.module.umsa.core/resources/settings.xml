@@ -296,6 +296,13 @@
 						<close>true</close>
 					</control>
 				</setting>
+				<setting id="retry_import" type="action" label="30134" help="30234">
+					<level>0</level>
+					<data>RunScript(script.module.umsa.core,retry_import)</data>
+					<control type="button" format="action">
+						<close>true</close>
+					</control>
+				</setting>
 				<setting id="delete_umsa_db" type="action" label="30131" help="30231">
 					<level>0</level>
 					<data>RunScript(script.module.umsa.core,delete_umsa_db)</data>

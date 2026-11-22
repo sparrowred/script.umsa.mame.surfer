@@ -171,6 +171,10 @@ msgctxt "#30133"
 msgid "Delete artwork and support info"
 msgstr ""
 
+msgctxt "#30134"
+msgid "Retry legacy import"
+msgstr ""
+
 msgctxt "#30200"
 msgid "The MAME program (mame or mame.exe). Required to start games."
 msgstr ""
@@ -289,6 +293,10 @@ msgstr ""
 
 msgctxt "#30233"
 msgid "Delete artwork.db and dat.db. Scan artwork and support files again afterwards. A running UMSA frontend is closed first."
+msgstr ""
+
+msgctxt "#30234"
+msgid "Import history and filters of the old add-on again after a failed import. A running UMSA frontend is closed first."
 msgstr ""
 
 msgctxt "#30300"

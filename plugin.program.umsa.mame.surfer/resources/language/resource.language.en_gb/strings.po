@@ -850,7 +850,7 @@ msgid "Nothing to migrate."
 msgstr ""
 
 msgctxt "#32555"
-msgid "Import failed: {0} (use retry_import)."
+msgid "Import failed: {0}. Retry it in the UMSA Core settings under Maintenance."
 msgstr ""
 
 msgctxt "#32556"
