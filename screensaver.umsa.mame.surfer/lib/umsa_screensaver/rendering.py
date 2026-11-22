@@ -16,7 +16,6 @@ from .artwork_selector import (
     display_for,
     left_picture_type,
     needs_snapshot_check,
-    source_roots,
 )
 from .availability import IMAGE_MODES
 from .constants import (
@@ -364,7 +363,7 @@ class RenderSession:
                         break
                     continue
 
-                roots = source_roots(saver.path, saver.parent.umsa)
+                roots = saver.parent.umsa.artwork_roots
                 filename = saver.resolve_art_path(art, roots)
 
                 if not filename:

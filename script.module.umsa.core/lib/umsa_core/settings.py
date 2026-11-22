@@ -120,6 +120,21 @@ class SharedSettings:
             "whdload": self.whdload_dir,
         }
 
+    def artwork_roots(self) -> dict:
+        """Return ``{artwork source: configured root folder}`` for all four sources.
+
+        Keys are ``progettosnaps``, ``own_artwork``, ``exodos`` and ``gb64``;
+        a source without a folder maps to ``''``.
+        """
+
+        nonmame = self.nonmame
+        return {
+            "progettosnaps": self.progettosnaps_dir,
+            "own_artwork": self.own_artwork_dir,
+            "exodos": nonmame.get("exodos", ""),
+            "gb64": nonmame.get("gb64", ""),
+        }
+
     @property
     def aspect_ratio_factor(self) -> float:
         return ASPECT_RATIOS.get(

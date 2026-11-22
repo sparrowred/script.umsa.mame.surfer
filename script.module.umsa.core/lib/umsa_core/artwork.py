@@ -248,6 +248,18 @@ def build_artwork_path(art: dict, set_info: dict, progettosnaps: str, own_artwor
     return _build_legacy_path(art, set_info, source_roots)
 
 
+def cabinet_dir(roots: dict) -> str:
+    """Return the progettosnaps cabinet folder of ``roots``, ``''`` without progettosnaps.
+
+    ``roots`` is ``SharedSettings.artwork_roots()``.
+    """
+
+    progettosnaps = roots.get("progettosnaps", "")
+    if not progettosnaps:
+        return ""
+    return os.path.join(progettosnaps, "cabinets/cabinets")
+
+
 def machine_set_name(set_info: dict) -> str | None:
     """Return the MAME set name whose cabinet shows the machine of ``set_info``.
 

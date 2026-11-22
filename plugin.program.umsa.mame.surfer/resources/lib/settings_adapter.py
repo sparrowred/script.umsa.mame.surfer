@@ -9,6 +9,7 @@ import os
 from dataclasses import dataclass, field
 
 from umsa_core import SharedSettings, load_batocera_mapping
+from umsa_core.artwork import cabinet_dir
 from umsa_core.rom_cache import CacheLayout
 from umsa_core.settings import resolve_chdman, resolve_mame_setup
 from umsa_core.vgm_header import MAX_PLAYBACK_SECONDS
@@ -39,7 +40,7 @@ class EmulationSettings:
             chdman_exe=resolve_chdman(
                 core.chdman_exe, core.mame_exe, platform=platform, isfile=isfile),
             nonmame=core.nonmame,
-            cab_path=os.path.join(core.progettosnaps_dir, 'cabinets/cabinets'),
+            cab_path=cabinet_dir(core.artwork_roots()),
             batomame=load_batocera_mapping(
                 os.path.join(resource_path, 'batocera-dir-struct-map.txt')
             ),
@@ -87,6 +88,7 @@ class FrontendSettings:
     playvideo: object = None
     nonmame: dict = field(default_factory=dict)
     cab_path: str = ''
+    artwork_roots: dict = field(default_factory=dict)
     batomame: dict = field(default_factory=dict)
     rom_cache: bool = False
     cache_layout: object = None
@@ -117,6 +119,7 @@ class FrontendSettings:
         self.playvideo = True if core.auto_play_videos else None
         self.nonmame = emu.nonmame
         self.cab_path = emu.cab_path
+        self.artwork_roots = core.artwork_roots()
         self.batomame = emu.batomame
         self.rom_cache = core.rom_cache
         self.cache_layout = CacheLayout(
@@ -125,9 +128,4 @@ class FrontendSettings:
     def artwork_source_roots(self) -> dict:
         """Map artwork sources to their configured root directories."""
 
-        return {
-            "progettosnaps": self.progettosnaps,
-            "own_artwork": self.own_artwork,
-            "exodos": self.nonmame.get("exodos", ""),
-            "gb64": self.nonmame.get("gb64", ""),
-        }
+        return self.artwork_roots

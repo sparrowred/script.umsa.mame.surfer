@@ -15,7 +15,6 @@ from umsa_core_kodi import (
 )
 
 from . import strings as S
-from .artwork_selector import source_roots
 from .availability import REASON_NO_VIDEOS, AvailabilityError, plan_request
 from .constants import (
     MODE_PROPERTY,
@@ -35,6 +34,7 @@ class ScreensaverRuntime:
         self.settings_folder = None
         self.nonmame = {}
         self.core_settings = None
+        self.artwork_roots = {}
 
     def _nonmame_roots(self):
         """Return the configured non-MAME roots for artwork path resolution."""
@@ -46,14 +46,13 @@ class ScreensaverRuntime:
         return nonmame
 
     def _artwork_roots(self):
-        """Return the configured folder of every artwork source.
+        """Store and return the configured folder of every artwork source.
 
         Read after ``_nonmame_roots()``, from the same Core settings.
         """
 
-        settings = self.core_settings
-        return source_roots(
-            (settings.own_artwork_dir, settings.progettosnaps_dir), self)
+        self.artwork_roots = self.core_settings.artwork_roots()
+        return self.artwork_roots
 
     def open_software(self, software_id):
         """Hand the currently displayed software back to the Games frontend.

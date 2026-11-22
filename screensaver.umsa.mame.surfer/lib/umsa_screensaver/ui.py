@@ -339,7 +339,6 @@ class Saver(xbmcgui.WindowXMLDialog):
         """Read shared Core settings and screensaver-specific settings."""
 
         core_settings = get_core_settings()
-        self.path = (core_settings.own_artwork_dir, core_settings.progettosnaps_dir)
         parsed = screensaver_settings.ScreensaverSettings.from_addon(
             self.__addon__, core_settings)
         self.settings = parsed.as_legacy_dict()
@@ -369,8 +368,7 @@ class Saver(xbmcgui.WindowXMLDialog):
 
         umsa = self.parent.umsa
         return artwork_selector.machine_picture(
-            use_set, umsa.ggdb, artwork_selector.source_roots(self.path, umsa),
-            MEDIA_FOLDER)
+            use_set, umsa.ggdb, umsa.artwork_roots, MEDIA_FOLDER)
 
     def get_set_artwork(self, art, art_type, source_roots):
         """Return an artwork of the set of ``art``, ``''`` when none is found.
@@ -440,8 +438,7 @@ class Saver(xbmcgui.WindowXMLDialog):
         """
 
         xbmc.log("UMSA SSaver: add video to playlist", xbmc.LOGDEBUG)
-        source_roots = artwork_selector.source_roots(
-            self.path, self.parent.umsa)
+        source_roots = self.parent.umsa.artwork_roots
 
         for _attempt in range(10):
             rand_vid = self.parent.umsa.ggdb.art_queries.get_random_art(['videosnaps'])
