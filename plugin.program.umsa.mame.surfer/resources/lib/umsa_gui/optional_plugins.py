@@ -9,7 +9,12 @@ import xbmc
 try:
     from pdf import play_pdf
     KODIPDF = True
-except Exception:  # noqa: BLE001 - a broken optional plugin must not stop the start
+except ImportError as error:
+    xbmc.log(f'UMSA gui: PDF reader plugin not available: {error}', xbmc.LOGDEBUG)
+    KODIPDF = False
+    play_pdf = None
+except Exception as error:  # noqa: BLE001 - a broken optional plugin must not stop the start
+    xbmc.log(f'UMSA gui: PDF reader plugin failed to load: {error}', xbmc.LOGWARNING)
     KODIPDF = False
     play_pdf = None
 

@@ -75,6 +75,18 @@ def _end_failed_launch(ctx: LaunchCtx) -> None:
     _close_emu_dialog(ctx, 'launch failure')
 
 
+def _average_speed(out: str) -> str:
+    """Return the emulation speed of the MAME output, or ``''`` at full speed."""
+
+    if "Average speed:" not in out:
+        return ''
+    # MAME prints: "Average speed: 97.51% (12 seconds)"; the text is read
+    # backwards to take the last occurrence.
+    rev = out[::-1]
+    percent = rev[rev.find('( %') + 2:rev.find(' :deeps')][::-1]
+    return '' if percent == "100.00%" else percent
+
+
 def _choose_savestate(ctx: LaunchCtx) -> bool:
     """Offer the save states of the set before a MAME start.
 
@@ -159,9 +171,13 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
         if select:
             try:
                 which_disk = ctx.dialog.select(tr(S.RUN_SELECT_CHD), select)
-            except Exception as error:  # noqa: BLE001 - Kodi dialog; treated as cancelled, logged
+            except Exception as error:  # noqa: BLE001 - Kodi dialog; the launch ends with a notification
                 log(f'UMSA gui: CHD selection failed: {error}', level='warning')
-                which_disk = -1
+                _end_failed_launch(ctx)
+                error_notify.notify_error(
+                    ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''),
+                    error=error)
+                return
             if which_disk > -1:
                 try:
                     picked = select_index[which_disk]
@@ -257,11 +273,15 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             try:
                 which_file = ctx.dialog.select(
                     tr(S.RUN_SELECT_FILE), ctx.emulation.emurun.extract_files)
-            except Exception as error:  # noqa: BLE001 - Kodi dialog; treated as cancelled, logged
+            except Exception as error:  # noqa: BLE001 - Kodi dialog; the launch ends with a notification
                 log(
                     f'UMSA gui: extracted file selection failed: {error}',
                     level='warning')
-                which_file = -1
+                _end_failed_launch(ctx)
+                error_notify.notify_error(
+                    ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''),
+                    error=error)
+                return
             if which_file > -1:
                 try:
                     ctx.emulation.emurun.args = os.path.join(
@@ -356,21 +376,9 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             f'UMSA gui: could not pause media after emulator run: {error}',
             level='warning')
 
-    try:
-        if "Average speed:" in out:
-            rev = out[::-1]
-            try:
-                percent = rev[rev.find('( %') + 2:rev.find(' :deeps')][::-1]
-                if percent != "100.00%":
-                    notif += f" - {percent}"
-            except (IndexError, ValueError) as error:
-                log(
-                    f'UMSA gui: could not parse emulator average speed: {error}',
-                    level='debug')
-    except Exception as error:  # noqa: BLE001 - only an optional speed hint; must not hide the run result
-        log(
-            f'UMSA gui: could not inspect emulator average speed: {error}',
-            level='debug')
+    percent = _average_speed(out)
+    if percent:
+        notif += f" - {percent}"
 
     exit_code = None
     if uses_process_runner:
