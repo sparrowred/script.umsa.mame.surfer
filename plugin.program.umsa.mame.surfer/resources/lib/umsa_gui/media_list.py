@@ -16,6 +16,7 @@ from umsa_core.vgm_favorites import favorite_tracks
 from umsa_core.vgm_header import vgm_track_lengths
 
 from . import gamelist as gamelist_workflows
+from . import optional_plugins
 from . import strings as S
 from .constants import (
     ENTRY_SEARCH,
@@ -82,7 +83,9 @@ def choose_media(ctx):
                      }
                     )
     media = ctx.services.ggdb.status.get_further_media(ctx.software.actset['id'])
-    if media and media['youtube']:
+    if not optional_plugins.youtube_available():
+        yt_list = []
+    elif media and media['youtube']:
         yt_list = [{'name': tr(S.MEDIA_YOUTUBE), 'id': YOUTUBE_SEARCH_ID,
                     'year': '', 'maker': ''}]
         for i in loads(media['youtube']):

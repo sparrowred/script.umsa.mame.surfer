@@ -27,7 +27,7 @@ Parts of the code have been developed with assistance from large language models
 - MAME support files scanning.
 - Background VGM music playback through MAME's virtual vgmplay driver.
 - Choose and start [MAME Action Replays](http://replay.marpirc.net/).
-- Youtube search with Kodi's [YouTube Add-on](https://kodi.wiki/view/Add-on:YouTube).
+- YouTube videos of a game, played through Kodi's [YouTube Add-on](https://kodi.wiki/view/Add-on:YouTube). The YouTube entries need that add-on installed and enabled; without it they are hidden. UMSA searches through the add-on, which needs your own API keys for searching; without them (or without a result) UMSA searches youtube.com itself. Hits are kept in the media list.
 - Support for GameBase64 with MAME, WHDLoad with FS-UAE Launcher and eXoDOS with DOSBox Pure Unleashed.
 
 ### Controls

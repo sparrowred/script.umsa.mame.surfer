@@ -25,7 +25,6 @@ from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.emulation import Emulation
 from umsa_core.game_labels import split_gamename
 from umsa_core.scans import Scans
-from umsa_core.support import youtube_search
 from umsa_core_kodi import (
     VGM_SENDER,
     clear_stale_screensaver_state,
@@ -54,6 +53,7 @@ from umsa_gui import (
     screensaver_vgm,
     software_selector,
     startup_import,
+    youtube,
 )
 from umsa_gui import (
     gamelist as gamelist_workflows,
@@ -130,7 +130,7 @@ from umsa_gui.constants import (
 )
 from umsa_gui.filter_ui import empty_filter_lists
 from umsa_gui.gamelist import GamelistSettle
-from umsa_gui.optional_plugins import KODIPDF, KODIYT
+from umsa_gui.optional_plugins import KODIPDF, YOUTUBE_PLAY_URL, youtube_available
 from umsa_gui.paths import ADDON_PATH, RESOURCE_LIB
 from umsa_gui.request_queue import (
     REQUEST_CLOSE,
@@ -344,7 +344,7 @@ class UMSA(xbmcgui.WindowXMLDialog):
 
         xbmc.log("UMSA gui: onInit: done")
         xbmc.log(f"UMSA gui: PDF Reader import: {KODIPDF}")
-        xbmc.log(f"UMSA gui: Youtube import: {KODIYT}")
+        xbmc.log(f"UMSA gui: YouTube add-on available: {youtube_available()}")
 
     def _init_controls(self):
         """Set the skin controls up; safe to repeat on every onInit."""
@@ -814,15 +814,20 @@ class UMSA(xbmcgui.WindowXMLDialog):
                     if self.listing.searchold:
                         gamelist_workflows.update_gamelist(self.ctx.gamelist, M_SEARCH)
                 elif menu_item == M_MEDIA:
+                    if not youtube_available():
+                        error_notify.notify_error(
+                            self.services.dialog, S.MEDIA_YOUTUBE_FAILED,
+                            reason_id=S.REASON_YOUTUBE_MISSING)
+                        self.setFocus(self.getControl(self.listing.main_focus))
+                        return
                     try:
                         yt_title = split_gamename(self.software.actset['gamename'])[0]
                         yt_machine = self.software.actset['machine_name']
                         yt_list = progress_call.call_with_progress(
                             self.services, S.MEDIA_YOUTUBE, S.PROGRESS_SEARCHING,
-                            lambda: youtube_search(yt_title, yt_machine))
+                            lambda: youtube.search(yt_title, yt_machine))
                         if yt_list:
-                            playurl = ("plugin://plugin.video.youtube/play/"
-                                       f"?video_id={choice(yt_list)[0]}")
+                            playurl = YOUTUBE_PLAY_URL.format(choice(yt_list)[0])
                             self.services.player.play(playurl, windowed=True)
                         else:
                             xbmc.log("UMSA gui: youtube search found nothing", xbmc.LOGINFO)

@@ -32,6 +32,7 @@ from . import (
     optional_plugins,
     progress_call,
     software_selector,
+    youtube,
 )
 from . import gamelist as gamelist_workflows
 from . import strings as S
@@ -219,20 +220,49 @@ def gamelist_click(ctx):
             except Exception as error:  # noqa: BLE001 - reported to the user
                 _report(ctx, S.VGM_FAILED, f'VGM {list_id!r}', error)
         elif what == "yt":
+            if not optional_plugins.youtube_available():
+                error_notify.notify_error(
+                    ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED,
+                    reason_id=S.REASON_YOUTUBE_MISSING)
+                return
             try:
                 ctx.services.player.play(
-                    f"plugin://plugin.video.youtube/play/?video_id={list_id}",
-                    windowed=True)
+                    optional_plugins.YOUTUBE_PLAY_URL.format(list_id), windowed=True)
             except Exception as error:  # noqa: BLE001 - reported to the user
                 _report(ctx, S.MEDIA_YOUTUBE_FAILED, f'youtube video {list_id!r}', error)
         elif what == ENTRY_SEARCH and list_id == SEARCH_YOUTUBE:
-            yt_search_url = "plugin://plugin.video.youtube/kodion/search/query/?category_label=REPLACE&incognito=True&q=REPLACE&type=video"
+            if not optional_plugins.youtube_available():
+                error_notify.notify_error(
+                    ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED,
+                    reason_id=S.REASON_YOUTUBE_MISSING)
+                return
+            yt_title = split_gamename(ctx.software.actset['gamename'])[0]
+            yt_machine = ctx.software.actset['machine_name']
             try:
-                yt_search_str = f"{split_gamename(ctx.software.actset['gamename'])[0]} {ctx.software.actset['machine_name']}".replace(' ', '%20')
-                ctx.exit()
-                xbmc.executebuiltin(f"ActivateWindow(Videos,{yt_search_url.replace('REPLACE',yt_search_str)},return)")
+                yt_hits = progress_call.call_with_progress(
+                    ctx.services, S.MEDIA_YOUTUBE, S.PROGRESS_SEARCHING,
+                    lambda: youtube.search(yt_title, yt_machine))
+            except CallCancelled:
+                log('UMSA gui: youtube search cancelled', level='debug')
+                return
+            except ShutdownRequested:
+                log('UMSA gui: youtube search stopped by Kodi shutdown')
+                return
             except Exception as error:  # noqa: BLE001 - reported to the user
                 _report(ctx, S.MEDIA_YOUTUBE_FAILED, 'youtube search', error)
+                return
+            if not yt_hits:
+                error_notify.notify_error(
+                    ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED,
+                    reason_id=S.REASON_NOTHING_FOUND)
+                return
+            try:
+                ctx.services.ggdb.status.save_further_media(
+                    ctx.software.actset['id'], youtube=dumps(yt_hits))
+            except Exception as error:  # noqa: BLE001 - reported to the user
+                _report(ctx, S.MEDIA_YOUTUBE_FAILED, 'youtube search', error)
+                return
+            gamelist_workflows.update_gamelist(ctx.gamelist, M_MEDIA)
 
         elif what == ENTRY_SEARCH and list_id == SEARCH_MARP:
             if ctx.software.actset['swl_name'] == "mame":
