@@ -184,19 +184,19 @@ def copy_to_cache(src, dst, dialog=None, wait=None):
 def cache_archives(emurun, layout, dialog=None, wait=None):
     """Copy the found ROM zip and CHDs into the cache and start from there.
 
-    ``emurun['zips']`` / ``emurun['chds']`` get the cached paths, so the
+    ``emurun.zips`` / ``emurun.chds`` get the cached paths, so the
     later steps use the cache without knowing about it; the original paths
     go to ``source_zips`` / ``source_chds``. Raises like
     :func:`copy_to_cache`.
     """
 
-    swl_name = emurun['swl_name']
-    set_name = emurun['set_name']
-    source = emurun.get('source')
-    zips = list(emurun.get('zips') or [])
-    chds = list(emurun.get('chds') or [])
-    emurun['source_zips'] = list(zips)
-    emurun['source_chds'] = list(chds)
+    swl_name = emurun.swl_name
+    set_name = emurun.set_name
+    source = emurun.source
+    zips = list(emurun.zips or [])
+    chds = list(emurun.chds or [])
+    emurun.source_zips = list(zips)
+    emurun.source_chds = list(chds)
 
     if zips and zips[0]:
         zips[0] = copy_to_cache(
@@ -208,5 +208,5 @@ def cache_archives(emurun, layout, dialog=None, wait=None):
                 chd,
                 layout.archive_path(swl_name, set_name, chd, source, chd=True),
                 dialog, wait)
-    emurun['zips'] = zips
-    emurun['chds'] = chds
+    emurun.zips = zips
+    emurun.chds = chds

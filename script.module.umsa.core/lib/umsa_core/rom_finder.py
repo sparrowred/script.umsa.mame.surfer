@@ -19,21 +19,21 @@ EXTENSIONS = {
 
 
 def find_roms(emurun, rom_paths):
-    """Set ``emurun['zips']`` and ``emurun['chds']`` from the MAME rompath.
+    """Set ``emurun.zips`` and ``emurun.chds`` from the MAME rompath.
 
     ``emurun`` needs ``swl_name``, ``set_name`` and optionally ``set_clone``
     and ``disks``. MAME CHDs are found by listing the set directories,
     because umsa.db has no file names for them; software-list CHDs use the
-    disk names of ``emurun['disks']``.
+    disk names of ``emurun.disks``.
 
     Returns:
         The first zip for a software-list set (VGM uses it), else ``None``.
     """
     zips, chds, all_chds = [], [], []
-    swl_name = emurun.get('swl_name')
-    set_name = emurun.get('set_name')
-    set_clone = emurun.get('set_clone')
-    disks = emurun.get('disks', []) or []
+    swl_name = emurun.swl_name
+    set_name = emurun.set_name
+    set_clone = emurun.set_clone
+    disks = emurun.disks or []
 
     if swl_name == 'mame':
         zip_name = set_name + '.zip'
@@ -89,14 +89,14 @@ def find_roms(emurun, rom_paths):
         if os.path.isfile(zip_file):
             zips.append(zip_file)
 
-    emurun['zips'] = zips
-    emurun['chds'] = chds
+    emurun.zips = zips
+    emurun.chds = chds
 
     return zips[0] if swl_name != 'mame' and zips else None
 
 
 def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
-    """Set ``emurun['zips']`` (and for eXoDOS ``emu_exe``) for a non-MAME set.
+    """Set ``emurun.zips`` (and for eXoDOS ``emu_exe``) for a non-MAME set.
 
     Args:
         emurun: Needs ``swl_name``, ``set_name``; WHDLoad also
@@ -107,8 +107,8 @@ def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
     zips, chds = [], []
     filename = ''
 
-    swl_name = emurun.get('swl_name', '')
-    set_name = emurun.get('set_name', '')
+    swl_name = emurun.swl_name or ''
+    set_name = emurun.set_name or ''
 
     if swl_name == 'exodos':
         dosext = '.bat'
@@ -121,9 +121,9 @@ def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
                     shellname = i
                     break
             if exodos_shell == 'alt':
-                emurun['emu_exe'] = os.path.join(dospath, 'Extras/Alternate Launcher' + dosext)
+                emurun.emu_exe = os.path.join(dospath, 'Extras/Alternate Launcher' + dosext)
             elif exodos_shell == 'shell':
-                emurun['emu_exe'] = os.path.join(dospath, shellname)
+                emurun.emu_exe = os.path.join(dospath, shellname)
             zipname = os.path.basename(shellname)[:-len(dosext)] + '.zip'
             filename = os.path.join(nonmame_paths.get('exodos', ''), 'eXo/eXoDOS/', zipname)
         else:
@@ -131,8 +131,8 @@ def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
     elif 'gb64_' in swl_name:
         filename = os.path.join(nonmame_paths.get('gb64', ''), 'Games/', set_name + '.zip')
     elif 'whdload' in swl_name:
-        description = emurun.get('description', '')
-        publisher = emurun.get('publisher', '')
+        description = emurun.description or ''
+        publisher = emurun.publisher or ''
         filename = description.replace(', ', '_')
         filename = filename.replace('(', '_').replace(')', '').replace(' ', '')
         if filename:
@@ -150,5 +150,5 @@ def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
         # Not found: zips stays empty, the caller warns.
         pass
 
-    emurun['zips'] = zips
-    emurun['chds'] = chds
+    emurun.zips = zips
+    emurun.chds = chds

@@ -58,16 +58,16 @@ def _extract_into(folder, zip_file, swl_name):
 
 
 def extract_rom(emurun):
-    """Extract the first ROM zip of ``emurun`` into ``emurun['folder']``.
+    """Extract the first ROM zip of ``emurun`` into ``emurun.folder``.
 
     The folder is filled through :func:`umsa_core.rom_cache.staged_dir`, so it
     only exists once the extraction is complete; an existing, non-empty
-    folder is reused. ``emurun['extract_files']`` gets the sorted file names.
+    folder is reused. ``emurun.extract_files`` gets the sorted file names.
 
     Returns:
         ``''`` on success, else an error text.
     """
-    folder = emurun['folder']
+    folder = emurun.folder
     if os.path.isdir(folder) and not os.listdir(folder):
         # Leftover of an extraction that produced nothing.
         os.rmdir(folder)
@@ -75,14 +75,14 @@ def extract_rom(emurun):
     if not os.path.exists(folder):
         try:
             with staged_dir(folder) as staging:
-                _extract_into(staging, emurun['zips'][0], emurun['swl_name'])
+                _extract_into(staging, emurun.zips[0], emurun.swl_name)
         except BadZipFile:
             return "Error: zipfile extraction was unsuccessful."
         except _EmptyArchive:
             return "Error: zipfile contains no files."
         except OSError as error:
-            log(f"UMSA Emu: could not extract {emurun['zips'][0]}: {error}",
+            log(f"UMSA Emu: could not extract {emurun.zips[0]}: {error}",
                 level='warning')
             return f"Error: zipfile extraction failed: {error}"
-    emurun['extract_files'] = _listing(folder)
+    emurun.extract_files = _listing(folder)
     return ""

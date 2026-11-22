@@ -26,6 +26,7 @@ from umsa_core.chd_extractor import (
     CHDExtractionError,  # noqa: F401
     extract_chd,
 )
+from umsa_core.emurun import EmuRun
 from umsa_core.launch_preparer import LaunchPreparer
 from umsa_core.process import (
     LAUNCH_FAILED,
@@ -149,7 +150,7 @@ class Emulation:
         self.pvgm_thread = None
         self.process_runner = ProcessRunner()
         self.temp_dir = temp_dir
-        self.emurun = {}
+        self.emurun = EmuRun()
         self.lua_script = vgmlua_script
         # A fresh dict per instance, so instances never share one default.
         self.nonmame = nonmame if nonmame is not None else {}
@@ -290,22 +291,22 @@ class Emulation:
 
         args = self._process_args()
         popen_env = {}
-        if 'env' in self.emurun:
-            popen_env['env'] = self.emurun['env']
+        if self.emurun.env is not None:
+            popen_env['env'] = self.emurun.env
         # Watch has no pipes here: nothing reads the output of this process
         # (captured launches go through start_managed_process).
-        if self.emurun['emulation_start'] in (0, 1): # Normal, Watch
+        if self.emurun.emulation_start in (0, 1): # Normal, Watch
             self.process = launch_popen(
-                args, self.emurun['working_dir'],
-                hide_console=self.emurun.get('hide_console', False), **popen_env)
-        elif self.emurun['emulation_start'] == 2: # Fallback
+                args, self.emurun.working_dir,
+                hide_console=self.emurun.hide_console, **popen_env)
+        elif self.emurun.emulation_start == 2: # Fallback
             self.process = None
             if process_module.is_windows():
                 # No terminal with -e on Windows: the program gets a console
                 # window of its own and Kodi waits, as for the terminal.
                 torun = args
                 program = args[0] if args else None
-                cwd = self.emurun.get('working_dir') or None
+                cwd = self.emurun.working_dir or None
                 if cwd and not os.path.isdir(cwd):
                     raise ProcessLaunchError(
                         f'could not start {torun!r}: working directory {cwd!r} does not exist',
@@ -317,12 +318,12 @@ class Emulation:
                 torun = [self.terminal, '-e', shlex.join(args)]
                 program = self.terminal
                 run_kwargs = {}
-            launch_id = self.emurun.get("launch_id", "unknown")
+            launch_id = self.emurun.launch_id or "unknown"
             started_at = monotonic()
             log(
                 f'UMSA Emulation: launch={launch_id} starting terminal '
                 f'fallback command={args!r} working_dir='
-                f'{self.emurun.get("working_dir")!r} terminal_command={torun!r}',
+                f'{self.emurun.working_dir!r} terminal_command={torun!r}',
                 level='debug')
             try:
                 completed = subprocess.run(torun, check=False, **run_kwargs)
@@ -357,20 +358,20 @@ class Emulation:
         """Return the command used by direct process launches."""
 
         args = []
-        if isinstance(self.emurun['args'], list):
-            args = [self.emurun['emu_exe']]+self.emurun['args']
-        elif isinstance(self.emurun['args'], str):
-            args = [self.emurun['emu_exe'], self.emurun['args']]
+        if isinstance(self.emurun.args, list):
+            args = [self.emurun.emu_exe]+self.emurun.args
+        elif isinstance(self.emurun.args, str):
+            args = [self.emurun.emu_exe, self.emurun.args]
         else:
-            log(f"UMSA Emulation, run: unknown type for args = {type(self.emurun['args'])}", level='warning')
+            log(f"UMSA Emulation, run: unknown type for args = {type(self.emurun.args)}", level='warning')
         return args
 
     def start_managed_process(self, capture_output=False):
         """Start the emulator through the Core process runner; ``OSError`` propagates."""
 
         args = self._process_args()
-        launch_id = self.emurun.get("launch_id", "unknown")
-        working_dir = self.emurun['working_dir']
+        launch_id = self.emurun.launch_id or "unknown"
+        working_dir = self.emurun.working_dir
         log(
             f"UMSA Emulation: launch={launch_id} starting managed process "
             f"command={args!r} working_dir={working_dir!r}",
@@ -381,7 +382,7 @@ class Emulation:
                 args,
                 cwd=working_dir,
                 capture_output=capture_output,
-                env=self.emurun.get('env'),
+                env=self.emurun.env,
             )
         except OSError as error:
             log(
@@ -431,7 +432,7 @@ class Emulation:
         """
 
         wait = resolve_wait(wait, sleep)
-        uses_process_runner = self.emurun['emulation_start'] in (0, 1)
+        uses_process_runner = self.emurun.emulation_start in (0, 1)
         out, err = '', ''
         wait_cancel = True
         while wait_cancel:
@@ -461,7 +462,7 @@ class Emulation:
                     log(
                         "UMSA gui: run_emulator: process does not terminate, sending SIGKILL")
                     self.kill_managed_process()
-        if self.emurun['emulation_start'] == 1:
+        if self.emurun.emulation_start == 1:
             process_out, process_err = self.read_managed_process_output()
             out = process_out.decode('utf-8', errors='ignore')
             err = process_err.decode('utf-8', errors='ignore')
@@ -475,7 +476,7 @@ class Emulation:
         try:
             self.launch_preparer.cleanup_symlinks(emurun)
         finally:
-            self.emurun = {}
+            self.emurun = EmuRun()
 
     def terminate(self):
         if self.process:
@@ -813,15 +814,13 @@ class Emulation:
         ``None`` returned.
         """
         if swl_name and set_name:
-            old_swl = self.emurun.get('swl_name')
-            old_set = self.emurun.get('set_name')
-            self.emurun['swl_name'] = swl_name
-            self.emurun['set_name'] = set_name
+            old_swl = self.emurun.swl_name
+            old_set = self.emurun.set_name
+            self.emurun.swl_name = swl_name
+            self.emurun.set_name = set_name
             result = find_roms(self.emurun, self.rom_paths)
-            if old_swl is not None:
-                self.emurun['swl_name'] = old_swl
-            if old_set is not None:
-                self.emurun['set_name'] = old_set
+            self.emurun.swl_name = old_swl
+            self.emurun.set_name = old_set
             return result
         else:
             find_roms(self.emurun, self.rom_paths)

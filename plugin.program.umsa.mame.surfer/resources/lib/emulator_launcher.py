@@ -13,6 +13,7 @@ from uuid import uuid4
 from umsa_core import ShutdownRequested, log
 from umsa_core.background_call import CallCancelled, run_in_background
 from umsa_core.emulation import CHDExtractionCancelled
+from umsa_core.emurun import new_emurun
 from umsa_core.game_labels import make_time_nice
 from umsa_core.rom_cache import CacheCopyCancelled
 from umsa_core.savestates import list_savestates, with_savestate
@@ -55,24 +56,6 @@ class LaunchCtx:
     detached: bool = False
 
 
-def new_emurun(actset, ggdb, emulation_start, working_dir, launch_id=None) -> dict:
-    """Run state of a launch (``Emulation.emurun``) for the selected set."""
-
-    return {
-        'launch_id': launch_id or uuid4().hex[:8],
-        'emulation_start': emulation_start,
-        'working_dir': working_dir,
-        'swl_name': actset.get('swl_name'),
-        'set_name': actset.get('name'),
-        # MAME driver source: Batocera system folder of arcade sets
-        'source': actset.get('source'),
-        'description': actset.get('gamename'),
-        'publisher': actset.get('publisher'),
-        'set_clone': ggdb.games.get_set_name(actset.get('clone')) if ggdb else None,
-        'disks': ggdb.games.get_disks(actset.get('swl_name'), actset.get('name')) if ggdb else [],
-    }
-
-
 def _close_emu_dialog(ctx: LaunchCtx, reason: str) -> None:
     try:
         ctx.emu_dialog.close()
@@ -95,13 +78,13 @@ def _end_failed_launch(ctx: LaunchCtx) -> None:
 def _choose_savestate(ctx: LaunchCtx) -> bool:
     """Offer the save states of the set before a MAME start.
 
-    Adds ``-state <slot>`` to ``emurun['args']`` for a chosen state.
+    Adds ``-state <slot>`` to ``emurun.args`` for a chosen state.
     Returns False when the user cancelled the selection (no start).
     """
 
     emurun = ctx.emulation.emurun
     states = list_savestates(
-        getattr(ctx.emulation, 'state_directory', ''), emurun.get('state_subdir'))
+        getattr(ctx.emulation, 'state_directory', ''), emurun.state_subdir)
     if not states:
         return True
     labels = [tr(S.RUN_START_WITHOUT_SAVESTATE)] + [
@@ -117,7 +100,7 @@ def _choose_savestate(ctx: LaunchCtx) -> bool:
         return False
     if choice > 0:
         slot = states[choice - 1].slot
-        emurun['args'] = with_savestate(emurun['args'], slot)
+        emurun.args = with_savestate(emurun.args, slot)
         log(f'UMSA gui: loading save state {slot!r}', level='debug')
     return True
 
@@ -149,7 +132,8 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
     ctx.stop_screensaver()
 
     ctx.emulation.emurun = new_emurun(
-        ctx.actset, ctx.ggdb, ctx.emulation_start, ctx.mame_dir, launch_id)
+        ctx.actset, ctx.ggdb.games if ctx.ggdb else None, ctx.emulation_start,
+        ctx.mame_dir, launch_id)
     log(
         f'UMSA gui: launch={launch_id} selected emulator='
         f'{emu_infos.get("name", "")!r} exe={emu_infos.get("exe", "")!r} '
@@ -159,7 +143,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
         level='debug',
     )
 
-    emurun_disks = ctx.emulation.emurun.get('disks') or []
+    emurun_disks = ctx.emulation.emurun.disks or []
     if emurun_disks and len(emurun_disks) > 1:
         select = []
         select_index = []
@@ -268,11 +252,11 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
                 ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''),
                 reason_id=S.RUN_ROM_NOT_FOUND)
             return
-        if ('extract_files' in ctx.emulation.emurun and
-                len(ctx.emulation.emurun['extract_files']) > 1):
+        if (ctx.emulation.emurun.extract_files is not None and
+                len(ctx.emulation.emurun.extract_files) > 1):
             try:
                 which_file = ctx.dialog.select(
-                    tr(S.RUN_SELECT_FILE), ctx.emulation.emurun['extract_files'])
+                    tr(S.RUN_SELECT_FILE), ctx.emulation.emurun.extract_files)
             except Exception as error:
                 log(
                     f'UMSA gui: extracted file selection failed: {error}',
@@ -280,9 +264,9 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
                 which_file = -1
             if which_file > -1:
                 try:
-                    ctx.emulation.emurun['args'] = os.path.join(
-                        ctx.emulation.emurun['folder'],
-                        ctx.emulation.emurun['extract_files'][which_file]
+                    ctx.emulation.emurun.args = os.path.join(
+                        ctx.emulation.emurun.folder,
+                        ctx.emulation.emurun.extract_files[which_file]
                     )
                 except (KeyError, IndexError, TypeError) as error:
                     log(
@@ -307,7 +291,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
             level='debug')
     ctx.sleep(100)
     emurun = ctx.emulation.emurun
-    uses_process_runner = emurun.get('emulation_start') in (0, 1)
+    uses_process_runner = emurun.emulation_start in (0, 1)
     ctx.set_emulator_running(True)
     out = ''
     err = ''
@@ -317,11 +301,11 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
             log(
                 f'UMSA gui: launch={launch_id} starting emulator='
                 f'{emu_infos.get("name", "")!r} '
-                f'mode={emurun.get("emulation_start")}',
+                f'mode={emurun.emulation_start}',
                 level='debug')
             if uses_process_runner:
                 ctx.emulation.start_managed_process(
-                    capture_output=(emurun.get('emulation_start') == 1)
+                    capture_output=(emurun.emulation_start == 1)
                 )
             else:
                 ctx.emulation.run()
@@ -403,12 +387,14 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
         f'UMSA gui: launch={launch_id} emulator run completed: '
         f'emulator={emu_infos.get("name", "")!r} '
         f'swl={ctx.actset.get("swl_name")!r} set={ctx.actset.get("name")!r} '
-        f'mode={emurun.get("emulation_start")} '
+        f'mode={emurun.emulation_start} '
         f'duration={end - start:.3f}s managed_exit_code={exit_code!r}',
         level='debug')
     if exit_code is not None and exit_code != 0:
         try:
-            cmd_args = ctx.emulation.emurun.get('args', [])
+            cmd_args = ctx.emulation.emurun.args
+            if cmd_args is None:
+                cmd_args = []
             if isinstance(cmd_args, str):
                 cmd_args = [cmd_args]
             ctx.add_or_update_emu_output(out or '', err or '', int(exit_code), cmd_args)

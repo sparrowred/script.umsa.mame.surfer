@@ -1,0 +1,86 @@
+"""Run state of one emulator launch (``Emulation.emurun``)."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+from uuid import uuid4
+
+
+@dataclass
+class EmuRun:
+    """Run state of one launch: what to start and what the preparation found.
+
+    Filled by ``new_emurun``, then by ``rom_finder``, ``rom_cache``, the
+    extractors, ``LaunchPreparer`` and ``VgmPlayer``; ``Emulation`` starts it.
+
+    Attributes:
+        launch_id: Short id that ties the log lines of one launch together.
+        emulation_start: 0 normal, 1 watch (output captured), 2 fallback
+            (through the terminal command).
+        source: MAME driver source file; picks the Batocera system folder of
+            arcade sets.
+        set_clone: Set name of the parent of a clone, else ``None``.
+        disks: Disk rows of the set from umsa.db (``games.get_disks``).
+        zips: Found ROM zips; after a ROM cache copy the cached paths.
+        chds: Found CHDs; after a ROM cache copy the cached paths.
+        source_zips: The zips before the ROM cache copy.
+        source_chds: The CHDs before the ROM cache copy.
+        folder: Extraction folder of the set.
+        args: Emulator arguments: a list, or one string (a single file or
+            the MAME set name). ``None`` until a preparation sets them.
+        state_subdir: Save state folder of the set below MAME's state folder.
+        extract_files: File names of the extracted ROM zip; ``None`` when no
+            zip was extracted.
+        extractcd: Launch file of the extracted CHD (one-element list);
+            ``None`` when no CHD was extracted.
+        env: Environment of the emulator process; ``None`` = inherit.
+        hide_console: Start without a console window (Windows).
+        chd_directory_symlink: ``(path, st_dev, st_ino)`` of the CHD folder
+            link this launch created; only this launch removes it.
+    """
+
+    launch_id: str = ''
+    emulation_start: int = 0
+    working_dir: str = ''
+    swl_name: str | None = ''
+    set_name: str | None = ''
+    source: str | None = None
+    description: str | None = None
+    publisher: str | None = None
+    set_clone: str | None = None
+    disks: list = field(default_factory=list)
+    zips: list = field(default_factory=list)
+    chds: list = field(default_factory=list)
+    source_zips: list = field(default_factory=list)
+    source_chds: list = field(default_factory=list)
+    folder: str = ''
+    emu_exe: str = ''
+    args: Any = None
+    state_subdir: str | None = None
+    extract_files: list | None = None
+    extractcd: list | None = None
+    env: dict | None = None
+    hide_console: bool = False
+    chd_directory_symlink: tuple | None = None
+
+
+def new_emurun(actset, games, emulation_start, working_dir, launch_id=None) -> EmuRun:
+    """Return the run state of a launch of the selected set ``actset``.
+
+    ``games`` is the game repository (``DBMod.games``); without one the
+    clone name and the disks stay empty.
+    """
+
+    return EmuRun(
+        launch_id=launch_id or uuid4().hex[:8],
+        emulation_start=emulation_start,
+        working_dir=working_dir,
+        swl_name=actset.get('swl_name'),
+        set_name=actset.get('name'),
+        source=actset.get('source'),
+        description=actset.get('gamename'),
+        publisher=actset.get('publisher'),
+        set_clone=games.get_set_name(actset.get('clone')) if games else None,
+        disks=games.get_disks(actset.get('swl_name'), actset.get('name')) if games else [],
+    )

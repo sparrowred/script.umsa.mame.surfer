@@ -68,9 +68,9 @@ def _extracted_files(folder, launch_file):
 
 
 def extract_chd(emurun, chdman_exe, sleep=None, dialog=None, wait=None):
-    """Extract the first CHD of ``emurun`` into ``emurun['folder']``; return ``''``.
+    """Extract the first CHD of ``emurun`` into ``emurun.folder``; return ``''``.
 
-    A finished earlier extraction is reused. ``emurun['extractcd']`` gets the
+    A finished earlier extraction is reused. ``emurun.extractcd`` gets the
     files, launch file first (``.gdi`` for Dreamcast, else ``.cue``). Any
     failure removes the partial output.
 
@@ -87,9 +87,9 @@ def extract_chd(emurun, chdman_exe, sleep=None, dialog=None, wait=None):
     wait = resolve_wait(wait, sleep)
 
     log("UMSA Emu: starting chd extract", level='info')
-    folder = emurun['folder']
-    chd_name = os.path.basename(emurun['chds'][0])
-    if emurun['swl_name'] == 'dc':
+    folder = emurun.folder
+    chd_name = os.path.basename(emurun.chds[0])
+    if emurun.swl_name == 'dc':
         file_ext = '.gdi'
     else:
         file_ext = '.cue'
@@ -97,7 +97,7 @@ def extract_chd(emurun, chdman_exe, sleep=None, dialog=None, wait=None):
     if os.path.isdir(folder):
         extracted = _extracted_files(folder, launch_file)
         if extracted:
-            emurun['extractcd'] = extracted
+            emurun.extractcd = extracted
             return ""
         # Leftover without a launch file: extract again.
         log(f"UMSA Emu: removing incomplete chd folder {folder}", level='warning')
@@ -108,7 +108,7 @@ def extract_chd(emurun, chdman_exe, sleep=None, dialog=None, wait=None):
         # The folder gets its name only when chdman finished.
         with staged_dir(folder) as staging:
             proc = subprocess.Popen(
-                [chdman_exe, 'extractcd', '-i', emurun['chds'][0], '-o',
+                [chdman_exe, 'extractcd', '-i', emurun.chds[0], '-o',
                  os.path.join(staging, launch_file)],
                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                 **process_module.hidden_console_kwargs())
@@ -133,7 +133,7 @@ def extract_chd(emurun, chdman_exe, sleep=None, dialog=None, wait=None):
             if return_code != 0:
                 raise CHDExtractionError(
                     f"chdman extraction failed with exit code {return_code}")
-        emurun['extractcd'] = [launch_file]
+        emurun.extractcd = [launch_file]
         return ""
     except (CHDExtractionCancelled, ShutdownRequested, CHDExtractionError):
         raise

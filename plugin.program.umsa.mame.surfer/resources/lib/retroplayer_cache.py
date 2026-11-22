@@ -13,8 +13,8 @@ from typing import Any, Callable
 
 import xbmc
 import xbmcgui
-from emulator_launcher import new_emurun
 from umsa_core import ShutdownRequested
+from umsa_core.emurun import new_emurun
 from umsa_core.rom_cache import CacheCopyCancelled, cache_archives
 from umsa_core.rom_finder import EXTENSIONS, NONMAME
 from umsa_gui import error_notify
@@ -78,35 +78,35 @@ def prepare_playfile(ctx):
     """
 
     emurun = ctx.emulation.emurun
-    swl_name = emurun['swl_name']
+    swl_name = emurun.swl_name
 
     ctx.emu_dialog.update(10, tr(S.RUN_SEARCHING_ROMS))
     if swl_name in NONMAME:
         ctx.emulation.find_nonmame_roms()
     else:
         ctx.emulation.find_roms()
-    zips = emurun.get('zips') or []
-    chds = emurun.get('chds') or []
+    zips = emurun.zips or []
+    chds = emurun.chds or []
     xbmc.log(f"UMSA gui: retroplayer: zips={zips!r} chds={chds!r}", xbmc.LOGDEBUG)
     if not zips and not chds:
         return None
 
     if zips and needs_extraction(swl_name):
-        emurun['folder'] = ctx.cache_layout.extract_dir(
-            swl_name, emurun['set_name'], emurun.get('source'))
+        emurun.folder = ctx.cache_layout.extract_dir(
+            swl_name, emurun.set_name, emurun.source)
         error = ctx.emulation.extract_rom()
         if error:
             xbmc.log(f"UMSA gui: retroplayer: {error}", xbmc.LOGWARNING)
             return None
         files = sorted(
-            name for name in emurun.get('extract_files') or []
+            name for name in emurun.extract_files or []
             if name != GB64_INFO_FILE)
-        return os.path.join(emurun['folder'], files[0]) if files else None
+        return os.path.join(emurun.folder, files[0]) if files else None
 
     if ctx.rom_cache:
         cache_archives(emurun, ctx.cache_layout, ctx.emu_dialog, ctx.wait)
-        zips = emurun.get('zips') or []
-        chds = emurun.get('chds') or []
+        zips = emurun.zips or []
+        chds = emurun.chds or []
     return zips[0] if zips else chds[0]
 
 
@@ -119,7 +119,8 @@ def run_retroplayer(ctx):
         xbmc.log(f"UMSA gui: could not create emulator progress dialog: {error}",
                  xbmc.LOGWARNING)
 
-    ctx.emulation.emurun = new_emurun(ctx.actset, ctx.ggdb, 0, '')
+    ctx.emulation.emurun = new_emurun(
+        ctx.actset, ctx.ggdb.games if ctx.ggdb else None, 0, '')
     try:
         playfile = prepare_playfile(ctx)
     except ShutdownRequested:

@@ -1,4 +1,4 @@
-"""Fill the ``emurun`` dict of a launch: emulator, arguments, extracted files."""
+"""Fill the ``EmuRun`` of a launch: emulator, arguments, extracted files."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from pathlib import Path
 from umsa_core import log
 from umsa_core import process as process_module
 from umsa_core.cmdline import get_cmd_line_options
+from umsa_core.emurun import EmuRun
 from umsa_core.rom_cache import CacheLayout, cache_archives
 from umsa_core.rom_finder import NONMAME
 from umsa_core.savestates import state_subdir
@@ -76,13 +77,14 @@ def _remove_directory_link(link_path, info) -> None:
         os.unlink(link_path)
 
 
-def _remove_owned_symlink(emurun: dict) -> None:
+def _remove_owned_symlink(emurun: EmuRun) -> None:
     """Remove this run's temporary link unless its path has been replaced."""
 
-    owned = emurun.pop("_chd_directory_symlink", None)
+    owned = emurun.chd_directory_symlink
+    emurun.chd_directory_symlink = None
     if owned is None:
         return
-    launch_id = emurun.get("launch_id", "unknown")
+    launch_id = emurun.launch_id or "unknown"
     link_path, device, inode = owned
     try:
         info = os.lstat(link_path)
@@ -133,7 +135,7 @@ def update_dialog(dialog, percent, msg):
 
 
 class LaunchPreparer:
-    """Prepare the ``emurun`` dict for MAME, eXoDOS, MARP and other emulators.
+    """Prepare the ``EmuRun`` of a launch for MAME, eXoDOS, MARP and other emulators.
 
     The ``find_*``/``extract_*`` callables can be replaced (tests); ``None``
     uses the Core functions.
@@ -195,17 +197,17 @@ class LaunchPreparer:
             from umsa_core.rom_finder import find_nonmame_roms
             find_nonmame = find_nonmame_roms
         find_nonmame(emurun, self.nonmame, alt)
-        emurun['args'] = []
-        script = emurun.get('emu_exe')
+        emurun.args = []
+        script = emurun.emu_exe
         if process_module.is_windows() and script:
             # cmd may read "/eXoDOS" of a mixed path as a switch; the
             # scripts use paths relative to their own folder.
             script = ntpath.normpath(script)
-            emurun['emu_exe'] = script
-            emurun['working_dir'] = ntpath.dirname(script)
-            emurun['emulation_start'] = 0
+            emurun.emu_exe = script
+            emurun.working_dir = ntpath.dirname(script)
+            emurun.emulation_start = 0
         else:
-            emurun['emulation_start'] = 2
+            emurun.emulation_start = 2
 
     def prepare_marp_run(self, emurun, emu_infos):
         """Prepare ``emurun`` for a MARP replay; downloads the ``.inp`` file.
@@ -213,30 +215,30 @@ class LaunchPreparer:
         Without ``input_directory`` in mame.ini the file goes to MAME's
         default ``inp`` folder below the MAME working folder.
         """
-        emurun['emu_exe'] = self.mame_exe
+        emurun.emu_exe = self.mame_exe
         input_dir = (self.mame_ini.get('input_directory')
                      or os.path.join(self.mame_dir, 'inp'))
         inp_file = marp_download(emu_infos['marp_dl'], input_dir)
-        emurun['args'] = [
+        emurun.args = [
             emu_infos['set_name'], "-playback", inp_file, "-exit_after_playback"]
 
     def prepare_mame_run(self, emurun, ggdb, actset, dialog=None):
-        """Set ``emurun['args']`` and ``state_subdir`` for MAME and the set ``actset``."""
-        emurun['emu_exe'] = self.mame_exe
+        """Set ``emurun.args`` and ``state_subdir`` for MAME and the set ``actset``."""
+        emurun.emu_exe = self.mame_exe
         if actset['swl_name'] == 'mame':
-            emurun['args'] = actset['name']
+            emurun.args = actset['name']
         elif actset['swl_name'].startswith('gb64_'):
             filename = os.path.join(
                 self.nonmame['gb64'], 'Games', actset['name'] + '.zip')
-            emurun['args'] = [
+            emurun.args = [
                 'c64p', f"-{actset['swl_name'][-4:]}", filename]
         else:
             if dialog is not None:
                 dialog.update(20, 'create swl options...')
-            emurun['args'] = get_cmd_line_options(
+            emurun.args = get_cmd_line_options(
                 ggdb.games, actset['id'], actset['name'],
                 actset['machine_name'], actset['swl_name'])
-        emurun['state_subdir'] = state_subdir(actset, emurun['args'])
+        emurun.state_subdir = state_subdir(actset, emurun.args)
 
     def demul(self, emurun):
         """Set the Demul arguments ``-run=[dc,naomi,awave,...] -rom=``.
@@ -245,13 +247,13 @@ class LaunchPreparer:
         """
         err = ''
         params = []
-        if emurun['swl_name'] == 'dc' and emurun['chds']:
-            params.extend(['-run=dc', f'-image={emurun["chds"][0]}'])
+        if emurun.swl_name == 'dc' and emurun.chds:
+            params.extend(['-run=dc', f'-image={emurun.chds[0]}'])
         else:
             # The -listroms section of the set is the -run= value.
             try:
                 listroms = subprocess.check_output(
-                    [emurun['emu_exe'], '-listroms'],
+                    [emurun.emu_exe, '-listroms'],
                     timeout=DEMUL_LISTROMS_TIMEOUT,
                     encoding='utf-8', errors='replace',
                     **process_module.hidden_console_kwargs())
@@ -259,17 +261,17 @@ class LaunchPreparer:
                 log(f"UMSA Emu run_emulator: demul -listroms failed: {error}",
                     level='warning')
                 return "Error running Demul -listroms"
-            section = _demul_section(listroms, emurun['set_name'])
+            section = _demul_section(listroms, emurun.set_name)
             if section == "Atomiswave":
                 section = "awave"
             if section is not None:
                 params.extend([
                     f'-run={section.lower()}',
-                    f'-rom={emurun["set_name"]}'
+                    f'-rom={emurun.set_name}'
                 ])
             else:
                 err = "Can't find rom in Demul's rom list."
-        emurun['args'] = params
+        emurun.args = params
         return err
 
     def fsuae(self, emurun):
@@ -282,22 +284,21 @@ class LaunchPreparer:
         params = []
         models = {'amigaaga_flop': "A1200", 'cd32': "CD32", 'cdtv': "CDTV"}
         try:
-            params.append("--amiga_model={}".format(models[emurun['swl_name']]))
+            params.append(f"--amiga_model={models[emurun.swl_name]}")
         except KeyError:
             params.append('--amiga_model=A500')
-        if emurun['chds'] and emurun['chds'][0]:
-            params.append('--cdrom-drive-0={}'.format(emurun['chds'][0]))
+        if emurun.chds and emurun.chds[0]:
+            params.append(f'--cdrom-drive-0={emurun.chds[0]}')
         else:
-            params.append('--floppies_dir={}'.format(emurun['folder']))
-            for count, file_name in enumerate(emurun.get('extract_files', [])):
+            params.append(f'--floppies_dir={emurun.folder}')
+            for count, file_name in enumerate(emurun.extract_files or []):
                 # All images, so switching disks in fs-uae is available.
-                params.append('--floppy_image_{}={}'.format(
-                    count, os.path.join(emurun['folder'], file_name)))
+                image = os.path.join(emurun.folder, file_name)
+                params.append(f'--floppy_image_{count}={image}')
                 # FS-UAE has up to 4 floppy drives.
                 if count <= 3:
-                    params.append('--floppy_drive_{}={}'.format(
-                        count, os.path.join(emurun['folder'], file_name)))
-        emurun['args'] = params
+                    params.append(f'--floppy_drive_{count}={image}')
+        emurun.args = params
 
     def _prepare_chd_directory_symlink(self, emurun):
         """Link the CHD folder beside the ROM ZIP if needed; return the link or ``None``.
@@ -309,10 +310,10 @@ class LaunchPreparer:
             OSError: When a file is missing or another path is in the way.
         """
 
-        launch_id = emurun.get("launch_id", "unknown")
-        chds = emurun.get('chds') or []
-        zips = emurun.get('zips') or []
-        if 'extractcd' in emurun:
+        launch_id = emurun.launch_id or "unknown"
+        chds = emurun.chds or []
+        zips = emurun.zips or []
+        if emurun.extractcd is not None:
             log(
                 f"UMSA Emu: launch={launch_id} CHD symlink skipped: "
                 "CHD was extracted",
@@ -367,7 +368,7 @@ class LaunchPreparer:
 
         _create_directory_link(source_dir, link_path)
         info = os.lstat(link_path)
-        emurun["_chd_directory_symlink"] = (
+        emurun.chd_directory_symlink = (
             str(link_path), info.st_dev, info.st_ino)
         log(
             f"UMSA Emu: launch={launch_id} created temporary CHD symlink "
@@ -391,25 +392,25 @@ class LaunchPreparer:
         ret_val = True
         update_dialog(dialog, 10, 'searching roms/chds...')
 
-        emurun['folder'] = self.cache_layout.extract_dir(
-            emurun['swl_name'], emurun['set_name'], emurun.get('source'))
-        emurun['emu_exe'] = emu_infos['exe']
-        emurun['working_dir'] = emu_infos['dir']
+        emurun.folder = self.cache_layout.extract_dir(
+            emurun.swl_name, emurun.set_name, emurun.source)
+        emurun.emu_exe = emu_infos['exe']
+        emurun.working_dir = emu_infos['dir']
         if 'mode' in emu_infos:
-            emurun['emulation_start'] = emu_infos['mode']
+            emurun.emulation_start = emu_infos['mode']
 
-        launch_id = emurun.get("launch_id", "unknown")
+        launch_id = emurun.launch_id or "unknown"
         log(
             f'UMSA Emu: launch={launch_id} preparing emulator='
             f'{emu_infos.get("name", "")!r} exe={emu_infos.get("exe", "")!r} '
-            f'swl={emurun["swl_name"]!r} set={emurun["set_name"]!r} '
-            f'mode={emurun.get("emulation_start")} '
+            f'swl={emurun.swl_name!r} set={emurun.set_name!r} '
+            f'mode={emurun.emulation_start} '
             f'extract={not emu_infos.get("zip", False)}',
             level='debug',
         )
         log(
             f'UMSA Emu: launch={launch_id} searching for non-MAME source '
-            f'{emurun["swl_name"]!r}',
+            f'{emurun.swl_name!r}',
             level='debug',
         )
         find_nonmame = self._find_nonmame_roms
@@ -420,14 +421,14 @@ class LaunchPreparer:
         if find_roms_func is None:
             from umsa_core.rom_finder import find_roms
             find_roms_func = find_roms
-        uses_mame_rompath = emurun['swl_name'] not in NONMAME
+        uses_mame_rompath = emurun.swl_name not in NONMAME
         if not uses_mame_rompath:
             find_nonmame(emurun, self.nonmame)
         else:
             find_roms_func(emurun, self.mame_ini.get('rompath', []))
 
-        zips = emurun.get('zips') or []
-        chds = emurun.get('chds') or []
+        zips = emurun.zips or []
+        chds = emurun.chds or []
         log(
             f"UMSA Emu: launch={launch_id} ROM/CHD search complete: "
             f"zips={zips!r} chds={chds!r}",
@@ -436,7 +437,7 @@ class LaunchPreparer:
         if not zips + chds:
             log(
                 f'UMSA Emu err: rom/chd not found; launch={launch_id} '
-                f'swl={emurun["swl_name"]!r} set={emurun["set_name"]!r}',
+                f'swl={emurun.swl_name!r} set={emurun.set_name!r}',
                 level='warning',
             )
             return False
@@ -470,47 +471,47 @@ class LaunchPreparer:
                 extract_chd_func(emurun, self.chdman_exe, sleep, dialog, wait)
             log(
                 f"UMSA Emu: launch={launch_id} extraction complete: "
-                f"extract_files={emurun.get('extract_files')!r} "
-                f"extractcd={emurun.get('extractcd')!r}",
+                f"extract_files={emurun.extract_files!r} "
+                f"extractcd={emurun.extractcd!r}",
                 level="debug",
             )
-            if emurun.get('extract_files'):
-                emurun['args'] = os.path.join(
-                    emurun['folder'], emurun['extract_files'][0])
-            elif 'extractcd' in emurun:
-                emurun['args'] = os.path.join(
-                    emurun['folder'], emurun['extractcd'][0])
+            if emurun.extract_files:
+                emurun.args = os.path.join(
+                    emurun.folder, emurun.extract_files[0])
+            elif emurun.extractcd is not None:
+                emurun.args = os.path.join(
+                    emurun.folder, emurun.extractcd[0])
         else:
             if self.rom_cache:
                 update_dialog(dialog, 20, 'caching roms/chds...')
                 cache_archives(emurun, self.cache_layout, dialog, wait)
-                zips = emurun.get('zips') or []
-                chds = emurun.get('chds') or []
+                zips = emurun.zips or []
+                chds = emurun.chds or []
             if zips and zips[0]:
-                emurun['args'] = zips[0]
+                emurun.args = zips[0]
             elif chds and chds[0]:
-                emurun['args'] = chds[0]
+                emurun.args = chds[0]
             log(
                 f"UMSA Emu: launch={launch_id} direct-start selected "
-                f"argument={emurun.get('args')!r}",
+                f"argument={emurun.args!r}",
                 level="debug",
             )
 
-        if emurun['swl_name'] == 'mame' and emu_infos.get('zip', False):
+        if emurun.swl_name == 'mame' and emu_infos.get('zip', False):
             try:
                 self._prepare_chd_directory_symlink(emurun)
             except OSError as error:
                 log(
                     f"UMSA Emu: launch={launch_id} CHD symlink preparation "
-                    f"failed for swl={emurun['swl_name']!r} "
-                    f"set={emurun['set_name']!r}: {error}",
+                    f"failed for swl={emurun.swl_name!r} "
+                    f"set={emurun.set_name!r}: {error}",
                     level="error",
                 )
                 raise
         else:
             reason = (
                 "software list is not mame"
-                if emurun['swl_name'] != 'mame'
+                if emurun.swl_name != 'mame'
                 else "extraction is enabled"
             )
             log(
@@ -525,7 +526,7 @@ class LaunchPreparer:
                 log(f"UMSA Emu ERROR: {err}", level='warning')
                 ret_val = False
         elif 'fs-uae-launcher' in exe_lower:
-            launcher_zips = emurun.get('zips') or []
+            launcher_zips = emurun.zips or []
             if not launcher_zips:
                 log(
                     f"UMSA Emu: launch={launch_id} fs-uae-launcher needs a zip, "
@@ -533,17 +534,17 @@ class LaunchPreparer:
                     level='warning',
                 )
                 return False
-            emurun['emulation_start'] = 2
-            emurun['args'] = ['--no-gui', '--config:amiga-model=A1200', launcher_zips[0]]
+            emurun.emulation_start = 2
+            emurun.args = ['--no-gui', '--config:amiga-model=A1200', launcher_zips[0]]
         elif 'fs-uae' in exe_lower:
             self.fsuae(emurun)
 
         log(
             f"UMSA Emu: launch={launch_id} preparation complete: "
             f"emulator={emu_infos.get('name', '')!r} "
-            f"exe={emurun.get('emu_exe')!r} "
-            f"working_dir={emurun.get('working_dir')!r} "
-            f"args={emurun.get('args')!r} success={ret_val}",
+            f"exe={emurun.emu_exe!r} "
+            f"working_dir={emurun.working_dir!r} "
+            f"args={emurun.args!r} success={ret_val}",
             level="debug",
         )
         return ret_val

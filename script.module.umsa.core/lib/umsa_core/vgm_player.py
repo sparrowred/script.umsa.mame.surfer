@@ -258,17 +258,14 @@ class VgmPlayer:
             # SDL builds (Linux, macOS): no display needed. The Windows OSD of
             # the official mame.exe does not know the option and MAME ends.
             vgm_args[:0] = ['-videodriver', 'dummy']
-        emurun.update({
-            'args': vgm_args,
-            'emu_exe': self.vgmplay_exe or self.mame_exe,
-            'emulation_start': 0,
-            'working_dir': self.mame_dir,
-            'hide_console': True,
-            'env': self._vgm_process_env(
-                vgm_port_env, FADE_OUT_SECONDS if fade_out else None,
-                self.vgm_token),
-        })
-        return vgm_args, emurun['env']
+        emurun.args = vgm_args
+        emurun.emu_exe = self.vgmplay_exe or self.mame_exe
+        emurun.emulation_start = 0
+        emurun.working_dir = self.mame_dir
+        emurun.hide_console = True
+        emurun.env = self._vgm_process_env(
+            vgm_port_env, FADE_OUT_SECONDS if fade_out else None, self.vgm_token)
+        return vgm_args, emurun.env
 
     def play_random_vgm_thread(self, emurun, textinfo=None, db_path=None,
                                find_roms_func=None, run_func=None,
@@ -340,19 +337,19 @@ class VgmPlayer:
                                 level='warning')
                             break
                     random_vgm = candidates.popleft()
-                emurun['swl_name'] = 'vgmplay'
-                emurun['set_name'] = random_vgm['name']
+                emurun.swl_name = 'vgmplay'
+                emurun.set_name = random_vgm['name']
                 if find_roms_func:
                     find_roms_func(emurun, self.rom_paths)
                 else:
                     from umsa_core.rom_finder import find_roms
                     find_roms(emurun, self.rom_paths)
-                if not emurun['zips']:
+                if not emurun.zips:
                     if note_unplayable(
                             f"UMSA Emu: play random vgm - {random_vgm['name']}.zip not found"):
                         break
                     continue
-                vgm_zipfile = emurun['zips'][0]
+                vgm_zipfile = emurun.zips[0]
                 try:
                     with ZipFile(vgm_zipfile) as archive:
                         vgm_tracklist = archive.namelist()
