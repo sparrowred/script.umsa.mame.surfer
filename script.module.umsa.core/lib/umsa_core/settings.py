@@ -147,6 +147,11 @@ def _is_windows(platform):
     return platform.lower().startswith(("win", "nt"))
 
 
+def _is_macos(platform):
+    """Return whether ``platform`` names macOS."""
+    return platform.lower().startswith(("darwin", "macos"))
+
+
 def resolve_mame_setup(mame_exe, mame_ini="", working_dir="", *,
                        platform, home, isfile=os.path.isfile):
     """Return ``(mame_ini, working_dir)`` MAME is started with.
@@ -154,7 +159,8 @@ def resolve_mame_setup(mame_exe, mame_ini="", working_dir="", *,
     A configured value always wins. Otherwise:
     1. ``mame.ini`` next to the executable (portable install, the usual case
        on Windows) -> the executable folder is the working directory;
-    2. on Linux/macOS ``~/.mame/mame.ini`` (distribution packages) -> ``~/.mame``;
+    2. on macOS ``~/Library/Application Support/mame/mame.ini``, then on
+       Linux/macOS ``~/.mame/mame.ini`` (distribution packages) -> that folder;
     3. no ini found -> no ini, the executable folder is the working directory.
     """
 
@@ -164,10 +170,15 @@ def resolve_mame_setup(mame_exe, mame_ini="", working_dir="", *,
     if candidate and isfile(candidate):
         found_ini = candidate
     elif not _is_windows(platform) and home:
-        dot_mame = os.path.join(home, ".mame")
-        candidate = os.path.join(dot_mame, "mame.ini")
-        if isfile(candidate):
-            found_ini, found_dir = candidate, dot_mame
+        folders = [os.path.join(home, ".mame")]
+        if _is_macos(platform):
+            # MAME's SDL INI_PATH on macOS checks this folder first.
+            folders.insert(0, os.path.join(home, "Library", "Application Support", "mame"))
+        for folder in folders:
+            candidate = os.path.join(folder, "mame.ini")
+            if isfile(candidate):
+                found_ini, found_dir = candidate, folder
+                break
 
     ini = mame_ini or found_ini
     if working_dir:

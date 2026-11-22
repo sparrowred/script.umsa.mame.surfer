@@ -99,6 +99,9 @@ def root_key_for_path(root_path: str) -> str:
     normalized = normalized.rstrip(os.sep)
     if os.altsep:
         normalized = normalized.rstrip(os.altsep)
+    # Windows paths are case-insensitive; a no-op on POSIX, so the keys
+    # stored on Linux stay valid.
+    normalized = os.path.normcase(normalized)
 
     key = hashlib.sha256(normalized.encode('utf-8', errors='replace')).hexdigest()
     if len(_ROOT_KEYS) >= _ROOT_KEYS_MAX and root_path not in _ROOT_KEYS:

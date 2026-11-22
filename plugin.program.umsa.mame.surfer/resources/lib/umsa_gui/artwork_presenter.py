@@ -4,7 +4,7 @@ The module resolves the artwork of the selected software (Core helpers do the
 path resolution) and fills the skin controls that show it.
 """
 
-import os
+import re
 import traceback
 from dataclasses import dataclass
 
@@ -89,13 +89,15 @@ def create_gui_element_from_snap(set_info, image, art_type='unset'):
     """Return a Kodi list item for a snapshot."""
 
     if image:
-        dir_split = os.path.dirname(image).split('/')
+        # Windows paths use "\", artwork URLs and POSIX paths "/".
+        parts = re.split(r'[\\/]', image)
+        dir_split = parts[:-1]
         if len(dir_split) < 2:
             art = art_type
         else:
             art = dir_split[-2]
             if art == set_info['swl_name']:
-                art = os.path.basename(image)[:-4]
+                art = parts[-1][:-4]
     else:
         art = art_type
 

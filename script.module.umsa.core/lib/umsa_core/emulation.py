@@ -7,7 +7,6 @@ import os
 import shlex
 import subprocess
 import traceback
-from platform import platform
 from threading import Event, Lock, Thread, current_thread
 from time import monotonic
 
@@ -54,7 +53,6 @@ from umsa_core.vgm_player import (
 )
 from umsa_core.vgm_socket import VgmSocketServer
 
-PLATFORM = platform()
 CHD_PROCESS_STOP_TIMEOUT = 2
 # stop_vgm(): seconds the VGM workers get to end after the stop request, and
 # after the kill that follows when they did not.
@@ -75,12 +73,13 @@ VOLUME_COMMANDS = (b'volume_up', b'volume_down')
 def parse_mame_ini(ini_file):
     """Return the ``path`` (lists) and ``directory`` options of mame.ini.
 
-    ``$HOME`` is expanded; a missing or unreadable file gives ``{}``.
+    ``$HOME`` is expanded; an undecodable byte becomes U+FFFD; a missing or
+    unreadable file gives ``{}``.
     """
 
     mame_ini = {}
     try:
-        with open(ini_file, 'r', encoding='utf-8') as fobj:
+        with open(ini_file, 'r', encoding='utf-8', errors='replace') as fobj:
             for line in fobj:
                 line = line.strip()
                 if len(line) == 0:

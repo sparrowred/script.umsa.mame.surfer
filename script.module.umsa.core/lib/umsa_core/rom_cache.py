@@ -8,9 +8,10 @@ MARP replays and the eXoDOS launcher never use the cache.
 import os
 import shutil
 from contextlib import contextmanager
-from time import monotonic
+from time import monotonic, sleep
 
 from umsa_core import log
+from umsa_core import process as process_module
 from umsa_core.abort import ShutdownRequested, resolve_wait
 
 COPY_BLOCK_SIZE = 1024 * 1024
@@ -21,6 +22,10 @@ PART_SUFFIX = '.part'
 ARCHIVE_ROOT = 'roms'
 # Batocera system folder of everything the mapping does not know.
 DEFAULT_SYSTEM = os.path.join('mame', 'roms')
+# Windows: a virus scanner or the indexer often holds a file that was just
+# written, and renaming it (or its folder) fails for a moment.
+RENAME_ATTEMPTS = 5
+RENAME_RETRY_SECONDS = 0.1
 
 
 class CacheCopyCancelled(Exception):
@@ -69,6 +74,19 @@ class CacheLayout:
         return os.path.join(base, os.path.basename(filename))
 
 
+def _rename(move, source, target):
+    """Run ``move(source, target)``; on Windows retry a ``PermissionError`` a few times."""
+
+    for attempt in range(RENAME_ATTEMPTS):
+        try:
+            move(source, target)
+            return
+        except PermissionError:
+            if not process_module.is_windows() or attempt == RENAME_ATTEMPTS - 1:
+                raise
+            sleep(RENAME_RETRY_SECONDS)
+
+
 @contextmanager
 def staged_dir(folder):
     """Fill a new cache folder so that it only ever exists completely.
@@ -85,7 +103,7 @@ def staged_dir(folder):
     os.makedirs(staging)
     try:
         yield staging
-        os.rename(staging, folder)
+        _rename(os.rename, staging, folder)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
@@ -156,7 +174,7 @@ def copy_to_cache(src, dst, dialog=None, wait=None):
                 if wait(1):
                     raise ShutdownRequested('shutdown during cache copy')
         shutil.copystat(src, part)
-        os.replace(part, dst)
+        _rename(os.replace, part, dst)
     except BaseException:
         _remove_part(part)
         raise

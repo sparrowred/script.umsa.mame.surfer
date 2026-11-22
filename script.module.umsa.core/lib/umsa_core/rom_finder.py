@@ -1,9 +1,7 @@
 """Find the ROM zips and CHDs of a set in the MAME rompath or the non-MAME folders."""
 
 import os
-from platform import platform
 
-PLATFORM = platform()
 NONMAME = ('exodos', 'gb64_quik', 'gb64_cart', 'gb64_cass', 'gb64_flop', 'whdload_games', 'whdload_demos')
 EXTENSIONS = {
     'snes': '.sfc',
