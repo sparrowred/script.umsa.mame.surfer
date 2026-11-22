@@ -208,7 +208,7 @@ class ExodosScanner:
         # like a valid empty result.
         try:
             exodos_sets, exodos_sets_names = self._load_sets()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - any failure aborts the scan, logged and counted
             log(f"UMSA exodos scan: cannot load exodos set mapping: {exc}",
                 level='error')
             summary['aborted'] = True
@@ -236,7 +236,7 @@ class ExodosScanner:
                     exodos_xml = archive.read(
                         'xml/all/MS-DOS.xml').decode('utf-8', 'ignore')
                 parsed = parse_exodos_metadata(exodos_xml, exodos_sets_names)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - an unreadable metadata archive aborts the scan, logged and counted
                 log(f"UMSA support: exodos: cannot read or parse MS-DOS.xml: "
                     f"{exc}", level='error')
                 self._report(what='exodos metadata failed', percent=0)
@@ -289,7 +289,7 @@ class ExodosScanner:
                 artwork = scan_exodos_artwork(
                     exodos_path, exodos_sets, art_repo, self._report,
                     is_cancelled=artwork_cancelled)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - artwork phase failure is logged and counted; the metadata stays
                 # The metadata stays; the scan must not look complete.
                 log(f"UMSA exodos scan: artwork phase failed: {exc}",
                     level='error')

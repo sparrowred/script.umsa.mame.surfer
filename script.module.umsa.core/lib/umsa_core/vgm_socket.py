@@ -150,12 +150,12 @@ class VgmSocketServer:
         """Log one message; a failing logger never raises."""
         try:
             self._logger(message, level=level)
-        except Exception:
+        except Exception:  # noqa: BLE001 - a failing logger must never raise
             if self._logger is log:
                 return
             try:
                 log(message, level=level)
-            except Exception:
+            except Exception:  # noqa: BLE001 - a failing logger must never raise
                 return
 
     def _log_socket_error(self, operation: str, err: Exception):
@@ -189,7 +189,7 @@ class VgmSocketServer:
                 self._bound_port = port
                 self._log(f"UMSA VGM: listening on 127.0.0.1:{port}", level='debug')
                 return True
-            except Exception as err:
+            except OSError as err:
                 self._log(f"UMSA VGM: failed to start socket server: {err}", level='warning')
                 self._close_all()
                 return False
@@ -217,7 +217,7 @@ class VgmSocketServer:
             while time.monotonic() < deadline:
                 try:
                     process_exited = self._process_exited()
-                except Exception as err:
+                except Exception as err:  # noqa: BLE001 - foreign callback; any failure ends the wait
                     self._log(f"UMSA VGM: process exit check failed: {err}",
                               level='warning')
                     return False
@@ -230,7 +230,7 @@ class VgmSocketServer:
                 # Python 3.10; Kodi 20/21 on Windows/Xbox run 3.8.
                 except (socket.timeout, TimeoutError):
                     continue
-                except Exception as err:
+                except OSError as err:
                     self._log(f"UMSA VGM: accept failed: {err}", level='debug')
                     return False
 
@@ -257,7 +257,7 @@ class VgmSocketServer:
                     self._client = conn
                     try:
                         self._start_reader(conn, rest)
-                    except Exception as err:
+                    except Exception as err:  # noqa: BLE001 - thread start can fail in many ways; logged, connection dropped
                         self._log(f"UMSA VGM: reader start failed: {err}",
                                   level='warning')
                         self._close_client()
@@ -266,7 +266,7 @@ class VgmSocketServer:
         finally:
             try:
                 listener.settimeout(None)
-            except Exception as err:
+            except OSError as err:
                 self._log(f"UMSA VGM: could not restore listener timeout: "
                           f"{err}", level='warning')
 
@@ -290,7 +290,7 @@ class VgmSocketServer:
                 if not select.select([conn], [], [], remaining)[0]:
                     continue
                 data = conn.recv(LUA_HELLO_MAX_BYTES + 1 - len(buf))
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001 - reader thread; any failure ends the handshake and is logged
                 self._log_socket_error("hello read error", err)
                 return False, b''
             if not data:
@@ -330,7 +330,7 @@ class VgmSocketServer:
         if stop:
             try:
                 stop.set()
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001 - cleanup must not mask the original error
                 self._log(f"UMSA VGM: reader stop signal failed: {err}",
                           level='warning')
         stage = 'join'
@@ -338,7 +338,7 @@ class VgmSocketServer:
             thread.join(LUA_READER_JOIN_TIMEOUT)
             stage = 'state check'
             alive = thread.is_alive()
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001 - cleanup must not mask the original error
             self._log(f"UMSA VGM: reader thread {stage} failed: {err}",
                       level='warning')
             return
@@ -362,14 +362,14 @@ class VgmSocketServer:
             while not stop.is_set():
                 try:
                     readable = select.select([conn], [], [], LUA_READ_POLL_TIMEOUT)[0]
-                except Exception as err:
+                except Exception as err:  # noqa: BLE001 - reader thread; any failure ends the loop and is logged
                     self._log_socket_error("reader select error", err)
                     return
                 if not readable:
                     continue
                 try:
                     data = conn.recv(4096)
-                except Exception as err:
+                except Exception as err:  # noqa: BLE001 - reader thread; any failure ends the loop and is logged
                     self._log_socket_error("reader recv error", err)
                     return
                 if not data:
@@ -379,12 +379,12 @@ class VgmSocketServer:
                     self._log("UMSA VGM: log line too long, buffer dropped", level='warning')
                     buf = b''
             self._drain_buffer(conn, buf)
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001 - safety net of the reader thread
             self._log(f"UMSA VGM: reader loop error: {err}", level='warning')
         finally:
             try:
                 conn.close()
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001 - cleanup must not mask the original error
                 self._log_socket_error("reader close error", err)
 
     def _drain_buffer(self, conn, buf=b''):
@@ -393,14 +393,14 @@ class VgmSocketServer:
         while True:
             try:
                 readable = select.select([conn], [], [], 0)[0]
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001 - drain at shutdown; any failure ends it and is logged
                 self._log_socket_error("drain select error", err)
                 return logged
             if not readable:
                 return logged
             try:
                 data = conn.recv(4096)
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001 - drain at shutdown; any failure ends it and is logged
                 self._log_socket_error("drain recv error", err)
                 return logged
             if not data:
@@ -422,7 +422,7 @@ class VgmSocketServer:
         if self._frame_listener:
             try:
                 self._frame_listener(text)
-            except Exception as error:  # noqa: BLE001  (foreign callback must not stop the reader)
+            except Exception as error:  # noqa: BLE001 - foreign callback must not stop the reader
                 self._log(f'UMSA VGM: frame listener failed: {error}', level='debug')
         return True
 
@@ -447,7 +447,7 @@ class VgmSocketServer:
                 client.sendall(data)
                 self._log(f"UMSA VGM: command sent: {data!r}", level='debug')
                 return True
-            except Exception as err:
+            except OSError as err:
                 self._log(f"UMSA VGM: send failed: {err}", level='warning')
                 return False
 
@@ -460,7 +460,7 @@ class VgmSocketServer:
         """Close the client connection; the caller holds the lock."""
         try:
             self._stop_reader()
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001 - cleanup must not mask the original error
             self._log(f"UMSA VGM: client reader cleanup failed: {err}",
                       level='warning')
         client = self._client
@@ -476,7 +476,7 @@ class VgmSocketServer:
         """Close all sockets; the caller holds the lock."""
         try:
             self._close_client()
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001 - cleanup must not mask the original error
             self._log(f"UMSA VGM: client cleanup failed before listener "
                       f"close: {err}", level='warning')
         listener = self._listener
@@ -490,11 +490,11 @@ class VgmSocketServer:
         if shut_down:
             try:
                 sock.shutdown(socket.SHUT_RDWR)
-            except Exception as err:
+            except Exception as err:  # noqa: BLE001 - cleanup must not mask the original error
                 self._log_socket_error(f"{resource} shutdown failed", err)
         try:
             sock.close()
-        except Exception as err:
+        except Exception as err:  # noqa: BLE001 - cleanup must not mask the original error
             self._log(f"UMSA VGM: {resource} close failed: {err}",
                       level='warning')
 

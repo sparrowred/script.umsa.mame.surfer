@@ -242,7 +242,7 @@ def update(ctx, what, core_data_paths):  # noqa: C901, PLR0915 - one branch per 
         cancelled = _cancel_pressed(ctx.services.progress_dialog)
         try:
             ctx.services.progress_dialog.close()
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - a dialog that only shows progress
             xbmc.log(
                 f'UMSA gui: could not close scan progress dialog: {error}',
                 xbmc.LOGWARNING)

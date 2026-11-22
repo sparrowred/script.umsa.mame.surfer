@@ -196,7 +196,7 @@ def _cleanup_obsolete_units(art_repo, root_key, present_units, classify):
     present = {tuple(_split_unit(unit)) for unit in present_units}
     try:
         persisted = art_repo.list_scan_units(SOURCE, root_key)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - a failed cleanup is logged and returned as an error
         log(f"UMSA exodos artwork: cannot list existing units: {exc}",
             level='error')
         return {'removed': 0, 'error': f'list failed: {exc}'}
@@ -210,7 +210,7 @@ def _cleanup_obsolete_units(art_repo, root_key, present_units, classify):
 
     try:
         removed = art_repo.delete_scan_units(SOURCE, root_key, obsolete)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - a failed cleanup is logged and returned as an error
         log(f"UMSA exodos artwork: cannot remove obsolete units: {exc}",
             level='error')
         return {'removed': 0, 'error': f'delete failed: {exc}'}
@@ -257,7 +257,7 @@ def _scan_images(exodos_path, exodos_sets, art_repo, root_key,  # noqa: C901, PL
             level='error')
         try:
             art_repo.set_scan_unit_error(SOURCE, root_key, scan_unit, str(exc))
-        except Exception as status_exc:
+        except Exception as status_exc:  # noqa: BLE001 - error status is best effort; must not mask the original error
             log(f"UMSA exodos artwork: could not record error for unit "
                 f"'{scan_unit}': {status_exc}", level='error')
 
@@ -298,7 +298,7 @@ def _scan_images(exodos_path, exodos_sets, art_repo, root_key,  # noqa: C901, PL
             digest = md5sum(path)
             hashes[path] = digest
             title_hashes.add(digest)
-        except Exception as exc:
+        except OSError as exc:
             titles_complete = False
             result['errors'] += 1
             log(f"UMSA exodos artwork: cannot hash title screenshot "
@@ -341,7 +341,7 @@ def _scan_images(exodos_path, exodos_sets, art_repo, root_key,  # noqa: C901, PL
                  os.path.relpath(path, exodos_path) if exodos_path else path,
                  None)
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a failed unit is recorded and not published; the scan goes on
             # A partially collected unit is not published.
             failed_units.add(category)
             image_units.pop(category, None)
@@ -363,7 +363,7 @@ def _scan_images(exodos_path, exodos_sets, art_repo, root_key,  # noqa: C901, PL
             art_repo.replace_scan_unit(SOURCE, root_key, category, rows)
             result['units'] += 1
             result['rows'] += len(rows)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a failed unit is recorded; the scan goes on
             failed_units.add(category)
             record_error(category, exc)
 
@@ -425,7 +425,7 @@ def _scan_videosnaps(exodos_path, exodos_sets, art_repo, root_key,  # noqa: C901
             level='error')
         try:
             art_repo.set_scan_unit_error(SOURCE, root_key, scan_unit, str(exc))
-        except Exception as status_exc:
+        except Exception as status_exc:  # noqa: BLE001 - error status is best effort; must not mask the original error
             log(f"UMSA exodos artwork: could not record error for unit "
                 f"'{scan_unit}': {status_exc}", level='error')
 
@@ -470,7 +470,7 @@ def _scan_videosnaps(exodos_path, exodos_sets, art_repo, root_key,  # noqa: C901
                         (exodos_sets[matched], SOURCE, root_key, scan_unit,
                          VIDEOSNAP_TYPE, 'mp4', scan_unit, entry)
                     )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a damaged archive is recorded; the scan goes on
             record_error(scan_unit, exc)
             report_progress(int(count / maxno * 100) if maxno else 100, None)
             continue
@@ -493,7 +493,7 @@ def _scan_videosnaps(exodos_path, exodos_sets, art_repo, root_key,  # noqa: C901
             art_repo.replace_scan_unit(SOURCE, root_key, scan_unit, rows)
             result['units'] += 1
             result['rows'] += len(rows)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - a failed unit is recorded; the scan goes on
             record_error(scan_unit, exc)
         report_progress(int(count / maxno * 100) if maxno else 100, None)
 

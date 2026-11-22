@@ -241,14 +241,16 @@ def add_or_update_emu_output(ctx, out, err, exit_code, cmd_args):
                 no_emu_out = False
                 emu_out_item = ctx.view.getControl(TEXTLIST).getListItem(i)
                 break
-    except Exception:
+    except Exception as error:  # noqa: BLE001 - Kodi list access; the output window is optional
+        xbmc.log(f'UMSA gui: could not look up emulator output entry: {error}', xbmc.LOGWARNING)
         return
     if no_emu_out and (out or err):
         try:
             emu_out_item = xbmcgui.ListItem()
             emu_out_item.setLabel(tr(S.EMULATOR_OUTPUT))
             ctx.view.getControl(TEXTLIST).addItem(emu_out_item)
-        except Exception:
+        except Exception as error:  # noqa: BLE001 - Kodi list access; the output window is optional
+            xbmc.log(f'UMSA gui: could not add emulator output entry: {error}', xbmc.LOGWARNING)
             return
     try:
         cmd_str = ' '.join(cmd_args) if cmd_args else ''
@@ -257,10 +259,10 @@ def add_or_update_emu_output(ctx, out, err, exit_code, cmd_args):
         emu_out_item.setProperty(
             'text', f'cmd: {cmd_str}\nerr {exit_code}: {err}\nout: {out}')
         ctx.view.getControl(TEXTLIST).selectItem(ctx.view.getControl(TEXTLIST).size() - 1)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Kodi list access; the output window is optional
         xbmc.log(
             f'UMSA gui: could not update emulator output: {error}',
-            xbmc.LOGDEBUG)
+            xbmc.LOGWARNING)
 
 
 def notify_final_launch(ctx, notif_text, emu_name, mode):
@@ -270,21 +272,21 @@ def notify_final_launch(ctx, notif_text, emu_name, mode):
         try:
             ctx.services.emu_dialog.update(
                 90, f"{notif_text}\n{tr(S.RUN_SAVER_ACTIVE)}")
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - a dialog that only shows progress
             xbmc.log(
                 f'UMSA gui: could not update emulator dialog: {error}',
                 xbmc.LOGWARNING)
     else:
         try:
             ctx.services.emu_dialog.close()
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - a dialog that only shows progress
             xbmc.log(
                 f'UMSA gui: could not close emulator dialog: {error}',
                 xbmc.LOGWARNING)
         try:
             ctx.services.dialog.notification(tr(S.RUN_EMULATOR_STOPPED, emu_name), f'{notif_text}',
                                     xbmcgui.NOTIFICATION_INFO, 3000, False)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - Kodi notification at the end of the run; logged
             xbmc.log(
                 f'UMSA gui: could not show final launch notification: {error}',
                 xbmc.LOGWARNING)

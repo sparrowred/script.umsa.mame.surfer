@@ -116,19 +116,19 @@ class DBMod:
                         continue
                     try:
                         gdbc.execute(f"DETACH DATABASE '{alias}'")
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                         log(f"UMSA database open_db: could not detach "
                             f"'{alias}' schema during cleanup: {exc}",
                             level='error')
                 try:
                     gdbc.close()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                     log(f"UMSA database open_db: could not close umsa cursor "
                         f"during cleanup: {exc}", level='error')
             if gdb is not None:
                 try:
                     gdb.close()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                     log(f"UMSA database open_db: could not close umsa "
                         f"connection during cleanup: {exc}", level='error')
             raise
@@ -156,14 +156,14 @@ class DBMod:
         if gdbc is not None:
             try:
                 gdbc.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                 cleanup_failed = True
                 log(f"UMSA database close_umsa_db: could not close umsa "
                     f"cursor: {exc}", level='error')
         if gdb is not None:
             try:
                 gdb.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                 cleanup_failed = True
                 log(f"UMSA database close_umsa_db: could not close umsa "
                     f"connection: {exc}", level='error')
@@ -180,7 +180,7 @@ class DBMod:
 
         try:
             self.close_umsa_db()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
             log(f"UMSA database close: umsa cleanup failed: {exc}",
                 level='error')
 
@@ -196,14 +196,14 @@ class DBMod:
         if sdbc is not None:
             try:
                 sdbc.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                 cleanup_failed = True
                 log(f"UMSA database close: could not close status cursor: "
                     f"{exc}", level='error')
         if sdb is not None:
             try:
                 sdb.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                 cleanup_failed = True
                 log(f"UMSA database close: could not close status connection: "
                     f"{exc}", level='error')

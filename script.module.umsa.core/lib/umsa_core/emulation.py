@@ -568,7 +568,7 @@ class Emulation:
         log(f'UMSA Emu: stop vgm - {how} MAME vgmplay', level='debug')
         try:
             getattr(process, how)()
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - stop path; must not mask the original error, logged
             log(f'UMSA Emu: stop vgm - could not {how} MAME vgmplay: {error}',
                 level='warning')
 
@@ -587,7 +587,7 @@ class Emulation:
         self.playrandomvgm = False
         try:
             sent = self.send_vgmaction(b'exit')
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - stop path; falls back to terminate, logged
             log(f'UMSA Emu: stop vgm - exit command failed: {error}', level='warning')
             sent = False
         if not sent:
@@ -630,7 +630,7 @@ class Emulation:
         if connected:
             try:
                 self.send_vgmaction(b'exit')
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - stop path; falls back to terminate, logged
                 log(f'UMSA Emu: stop vgm - exit command failed: {error}', level='warning')
             steps.insert(0, (None, VGM_STOP_TIMEOUT))
         for how, wait_seconds in steps:

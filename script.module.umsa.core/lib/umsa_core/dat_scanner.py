@@ -219,7 +219,7 @@ class DatScanner:
         # like a valid empty result.
         try:
             all_sets, drivers = self._load_set_mapping()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - any failure aborts the scan, logged and counted
             log(f"UMSA dat scan: cannot load UMSA set mapping: {exc}",
                 level='error')
             summary['aborted'] = True
@@ -250,7 +250,7 @@ class DatScanner:
             finally:
                 try:
                     cursor.close()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                     log(f"UMSA dat scan: could not close table-init cursor: "
                         f"{exc}", level='error')
 
@@ -321,19 +321,19 @@ class DatScanner:
                     summary['errors'] += 1
                     try:
                         db_conn.rollback()
-                    except Exception as rollback_exc:
+                    except Exception as rollback_exc:  # noqa: BLE001 - cleanup must not mask the original error
                         log(f"UMSA dat scan: rollback after cancellation "
                             f"predicate failure on '{full_path}' also failed: "
                             f"{rollback_exc}", level='error')
                     break
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - a damaged DAT is logged and counted; the scan aborts after a rollback
                     log(f"UMSA dat scan: failed to read or parse '{full_path}': "
                         f"{exc}", level='error')
                     summary['aborted'] = True
                     summary['errors'] += 1
                     try:
                         db_conn.rollback()
-                    except Exception as rollback_exc:
+                    except Exception as rollback_exc:  # noqa: BLE001 - cleanup must not mask the original error
                         log(f"UMSA dat scan: rollback after failure on "
                             f"'{full_path}' also failed: {rollback_exc}",
                             level='error')
@@ -354,7 +354,7 @@ class DatScanner:
                     )
                     summary['published'] = True
                     self._report(what='publishing complete', percent=100)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - publish failure is logged and counted; the scan reports aborted
                     log(f"UMSA dat scan: publish failed: {exc}", level='error')
                     summary['aborted'] = True
                     summary['errors'] += 1
@@ -367,24 +367,24 @@ class DatScanner:
                 if staged_cur is not None:
                     try:
                         staged_cur.close()
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                         log(f"UMSA dat scan: could not close staging cursor: "
                             f"{exc}", level='error')
                 if repo is not None:
                     try:
                         repo.clear_staging()
                         db_conn.commit()
-                    except Exception as exc:
+                    except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                         log(f"UMSA dat scan: staging cleanup failed: {exc}",
                             level='error')
                         try:
                             db_conn.rollback()
-                        except Exception as rollback_exc:
+                        except Exception as rollback_exc:  # noqa: BLE001 - cleanup must not mask the original error
                             log(f"UMSA dat scan: rollback during staging "
                                 f"cleanup also failed: {rollback_exc}",
                                 level='error')
                 try:
                     db_conn.close()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                     log(f"UMSA dat scan: could not close DAT database "
                         f"connection: {exc}", level='error')

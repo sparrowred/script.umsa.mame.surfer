@@ -214,7 +214,7 @@ def _close_database(window):
 
     try:
         window.services.ggdb.close()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
         xbmc.log(f"UMSA gui: exit: could not close database: {exc}", xbmc.LOGERROR)
     set_frontend_running(False)
 
@@ -799,18 +799,18 @@ class UMSA(xbmcgui.WindowXMLDialog):
         if emulation is not None and (emulation.playvgm or emulation.playrandomvgm):
             try:
                 emulation.stop_vgm()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
                 xbmc.log(f"UMSA gui: exit: could not stop VGM playback: {exc}", xbmc.LOGERROR)
             try:
                 clear_vgm_info()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
                 xbmc.log(f"UMSA gui: exit: could not clear VGM info: {exc}", xbmc.LOGERROR)
 
         try:
             if self.services.scans is not None:
                 self.services.scans.state.request_stop()
                 xbmc.log('UMSA gui: exit: requested scan stop', xbmc.LOGDEBUG)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
             xbmc.log(f"UMSA gui: exit: could not request scan stop: {exc}", xbmc.LOGERROR)
 
         scan_alive = False
@@ -819,10 +819,10 @@ class UMSA(xbmcgui.WindowXMLDialog):
             if scan_thread and scan_thread.is_alive():
                 try:
                     scan_thread.join(timeout=5)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
                     xbmc.log(f"UMSA gui: exit: could not join scan thread: {exc}", xbmc.LOGERROR)
                 scan_alive = scan_thread.is_alive()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
             xbmc.log(f"UMSA gui: exit: could not inspect scan thread: {exc}", xbmc.LOGERROR)
 
         with _SCAN_LOCK:
@@ -862,7 +862,7 @@ def main():
         # end and with it the Kodi shutdown
         try:
             gui.release_resources()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
             xbmc.log(f"UMSA gui: cleanup after the window closed failed: {exc}",
                      xbmc.LOGERROR)
         # also covers windows closed without exit() (e.g. failed first start);

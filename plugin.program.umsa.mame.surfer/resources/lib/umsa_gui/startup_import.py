@@ -39,7 +39,7 @@ def run_startup_import(ctx):
 
     try:
         result = ctx.services.ggdb.run_legacy_import()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - reported to the user
         xbmc.log(f"UMSA gui: legacy import failed: {exc}", xbmc.LOGERROR)
         ctx.services.dialog.notification(
             tr(S.IMPORT_TITLE), tr(S.IMPORT_FAILED_RETRY),

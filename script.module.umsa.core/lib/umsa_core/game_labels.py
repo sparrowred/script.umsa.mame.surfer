@@ -43,12 +43,12 @@ def make_time_nice(timestamp, now=None):
         try:
             timestamp_seconds = time.mktime(time.strptime(str(timestamp), "%Y-%m-%d %H:%M"))
             elapsed = int(time.time() - timestamp_seconds)
-        except Exception:
+        except (ValueError, OverflowError, OSError):
             return ''
     else:
         try:
             elapsed = int(timestamp)
-        except Exception:
+        except (TypeError, ValueError, OverflowError):
             return ''
 
     elapsed = max(elapsed, 0)

@@ -9,7 +9,7 @@ import xbmc
 try:
     from pdf import play_pdf
     KODIPDF = True
-except Exception:
+except Exception:  # noqa: BLE001 - a broken optional plugin must not stop the start
     KODIPDF = False
     play_pdf = None
 

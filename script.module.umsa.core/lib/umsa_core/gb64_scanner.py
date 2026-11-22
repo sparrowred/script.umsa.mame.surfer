@@ -169,13 +169,13 @@ class GB64Scanner:
             finally:
                 try:
                     cursor.close()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                     log(f"UMSA gb64 scan: could not close UMSA mapping "
                         f"cursor: {exc}", level='error')
         finally:
             try:
                 gdb.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                 log(f"UMSA gb64 scan: could not close UMSA mapping "
                     f"connection: {exc}", level='error')
 
@@ -338,7 +338,7 @@ class GB64Scanner:
 
         try:
             gb64_sets, gb64_name = self._load_mappings()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001 - any failure aborts the scan, logged and counted
             log(f"UMSA gb64 scan: cannot load gb64 set mapping: {exc}",
                 level='error')
             summary['aborted'] = True
@@ -417,7 +417,7 @@ class GB64Scanner:
                     art_repo.replace_scan_unit(
                         SOURCE, root_key, COVER_UNIT, cover_rows)
                     summary['covers'] = len(cover_rows)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - failure is logged, counted and recorded; the scan goes on
                     log(f"UMSA gb64 scan: could not write covers: {exc}",
                         level='error')
                     summary['errors'] += 1
@@ -456,7 +456,7 @@ class GB64Scanner:
                     with self._open_zip(zip_path) as archive:
                         raw = archive.read('VERSION.NFO')
                     nfo = parse_version_nfo(raw.decode('utf-8', 'ignore'))
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - a damaged archive is logged, counted and recorded; the scan goes on
                     log(f"UMSA gb64 scan: cannot read '{zip_path}': {exc}",
                         level='error')
                     summary['errors'] += 1
@@ -471,7 +471,7 @@ class GB64Scanner:
                     dat_repo.replace_origin_for_set(
                         ORIGIN_GB64, set_id, DAT_FILE, nfo.entry)
                     summary['dat'] += 1
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - failure is logged, counted and recorded; the scan goes on
                     log(f"UMSA gb64 scan: could not store metadata for "
                         f"'{setname}': {exc}", level='error')
                     summary['errors'] += 1
@@ -504,7 +504,7 @@ class GB64Scanner:
                     art_repo.replace_scan_unit(SOURCE, root_key, unit, rows)
                     summary['artwork'] += 1
                     summary['processed'] += 1
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - failure is logged, counted and recorded; the scan goes on
                     log(f"UMSA gb64 scan: could not store artwork for '{unit}': "
                         f"{exc}", level='error')
                     summary['errors'] += 1
@@ -523,7 +523,7 @@ class GB64Scanner:
                 try:
                     summary['legacy_cleaned'] = art_repo.delete_scan_unit(
                         SOURCE, root_key, LEGACY_SCREENSHOT_UNIT)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - failure is logged and counted; the scan goes on
                     log(f"UMSA gb64 scan: could not retire legacy screenshot "
                         f"unit: {exc}", level='error')
                     summary['errors'] += 1
@@ -548,13 +548,13 @@ class GB64Scanner:
             if art_conn is not None:
                 try:
                     art_conn.close()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                     log(f"UMSA gb64 scan: could not close artwork database "
                         f"connection: {exc}", level='error')
             if dat_conn is not None:
                 try:
                     dat_conn.close()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                     log(f"UMSA gb64 scan: could not close DAT database "
                         f"connection: {exc}", level='error')
 
@@ -583,7 +583,7 @@ class GB64Scanner:
         finally:
             try:
                 cursor.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                 log(f"UMSA gb64 scan: could not close DAT schema cursor: "
                     f"{exc}", level='error')
         conn.commit()
@@ -600,7 +600,7 @@ class GB64Scanner:
         finally:
             try:
                 cursor.close()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                 log(f"UMSA gb64 scan: could not close artwork schema cursor: "
                     f"{exc}", level='error')
         conn.commit()
@@ -652,6 +652,6 @@ class GB64Scanner:
 
         try:
             art_repo.set_scan_unit_error(SOURCE, root_key, unit, str(exc))
-        except Exception as status_exc:
+        except Exception as status_exc:  # noqa: BLE001 - error status is best effort; must not mask the original error
             log(f"UMSA gb64 scan: could not record error status for '{unit}': "
                 f"{status_exc}", level='error')

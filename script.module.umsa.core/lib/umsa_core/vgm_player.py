@@ -139,7 +139,7 @@ class VgmPlayer:
         if self.vgm_info_callback:
             try:
                 self.vgm_info_callback(message)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - foreign callback; must not stop the player
                 log(f'UMSA Emu: VGM info callback failed: {error}', level='warning')
 
     def vgm_status(self, remaining_seconds):
@@ -201,7 +201,7 @@ class VgmPlayer:
         if self.vgm_stopped_callback:
             try:
                 self.vgm_stopped_callback()
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - foreign callback; must not stop the player
                 log(f'UMSA Emu: VGM stopped callback failed: {error}', level='warning')
 
     def begin_vgm_playback(self):
@@ -400,7 +400,7 @@ class VgmPlayer:
                 if textinfo:
                     try:
                         textinfo.setLabel(vgm_nice)
-                    except Exception as error:
+                    except Exception as error:  # noqa: BLE001 - Kodi label update; the playback goes on
                         log(f'UMSA Emu: VGM label update failed: {error}', level='debug')
                 if not keep_playing():
                     # Stopped while this track was prepared.

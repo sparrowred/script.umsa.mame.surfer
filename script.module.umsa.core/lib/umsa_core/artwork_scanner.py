@@ -429,7 +429,7 @@ class ArtworkScanner:
                         log(f"UMSA artwork scan: cancelled while waiting to "
                             f"retry listing {what} '{path}'", level='warning')
                         return None
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - a folder that cannot be listed is logged and skipped
                     last_exc = exc
                     break
 
@@ -619,7 +619,7 @@ class ArtworkScanner:
                     msg = f"software list '{swl_name}' missing"
                     try:
                         repo.set_scan_unit_error(src, rkey, urel, msg, db_cursor=dbc)
-                    except Exception as status_exc:
+                    except Exception as status_exc:  # noqa: BLE001 - error status is best effort; must not mask the original error
                         log(f"UMSA artwork scan: could not record error status "
                             f"for unit '{urel}': {status_exc}", level='error')
                     continue
@@ -628,7 +628,7 @@ class ArtworkScanner:
                 # on resume.
                 try:
                     repo.set_scan_unit_running(src, rkey, urel, db_cursor=dbc)
-                except Exception as status_exc:
+                except Exception as status_exc:  # noqa: BLE001 - running marker is best effort; logged
                     log(f"UMSA artwork scan: could not mark unit '{urel}' as "
                         f"running: {status_exc}", level='warning')
 
@@ -645,7 +645,7 @@ class ArtworkScanner:
                         "(listing failed)", level='error')
                     try:
                         repo.set_scan_unit_error(src, rkey, urel, 'listing failed', db_cursor=dbc)
-                    except Exception as status_exc:
+                    except Exception as status_exc:  # noqa: BLE001 - error status is best effort; must not mask the original error
                         log(f"UMSA artwork scan: could not record error status "
                             f"for unit '{urel}': {status_exc}", level='error')
                     continue
@@ -673,13 +673,13 @@ class ArtworkScanner:
                 try:
                     repo.replace_scan_unit(src, rkey, urel, matched_rows,
                                            dir_mtime=dir_mtime)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - failure is logged, counted and recorded; the scan goes on
                     errors += 1
                     log(f"UMSA artwork scan: unit '{urel}' failed: {exc}",
                         level='error')
                     try:
                         repo.set_scan_unit_error(src, rkey, urel, str(exc), db_cursor=dbc)
-                    except Exception as status_exc:
+                    except Exception as status_exc:  # noqa: BLE001 - error status is best effort; must not mask the original error
                         log(f"UMSA artwork scan: could not record error status "
                             f"for unit '{urel}': {status_exc}", level='error')
                     continue
@@ -714,24 +714,24 @@ class ArtworkScanner:
             if gdbc is not None:
                 try:
                     gdbc.close()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                     log(f"UMSA artwork scan: could not close UMSA cursor: {exc}",
                         level='error')
             if dbc is not None:
                 try:
                     dbc.close()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                     log(f"UMSA artwork scan: could not close artwork cursor: "
                         f"{exc}", level='error')
             if gdb is not None:
                 try:
                     gdb.close()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                     log(f"UMSA artwork scan: could not close UMSA connection: "
                         f"{exc}", level='error')
             if db_conn is not None:
                 try:
                     db_conn.close()
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                     log(f"UMSA artwork scan: could not close artwork connection: "
                         f"{exc}", level='error')

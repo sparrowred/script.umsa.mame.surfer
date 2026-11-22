@@ -124,7 +124,7 @@ def show_vgm_info(ctx, message):
         control = ctx.view.getControl(MUSIC_INFO)
         control.setLabel(message)
         control.setVisibleCondition('True')
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Kodi label that only shows music info
         xbmc.log(f"UMSA gui: could not update VGM label: {error}", xbmc.LOGDEBUG)
 
 
@@ -139,7 +139,7 @@ def hide_vgm_info(ctx):
             "$INFO[MusicPlayer.Artist] - $INFO[MusicPlayer.Title] "
             "(-$INFO[MusicPlayer.TimeRemaining])"
         )
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Kodi label that only shows music info
         xbmc.log(f"UMSA gui: could not reset VGM label: {error}", xbmc.LOGDEBUG)
 
 

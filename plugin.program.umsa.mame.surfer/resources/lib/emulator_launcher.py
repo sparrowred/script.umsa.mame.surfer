@@ -116,7 +116,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             or getattr(ctx.emulation, 'playrandomvgm', False)):
         try:
             ctx.emulation.stop_vgm()
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - Kodi call and VGM stop; the launch goes on, logged
             log(
                 f'UMSA gui: could not stop VGM before emulator launch: {error}',
                 level='warning')
@@ -125,7 +125,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
     try:
         ctx.emu_dialog.create(
             tr(S.RUN_TITLE, emu_infos.get('name', '')), tr(S.RUN_WARM_UP))
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - a dialog that only shows progress
         log(
             f'UMSA gui: could not create emulator progress dialog: {error}',
             level='warning')
@@ -159,7 +159,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
         if select:
             try:
                 which_disk = ctx.dialog.select(tr(S.RUN_SELECT_CHD), select)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - Kodi dialog; treated as cancelled, logged
                 log(f'UMSA gui: CHD selection failed: {error}', level='warning')
                 which_disk = -1
             if which_disk > -1:
@@ -181,7 +181,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
         if 'exodos' in exe:
             try:
                 ctx.emu_dialog.update(10, tr(S.RUN_SEARCHING_SHELLSCRIPT))
-            except Exception as dialog_error:
+            except Exception as dialog_error:  # noqa: BLE001 - a dialog that only shows progress
                 log(
                     f'UMSA gui: could not update emulator progress: {dialog_error}',
                     level='debug')
@@ -189,7 +189,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
         elif exe == "marp":
             try:
                 ctx.emu_dialog.update(20, tr(S.RUN_DOWNLOAD_REPLAY))
-            except Exception as dialog_error:
+            except Exception as dialog_error:  # noqa: BLE001 - a dialog that only shows progress
                 log(
                     f'UMSA gui: could not update emulator progress: {dialog_error}',
                     level='debug')
@@ -257,7 +257,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             try:
                 which_file = ctx.dialog.select(
                     tr(S.RUN_SELECT_FILE), ctx.emulation.emurun.extract_files)
-            except Exception as error:
+            except Exception as error:  # noqa: BLE001 - Kodi dialog; treated as cancelled, logged
                 log(
                     f'UMSA gui: extracted file selection failed: {error}',
                     level='warning')
@@ -278,14 +278,14 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             ctx.player.stop()
         elif ctx.player.isPlayingAudio():
             ctx.player.pause()
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Kodi player call; the launch goes on, logged
         log(
             f'UMSA gui: could not pause media before emulator launch: {error}',
             level='warning')
 
     try:
         ctx.emu_dialog.update(50, tr(S.RUN_RUNNING))
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - a dialog that only shows progress
         log(
             f'UMSA gui: could not update emulator progress: {error}',
             level='debug')
@@ -340,7 +340,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
     end = time.time()
     try:
         ctx.emu_dialog.update(75, tr(S.RUN_STOPPED))
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - a dialog that only shows progress
         log(
             f'UMSA gui: could not update emulator progress: {error}',
             level='debug')
@@ -351,7 +351,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
     try:
         if ctx.player.isPlayingAudio():
             ctx.player.pause()
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Kodi player call; must not hide the run result, logged
         log(
             f'UMSA gui: could not pause media after emulator run: {error}',
             level='warning')
@@ -367,7 +367,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
                 log(
                     f'UMSA gui: could not parse emulator average speed: {error}',
                     level='debug')
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - only an optional speed hint; must not hide the run result
         log(
             f'UMSA gui: could not inspect emulator average speed: {error}',
             level='debug')
@@ -377,7 +377,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
         try:
             st = ctx.emulation.managed_process_status()
             exit_code = getattr(st, 'exit_code', None)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - exit status is optional; logged and treated as unknown
             log(
                 f'UMSA gui: launch={launch_id} could not read emulator exit '
                 f'status: {error}',
@@ -398,7 +398,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             if isinstance(cmd_args, str):
                 cmd_args = [cmd_args]
             ctx.add_or_update_emu_output(out or '', err or '', int(exit_code), cmd_args)
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001 - output window is optional; must not hide the run result
             log(
                 f'UMSA gui: could not show emulator output: {error}',
                 level='warning')
@@ -409,7 +409,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             if int(end - start) > 60:
                 try:
                     ctx.ggdb.status.write_status_after_play(ctx.actset.get('id'), int(end - start))
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 - play time is optional; must not hide the run result
                     log(
                         f'UMSA gui: could not record emulator play time: {error}',
                         level='warning')
@@ -417,17 +417,17 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
                 ctx.sleep(100)
                 try:
                     ctx.actset['localsnaps'] = ctx.search_snaps(ctx.actset)
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 - snapshot refresh after the run; logged
                     log(
                         f'UMSA gui: could not search snapshots after emulator '
                         f'run: {error}', level='warning')
                 try:
                     ctx.show_artwork('set')
-                except Exception as error:
+                except Exception as error:  # noqa: BLE001 - Kodi artwork call after the run; logged
                     log(
                         f'UMSA gui: could not show artwork after emulator run: '
                         f'{error}', level='warning')
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - post-run bookkeeping must not hide the run result
         log(
             f'UMSA gui: could not finalize emulator status: {error}',
             level='warning')
@@ -435,7 +435,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
     try:
         mode = ctx.get_screensaver_mode()
         ctx.notify_final(notif, emu_infos.get('name', ''), mode)
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001 - Kodi notification at the end of the run; logged
         log(
             f'UMSA gui: could not show final emulator notification: {error}',
             level='warning')
