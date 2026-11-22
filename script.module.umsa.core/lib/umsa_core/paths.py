@@ -2,11 +2,17 @@
 
 from __future__ import annotations
 
+import os
 
-def load_batocera_mapping(mapping_file: str) -> dict[str, str]:
+DEFAULT_BATOCERA_MAPPING = os.path.join(
+    os.path.dirname(__file__), 'data', 'batocera-dir-struct-map.txt')
+
+
+def load_batocera_mapping(mapping_file: str = DEFAULT_BATOCERA_MAPPING) -> dict[str, str]:
     """Return ``{driver source or '<swl>.xml': Batocera folder}`` from the mapping file.
 
     Lines are ``<folder>:<name>,<name>…``; the first mapping of a name wins.
+    The default file ships with Core.
     A missing or unreadable file gives ``{}``.
     """
     mapping: dict[str, str] = {}

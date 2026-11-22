@@ -8,7 +8,9 @@ the getters and the file checks, so this module needs no Kodi.
 import os
 from dataclasses import dataclass, fields
 
+from .artwork import cabinet_dir
 from .logging import log
+from .paths import load_batocera_mapping
 
 ASPECT_RATIOS = {
     "16:9": 1.7777,
@@ -215,3 +217,33 @@ def resolve_chdman(chdman_exe, mame_exe, *, platform, isfile=os.path.isfile):
     name = "chdman.exe" if _is_windows(platform) else "chdman"
     candidate = os.path.join(os.path.dirname(mame_exe), name)
     return candidate if isfile(candidate) else ""
+
+
+@dataclass
+class EmulationPaths:
+    """Effective emulator paths and the Batocera folder mapping."""
+
+    mame_ini: str
+    mame_working_dir: str
+    chdman_exe: str
+    nonmame: dict
+    cab_path: str
+    batomame: dict
+
+    @classmethod
+    def from_core(cls, core: SharedSettings, platform: str, home: str = "",
+                  isfile=os.path.isfile) -> "EmulationPaths":
+        """Resolve the MAME and chdman paths and read the Batocera mapping."""
+
+        mame_ini, working_dir = resolve_mame_setup(
+            core.mame_exe, core.mame_ini, core.mame_working_dir,
+            platform=platform, home=home, isfile=isfile)
+        return cls(
+            mame_ini=mame_ini,
+            mame_working_dir=working_dir,
+            chdman_exe=resolve_chdman(
+                core.chdman_exe, core.mame_exe, platform=platform, isfile=isfile),
+            nonmame=core.nonmame,
+            cab_path=cabinet_dir(core.artwork_roots()),
+            batomame=load_batocera_mapping(),
+        )

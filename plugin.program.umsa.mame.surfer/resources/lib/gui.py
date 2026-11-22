@@ -17,7 +17,7 @@ import xbmc
 import xbmcgui
 from emulator_launcher import LaunchCtx, launch_emulator
 from retroplayer_cache import RetroplayerCtx, run_retroplayer
-from settings_adapter import FrontendSettings, load_all_settings
+from settings_adapter import FrontendSettings
 from umsa_core import ShutdownRequested, set_log
 from umsa_core.background_call import CallCancelled
 from umsa_core.database import DBMod
@@ -25,6 +25,7 @@ from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.emulation import Emulation
 from umsa_core.game_labels import split_gamename
 from umsa_core.scans import Scans
+from umsa_core.settings import EmulationPaths
 from umsa_core.window_properties import VGM_ACTIONS
 from umsa_core_kodi import (
     VGM_SENDER,
@@ -132,7 +133,7 @@ from umsa_gui.constants import (
 from umsa_gui.filter_ui import empty_filter_lists
 from umsa_gui.gamelist import GamelistSettle
 from umsa_gui.optional_plugins import KODIPDF, YOUTUBE_PLAY_URL, youtube_available
-from umsa_gui.paths import ADDON_PATH, RESOURCE_LIB
+from umsa_gui.paths import ADDON_PATH
 from umsa_gui.request_queue import (
     REQUEST_CLOSE,
     REQUEST_OPEN_SOFTWARE,
@@ -949,8 +950,8 @@ class UMSA(xbmcgui.WindowXMLDialog):
 
         core_settings = get_core_settings()
         # effective MAME paths (optional settings resolved) and computed values
-        emu_settings = load_all_settings(
-            core_settings, RESOURCE_LIB, PLATFORM, home=os.path.expanduser('~')
+        emu_settings = EmulationPaths.from_core(
+            core_settings, PLATFORM, home=os.path.expanduser('~')
         )
 
         self.settings.apply(core_settings, emu_settings)

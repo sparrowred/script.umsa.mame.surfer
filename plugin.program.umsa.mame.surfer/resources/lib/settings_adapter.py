@@ -1,55 +1,17 @@
 """Settings adapter for UMSA (GUI-side, Kodi-free).
 
 The frontend has no settings of its own: this module derives the values the
-GUI and the emulation need from the Core settings (``umsa_core.SharedSettings``).
+GUI and the emulation need from the Core settings (``umsa_core.SharedSettings``)
+and the derived emulator paths (``umsa_core.settings.EmulationPaths``).
 It imports no ``xbmc*`` module.
 """
 
-import os
 from dataclasses import dataclass, field
 
-from umsa_core import SharedSettings, load_batocera_mapping
-from umsa_core.artwork import cabinet_dir
+from umsa_core import SharedSettings
 from umsa_core.rom_cache import CacheLayout
-from umsa_core.settings import resolve_chdman, resolve_mame_setup
+from umsa_core.settings import EmulationPaths
 from umsa_core.vgm_header import MAX_PLAYBACK_SECONDS
-
-
-@dataclass
-class EmulationSettings:
-    """Effective emulator paths and computed emulation settings."""
-
-    mame_ini: str
-    mame_working_dir: str
-    chdman_exe: str
-    nonmame: dict
-    cab_path: str
-    batomame: dict
-
-    @classmethod
-    def from_core(cls, core: SharedSettings, resource_path: str, platform: str,
-                  home: str = '', isfile=os.path.isfile) -> 'EmulationSettings':
-        """Resolve the MAME and chdman paths and read the Batocera mapping."""
-
-        mame_ini, working_dir = resolve_mame_setup(
-            core.mame_exe, core.mame_ini, core.mame_working_dir,
-            platform=platform, home=home, isfile=isfile)
-        return cls(
-            mame_ini=mame_ini,
-            mame_working_dir=working_dir,
-            chdman_exe=resolve_chdman(
-                core.chdman_exe, core.mame_exe, platform=platform, isfile=isfile),
-            nonmame=core.nonmame,
-            cab_path=cabinet_dir(core.artwork_roots()),
-            batomame=load_batocera_mapping(
-                os.path.join(resource_path, 'batocera-dir-struct-map.txt')
-            ),
-        )
-
-
-def load_all_settings(core: SharedSettings, resource_path: str, platform: str,
-                      home: str = '') -> EmulationSettings:
-    return EmulationSettings.from_core(core, resource_path, platform, home=home)
 
 
 @dataclass
@@ -94,7 +56,7 @@ class FrontendSettings:
     cache_layout: object = None
     settings_folder: object = None
 
-    def apply(self, core: SharedSettings, emu: EmulationSettings) -> None:
+    def apply(self, core: SharedSettings, emu: EmulationPaths) -> None:
         """Take over the UMSA settings and the values derived from them."""
 
         self.mame_exe = core.mame_exe
