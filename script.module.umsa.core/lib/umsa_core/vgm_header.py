@@ -240,6 +240,22 @@ def vgm_track_lengths(zip_path: str) -> list:
                 for member in archive.namelist()]
 
 
+def track_member(zip_path: str, track: int) -> str:
+    """Return the zip member of the 1-based ``track`` of a vgmplay set.
+
+    Uses the numbering of :func:`vgm_track_lengths`.
+
+    Raises:
+        IndexError: ``track`` is outside the zip.
+        BadZipFile, OSError: The zip cannot be opened.
+    """
+    with ZipFile(zip_path) as archive:
+        names = archive.namelist()
+    if not 1 <= track <= len(names):
+        raise IndexError(f"track {track} outside 1..{len(names)}")
+    return names[track - 1]
+
+
 def is_short_vgm(archive: ZipFile, member: str) -> bool:
     """Return whether ``member`` is a track without loop shorter than ``SHORT_VGM_SECONDS``.
 

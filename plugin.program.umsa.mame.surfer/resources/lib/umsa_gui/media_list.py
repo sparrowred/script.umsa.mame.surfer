@@ -7,13 +7,12 @@ them over to ``popup_gamelist``.
 import os
 from dataclasses import dataclass
 from json import loads
-from zipfile import ZipFile
 
 import xbmc
 from umsa_core.dat_parser import find_recommended
 from umsa_core.game_repository import parse_recommended_games
 from umsa_core.vgm_favorites import favorite_tracks
-from umsa_core.vgm_header import vgm_track_lengths
+from umsa_core.vgm_header import track_member, vgm_track_lengths
 
 from . import gamelist as gamelist_workflows
 from . import optional_plugins
@@ -197,6 +196,7 @@ def toggle_vgm_track_favorite(ctx, track):
     The list is shown again at the same position with the new colour.
 
     Raises:
+        IndexError: ``track`` is not a track of the set.
         BadZipFile, OSError: The zip of the set cannot be read.
         sqlite3.Error: status.db could not be written.
     """
@@ -206,12 +206,6 @@ def toggle_vgm_track_favorite(ctx, track):
     if set_id is None:
         xbmc.log(f"UMSA gui: no set id for VGM set {set_name}", xbmc.LOGWARNING)
         return
-    with ZipFile(_vgm_zip(ctx, set_name)) as archive:
-        tracklist = archive.namelist()
-    member = tracklist[track - 1]
-    status = ctx.services.ggdb.status
-    if member in status.get_vgm_favorite_members(set_id):
-        status.delete_vgm_favorite(set_id, member)
-    else:
-        status.add_vgm_favorite(set_id, member)
+    member = track_member(_vgm_zip(ctx, set_name), track)
+    ctx.services.ggdb.status.toggle_vgm_favorite(set_id, member)
     show_vgm_tracks(ctx, set_name, pos=track - 1)

@@ -6,7 +6,6 @@ emulators, plays media, changes the machine of a set or selects a new software.
 
 import os
 import traceback
-import zipfile
 from dataclasses import dataclass
 from json import dumps
 
@@ -23,6 +22,7 @@ from umsa_core.background_call import CallCancelled
 from umsa_core.emulation import format_vgm_title
 from umsa_core.game_labels import split_gamename
 from umsa_core.support import marp_search
+from umsa_core.vgm_header import track_member
 
 from . import (
     artwork_presenter,
@@ -309,8 +309,7 @@ def _play_vgm_track(ctx, set_name, track):
 
     vgm_zipfile = ctx.services.emulation.find_roms('vgmplay', set_name)
     xbmc.log(f"UMSA gui: get vgmfile - {vgm_zipfile}")
-    with zipfile.ZipFile(vgm_zipfile) as archive:
-        member = archive.namelist()[track - 1]
+    member = track_member(vgm_zipfile, track)
     header = parse_vgm_header(vgm_zipfile, member, logger=log)
     plan = calculate_playback_plan(header, max_seconds=ctx.settings.vgm_max_duration)
     # Core turns the title into "<title> -MM:ss (<dB> dB)"

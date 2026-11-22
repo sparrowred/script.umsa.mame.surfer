@@ -340,6 +340,30 @@ class StatusRepository:
                 (set_id, member),
             )
 
+    def toggle_vgm_favorite(self, set_id, member) -> bool:
+        """Remove a favourite VGM track, or save it when it is none.
+
+        Returns:
+            ``True`` if the track is a favourite afterwards.
+        """
+
+        with write_savepoint(self._conn, "umsa_status_write") as cursor:
+            cursor.execute(
+                "SELECT 1 FROM vgm_favorites WHERE set_id = ? AND member = ?",
+                (set_id, member),
+            )
+            if cursor.fetchone() is not None:
+                cursor.execute(
+                    "DELETE FROM vgm_favorites WHERE set_id = ? AND member = ?",
+                    (set_id, member),
+                )
+                return False
+            cursor.execute(
+                "INSERT INTO vgm_favorites (set_id, member) VALUES (?, ?)",
+                (set_id, member),
+            )
+            return True
+
     def get_vgm_favorites(self) -> list:
         """Return the favourite VGM tracks as rows ``set_id``, ``member``."""
 
