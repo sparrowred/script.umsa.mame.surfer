@@ -31,14 +31,54 @@ from umsa_core_kodi import (
     request_frontend_close,
 )
 
-HEADING = "UMSA maintenance"
+S_HEADING = 30400
+S_DESC_UMSA_DB = 30401
+S_DESC_STATUS_DB = 30402
+S_DESC_MEDIA_DB = 30403
+S_DELETE_QUESTION = 30404
+S_FRONTEND_WILL_CLOSE = 30405
+S_DELETE_ANYWAY = 30406
+S_CLEAN_STATUS_TODO = 30407
+S_STOP_SCREENSAVER = 30408
+S_DELETE_FAILED = 30409
+S_DELETED = 30410
+S_NOTHING_TO_DELETE = 30411
+S_RETRY_QUESTION = 30412
+S_RETRY_ANYWAY = 30413
+S_IMPORT_COMPLETED = 30414
+S_IMPORT_COMPLETED_DISCARDS = 30415
+S_IMPORT_NOTHING = 30416
+S_IMPORT_NOT_COMPLETED = 30417
+S_IMPORT_FAILED = 30418
+S_DISCARDED = 30419
+S_NOT_REMOVED = 30420
+
 DESCRIPTIONS = {
-    "delete_umsa_db": "the UMSA database (umsa.db)",
-    "delete_status_db": "the status database (status.db: history, filters, emulators)",
-    "delete_media_db": "the artwork and support info (artwork.db, dat.db)",
+    "delete_umsa_db": S_DESC_UMSA_DB,
+    "delete_status_db": S_DESC_STATUS_DB,
+    "delete_media_db": S_DESC_MEDIA_DB,
+}
+IMPORT_OUTCOMES = {
+    "completed": S_IMPORT_COMPLETED,
+    "completed_discards": S_IMPORT_COMPLETED_DISCARDS,
+    "completed_no_source": S_IMPORT_NOTHING,
 }
 CLOSE_TIMEOUT = 10.0
 CLOSE_POLL = 0.5
+
+
+def _tr(string_id, *args):
+    """Return the localized text ``string_id`` with ``args`` filled in."""
+
+    text = ADDON.getLocalizedString(string_id)
+    if not args:
+        return text
+    try:
+        return text.format(*args)
+    except (IndexError, KeyError, ValueError) as error:
+        # A broken translation must not stop the maintenance action.
+        _log(f"text {string_id} has bad placeholders: {error}", xbmc.LOGWARNING)
+        return text
 
 
 def _log(message, level=xbmc.LOGINFO):
@@ -64,9 +104,12 @@ def _wait_for_frontend_close(monitor):
 
 
 def _delete(paths):
-    """Delete ``paths``; return ``(deleted names, error messages)``."""
+    """Delete ``paths``; return ``(deleted names, failed names)``.
 
-    deleted, errors = [], []
+    The exception of a failed file goes to the log only.
+    """
+
+    deleted, failed = [], []
     for path in paths:
         try:
             os.remove(path)
@@ -74,15 +117,17 @@ def _delete(paths):
         except FileNotFoundError:
             pass
         except OSError as error:
-            errors.append(f"{os.path.basename(path)}: {error}")
-    return deleted, errors
+            name = os.path.basename(path)
+            _log(f"could not delete {name}: {error!r}", xbmc.LOGERROR)
+            failed.append(name)
+    return deleted, failed
 
 
 def _retry_import(dialog):
     """Retry the failed legacy import and notify the result.
 
-    Returns ``True`` when the import completed. Exception texts and
-    ``result.error`` go to the log only, never into a notification.
+    Returns ``True`` when the import completed. Exception texts, the status
+    word and ``result.error`` go to the log only, never into a notification.
     """
 
     paths = get_core_data_paths(create=False)
@@ -96,25 +141,22 @@ def _retry_import(dialog):
             connection.close()
     except (sqlite3.Error, OSError, RuntimeError, ValueError) as exc:
         _log(f"retry_import failed: {exc!r}", xbmc.LOGERROR)
-        dialog.notification(HEADING, "Import retry failed, see the Kodi log",
+        dialog.notification(_tr(S_HEADING), _tr(S_IMPORT_FAILED),
                             xbmcgui.NOTIFICATION_ERROR, 6000)
         return False
 
     _log(f"retry_import -> {result}")
-    if result.status in ("completed", "completed_discards", "completed_no_source"):
-        message = f"Import retried: {result.status}"
-        if result.discarded:
-            message += "; discarded: " + ", ".join(result.discarded)
+    outcome = IMPORT_OUTCOMES.get(result.status)
+    message = _tr(outcome if outcome else S_IMPORT_NOT_COMPLETED)
+    if result.discarded:
+        message += " " + _tr(S_DISCARDED, ", ".join(result.discarded))
+    if outcome:
         if result.pending_cleanup:
             remaining = ", ".join(os.path.basename(path) for path in result.pending_cleanup)
-            message += f"; not removed: {remaining}"
-        dialog.notification(HEADING, message, xbmcgui.NOTIFICATION_INFO, 5000)
+            message += " " + _tr(S_NOT_REMOVED, remaining)
+        dialog.notification(_tr(S_HEADING), message, xbmcgui.NOTIFICATION_INFO, 5000)
         return True
-
-    message = f"Import retry did not complete: {result.status}"
-    if result.discarded:
-        message += "; discarded: " + ", ".join(result.discarded)
-    dialog.notification(HEADING, message, xbmcgui.NOTIFICATION_ERROR, 6000)
+    dialog.notification(_tr(S_HEADING), message, xbmcgui.NOTIFICATION_ERROR, 6000)
     return False
 
 
@@ -131,50 +173,50 @@ def run(command, dialog=None, monitor=None):
         _log(f"unknown command {command!r}", xbmc.LOGWARNING)
         return False
     if command == "clean_status":
-        dialog.notification(HEADING, "Clean up status: not implemented yet",
+        dialog.notification(_tr(S_HEADING), _tr(S_CLEAN_STATUS_TODO),
                             xbmcgui.NOTIFICATION_INFO, 4000)
         return False
 
     if is_screensaver_running():
-        dialog.notification(HEADING, "Stop the screensaver first",
+        dialog.notification(_tr(S_HEADING), _tr(S_STOP_SCREENSAVER),
                             xbmcgui.NOTIFICATION_WARNING, 4000)
         return False
 
+    heading = _tr(S_HEADING)
     frontend = is_frontend_running()
     if command == "retry_import":
-        question = "Retry the import of history and filters from the old add-on?"
+        question = _tr(S_RETRY_QUESTION)
         if frontend:
-            question = f"UMSA is running and will be closed.[CR]{question}"
-        if not dialog.yesno(HEADING, question):
+            question = _tr(S_FRONTEND_WILL_CLOSE, question)
+        if not dialog.yesno(heading, question):
             return False
         if (frontend and not _wait_for_frontend_close(monitor)
-                and not dialog.yesno(
-                    HEADING, "UMSA did not close.[CR]Retry the import anyway?")):
+                and not dialog.yesno(heading, _tr(S_RETRY_ANYWAY))):
             return False
         return _retry_import(dialog)
 
-    what = DESCRIPTIONS[command]
-    question = f"Delete {what}?"
+    what = _tr(DESCRIPTIONS[command])
+    question = _tr(S_DELETE_QUESTION, what)
     if frontend:
-        question = f"UMSA is running and will be closed.[CR]{question}"
-    if not dialog.yesno(HEADING, question):
+        question = _tr(S_FRONTEND_WILL_CLOSE, question)
+    if not dialog.yesno(heading, question):
         return False
 
     if (frontend and not _wait_for_frontend_close(monitor)
-            and not dialog.yesno(HEADING, f"UMSA did not close.[CR]Delete {what} anyway?")):
+            and not dialog.yesno(heading, _tr(S_DELETE_ANYWAY, what))):
         return False
 
     targets = maintenance_targets(get_core_data_paths(create=False), command)
-    deleted, errors = _delete(targets)
-    _log(f"{command}: deleted {deleted}, errors {errors}")
-    if errors:
-        dialog.notification(HEADING, "Could not delete " + "; ".join(errors),
+    deleted, failed = _delete(targets)
+    _log(f"{command}: deleted {deleted}, failed {failed}")
+    if failed:
+        dialog.notification(heading, _tr(S_DELETE_FAILED, ", ".join(failed)),
                             xbmcgui.NOTIFICATION_ERROR, 6000)
     elif deleted:
-        dialog.notification(HEADING, "Deleted " + ", ".join(deleted),
+        dialog.notification(heading, _tr(S_DELETED, ", ".join(deleted)),
                             xbmcgui.NOTIFICATION_INFO, 4000)
     else:
-        dialog.notification(HEADING, "Nothing to delete",
+        dialog.notification(heading, _tr(S_NOTHING_TO_DELETE),
                             xbmcgui.NOTIFICATION_INFO, 4000)
     return bool(deleted)
 

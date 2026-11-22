@@ -322,3 +322,87 @@ msgstr ""
 msgctxt "#30312"
 msgid "Japan"
 msgstr ""
+
+msgctxt "#30400"
+msgid "UMSA maintenance"
+msgstr ""
+
+msgctxt "#30401"
+msgid "the UMSA database (umsa.db)"
+msgstr ""
+
+msgctxt "#30402"
+msgid "the status database (status.db: history, filters, emulators)"
+msgstr ""
+
+msgctxt "#30403"
+msgid "the artwork and support info (artwork.db, dat.db)"
+msgstr ""
+
+msgctxt "#30404"
+msgid "Delete {0}?"
+msgstr ""
+
+msgctxt "#30405"
+msgid "UMSA is running and will be closed.[CR]{0}"
+msgstr ""
+
+msgctxt "#30406"
+msgid "UMSA did not close.[CR]Delete {0} anyway?"
+msgstr ""
+
+msgctxt "#30407"
+msgid "Clean up status: not implemented yet"
+msgstr ""
+
+msgctxt "#30408"
+msgid "Stop the screensaver first"
+msgstr ""
+
+msgctxt "#30409"
+msgid "Could not delete {0}. See the Kodi log."
+msgstr ""
+
+msgctxt "#30410"
+msgid "Deleted {0}"
+msgstr ""
+
+msgctxt "#30411"
+msgid "Nothing to delete"
+msgstr ""
+
+msgctxt "#30412"
+msgid "Retry the import of history and filters from the old add-on?"
+msgstr ""
+
+msgctxt "#30413"
+msgid "UMSA did not close.[CR]Retry the import anyway?"
+msgstr ""
+
+msgctxt "#30414"
+msgid "Import completed."
+msgstr ""
+
+msgctxt "#30415"
+msgid "Import completed, some entries were discarded."
+msgstr ""
+
+msgctxt "#30416"
+msgid "Nothing to import."
+msgstr ""
+
+msgctxt "#30417"
+msgid "Import did not complete. See the Kodi log."
+msgstr ""
+
+msgctxt "#30418"
+msgid "Import retry failed. See the Kodi log."
+msgstr ""
+
+msgctxt "#30419"
+msgid "Discarded: {0}"
+msgstr ""
+
+msgctxt "#30420"
+msgid "Not removed: {0}"
+msgstr ""
