@@ -594,7 +594,7 @@ class UMSA(xbmcgui.WindowXMLDialog):
 
     @_window_handler
     def onAction(self, action):
-        """Dispatch a Kodi action: VGM keys, back and exit, then the focused control."""
+        """Dispatch a Kodi action: screensaver stop, VGM keys, back and exit, then the focused control."""
 
         xbmc.log(f"UMSA gui: onAction: id = {action.getId()}")
 
