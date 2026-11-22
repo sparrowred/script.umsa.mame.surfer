@@ -976,3 +976,7 @@ msgstr ""
 msgctxt "#32586"
 msgid "Favourite could not be changed"
 msgstr ""
+
+msgctxt "#32587"
+msgid "Searching, please wait..."
+msgstr ""

@@ -12,7 +12,14 @@ from json import dumps
 
 import xbmc
 import xbmcgui
-from umsa_core import ProcessRunner, calculate_playback_plan, log, parse_vgm_header
+from umsa_core import (
+    ProcessRunner,
+    ShutdownRequested,
+    calculate_playback_plan,
+    log,
+    parse_vgm_header,
+)
+from umsa_core.background_call import CallCancelled
 from umsa_core.emulation import format_vgm_title
 from umsa_core.game_labels import split_gamename
 from umsa_core.support import marp_search
@@ -23,6 +30,7 @@ from . import (
     error_notify,
     media_list,
     optional_plugins,
+    progress_call,
     software_selector,
 )
 from . import gamelist as gamelist_workflows
@@ -228,10 +236,19 @@ def gamelist_click(ctx):
 
         elif what == ENTRY_SEARCH and list_id == SEARCH_MARP:
             if ctx.software.actset['swl_name'] == "mame":
+                short_name = ctx.software.actset['name']
                 try:
+                    marp_hits = progress_call.call_with_progress(
+                        ctx.services, S.MARP, S.PROGRESS_SEARCHING,
+                        lambda: marp_search(short_name=short_name))
                     ctx.services.ggdb.status.save_further_media(
-                        ctx.software.actset['id'], marp=dumps(
-                            marp_search(short_name=ctx.software.actset['name'])))
+                        ctx.software.actset['id'], marp=dumps(marp_hits))
+                except CallCancelled:
+                    log('UMSA gui: MARP search cancelled', level='debug')
+                    return
+                except ShutdownRequested:
+                    log('UMSA gui: MARP search stopped by Kodi shutdown')
+                    return
                 except Exception as error:  # noqa: BLE001 - reported to the user
                     _report(ctx, S.MARP_FAILED, 'MARP search', error)
                     return

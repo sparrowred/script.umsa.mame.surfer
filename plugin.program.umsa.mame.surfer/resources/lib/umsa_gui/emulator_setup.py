@@ -11,9 +11,11 @@ from random import choice, randint
 
 import xbmc
 import xbmcgui
+from umsa_core import ShutdownRequested
+from umsa_core.background_call import CallCancelled
 from umsa_core.support import marp_search
 
-from . import error_notify
+from . import error_notify, progress_call
 from . import strings as S
 from .constants import TEXTLIST, TEXTLIST_KEY_EMU_OUTPUT, TEXTLIST_KEY_PROPERTY
 from .strings import tr
@@ -189,7 +191,15 @@ def marp_replayer(ctx, dl_file=None, set_name=None, random=None):
     if not dl_file:
         rand_version = randint(250, 289)
         try:
-            all_marps = marp_search(version=rand_version)
+            all_marps = progress_call.call_with_progress(
+                ctx.services, S.MARP, S.PROGRESS_SEARCHING,
+                lambda: marp_search(version=rand_version))
+        except CallCancelled:
+            xbmc.log("UMSA gui: MARP search cancelled", xbmc.LOGDEBUG)
+            return
+        except ShutdownRequested:
+            xbmc.log("UMSA gui: MARP search stopped by Kodi shutdown", xbmc.LOGINFO)
+            return
         except Exception as error:  # noqa: BLE001 - reported to the user
             xbmc.log(f"UMSA gui: MARP search for version {rand_version} failed: "
                      f"{error}\n{traceback.format_exc()}", xbmc.LOGERROR)

@@ -19,6 +19,7 @@ from emulator_launcher import LaunchCtx, launch_emulator
 from retroplayer_cache import RetroplayerCtx, run_retroplayer
 from settings_adapter import FrontendSettings, load_all_settings
 from umsa_core import ShutdownRequested, set_log
+from umsa_core.background_call import CallCancelled
 from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.emulation import Emulation
@@ -48,6 +49,7 @@ from umsa_gui import (
     gamelist_actions,
     media_list,
     menu,
+    progress_call,
     scan_orchestrator,
     screensaver_vgm,
     software_selector,
@@ -813,9 +815,11 @@ class UMSA(xbmcgui.WindowXMLDialog):
                         gamelist_workflows.update_gamelist(self.ctx.gamelist, M_SEARCH)
                 elif menu_item == M_MEDIA:
                     try:
-                        yt_list = youtube_search(
-                            split_gamename(self.software.actset['gamename'])[0],
-                            self.software.actset['machine_name'])
+                        yt_title = split_gamename(self.software.actset['gamename'])[0]
+                        yt_machine = self.software.actset['machine_name']
+                        yt_list = progress_call.call_with_progress(
+                            self.services, S.MEDIA_YOUTUBE, S.PROGRESS_SEARCHING,
+                            lambda: youtube_search(yt_title, yt_machine))
                         if yt_list:
                             playurl = ("plugin://plugin.video.youtube/play/"
                                        f"?video_id={choice(yt_list)[0]}")
@@ -825,6 +829,11 @@ class UMSA(xbmcgui.WindowXMLDialog):
                             error_notify.notify_error(
                                 self.services.dialog, S.MEDIA_YOUTUBE_FAILED,
                                 reason_id=S.REASON_NOTHING_FOUND)
+                    except CallCancelled:
+                        xbmc.log("UMSA gui: youtube search cancelled", xbmc.LOGDEBUG)
+                    except ShutdownRequested:
+                        xbmc.log("UMSA gui: youtube search stopped by Kodi shutdown", xbmc.LOGINFO)
+                        return
                     except Exception as error:  # noqa: BLE001 - reported to the user
                         xbmc.log(f"UMSA gui: youtube video failed: {error}\n"
                                  f"{traceback.format_exc()}", xbmc.LOGERROR)

@@ -11,6 +11,7 @@ from typing import Any
 from uuid import uuid4
 
 from umsa_core import ShutdownRequested, log
+from umsa_core.background_call import CallCancelled, run_in_background
 from umsa_core.emulation import CHDExtractionCancelled
 from umsa_core.game_labels import make_time_nice
 from umsa_core.rom_cache import CacheCopyCancelled
@@ -208,7 +209,9 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
                 log(
                     f'UMSA gui: could not update emulator progress: {dialog_error}',
                     level='debug')
-            ctx.emulation.prepare_marp_run(emu_infos)
+            run_in_background(
+                lambda: ctx.emulation.prepare_marp_run(emu_infos),
+                wait=ctx.wait, is_cancelled=ctx.emu_dialog.iscanceled)
         elif exe == "mame":
             ctx.emulation.prepare_mame_run(ctx.ggdb, ctx.actset, dialog=ctx.emu_dialog)
         else:
@@ -222,9 +225,9 @@ def _launch_emulator(ctx: LaunchCtx) -> None:
         _close_emu_dialog(ctx, 'shutdown')
         ctx.on_shutdown()
         return
-    except (CHDExtractionCancelled, CacheCopyCancelled):
+    except (CHDExtractionCancelled, CacheCopyCancelled, CallCancelled):
         log(
-            f'UMSA gui: launch={launch_id} CHD extraction or cache copy cancelled for '
+            f'UMSA gui: launch={launch_id} CHD extraction, cache copy or download cancelled for '
             f'{ctx.actset.get("swl_name")!r}/{ctx.actset.get("name")!r}',
             level='debug')
         ctx.stop_screensaver()
