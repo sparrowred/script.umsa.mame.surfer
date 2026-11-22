@@ -248,7 +248,7 @@ def _close_database(window):
 
 
 class UMSA(xbmcgui.WindowXMLDialog):
-    """Main UMSA class"""
+    """Main window of the add-on: owns the state blocks and dispatches the Kodi callbacks to the workflow modules."""
 
     # one-time part of onInit done (Kodi runs onInit on every window init)
     _initialized = False
@@ -482,13 +482,11 @@ class UMSA(xbmcgui.WindowXMLDialog):
 
     @_window_handler
     def onFocus(self, control_id):
-        """Kodi onFocus"""
+        """Remember the focused control and close the popup list the focus left."""
 
         xbmc.log(f"UMSA gui: onFocus: old: {self.selected_control_id}")
         xbmc.log(f"UMSA gui: onFocus: new: {control_id}")
 
-        # TODO: get rid off dummy with a list instead of the software button?
-        # list item label would then be actual software button input from skin
         self.dummy = None
 
         if control_id in (SOFTWARE_BUTTON, SYSTEM_WRAPLIST, SET_LIST, TEXTLIST):
@@ -521,7 +519,7 @@ class UMSA(xbmcgui.WindowXMLDialog):
 
     @_window_handler
     def onClick(self, control_id):
-        """Kodi onClick"""
+        """Dispatch a click to the workflow of the clicked control."""
         xbmc.log("UMSA gui: onClick")
 
         screensaver_mode = screensaver_vgm.get_screensaver_mode()
@@ -596,7 +594,7 @@ class UMSA(xbmcgui.WindowXMLDialog):
 
     @_window_handler
     def onAction(self, action):
-        """Kodi onAction"""
+        """Dispatch a Kodi action: VGM keys, back and exit, then the focused control."""
 
         xbmc.log(f"UMSA gui: onAction: id = {action.getId()}")
 
@@ -625,7 +623,6 @@ class UMSA(xbmcgui.WindowXMLDialog):
                     or action.getId() in ACTION_MOVEMENT_RIGHT):
                 return
 
-        # TODO check if fullscreen works
         if action.getId() == 18:
             self.services.player.play(windowed=False)
 

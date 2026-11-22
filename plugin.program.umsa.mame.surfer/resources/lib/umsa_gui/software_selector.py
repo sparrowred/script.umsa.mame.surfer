@@ -35,19 +35,22 @@ from .strings import tr
 
 @dataclass
 class SoftwareCtx:
-    """Selection of a software: its sets, the history and the intro media."""
+    """Selection of a software: its sets, the history and the intro media.
+
+    Attributes:
+        artwork: Context of the artwork lists.
+    """
 
     view: object = None
     services: object = None
     software: object = None
     history: object = None
     settings: object = None
-    # context of the artwork lists
     artwork: object = None
 
 
 def fill_set_list(ctx, pos):
-    """Fill the set list"""
+    """Fill the set list for the machine at position ``pos``."""
 
     ctx.view.getControl(SET_LIST).reset()
     length = len(ctx.software.info[pos])
@@ -305,7 +308,7 @@ def select_software(ctx, software_id, set_id=None):
 
 
 def machine_move(ctx):
-    """Update set list and artwork, set new actual set after machine move"""
+    """Refill the set list and the artwork after the machine selection moved."""
 
     pos_m = ctx.view.getControl(SYSTEM_WRAPLIST).getSelectedPosition()
     fill_set_list(ctx, pos_m)
@@ -317,7 +320,7 @@ def machine_move(ctx):
 
 
 def software_move(ctx, direction):
-    """Get next random software or move one back in history"""
+    """Show the next random software or go back one step in the history."""
 
     # The navigable window is the latest 10 entries (or fewer if history is smaller)
     nav_start = max(0, len(ctx.history.last) - 10)

@@ -381,8 +381,6 @@ class GameRepository:
         ``detail``, ``fullname``, ``status``, ``filter``, ``year``, ``source``
         (driver file) and ``maker`` (the string ``"status,filtr"``). ``pos``
         is the index whose set name equals ``machine``, else 0.
-
-        TODO join
         """
         cursor = self._conn.cursor()
         try:

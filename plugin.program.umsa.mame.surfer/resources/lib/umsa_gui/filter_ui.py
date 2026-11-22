@@ -88,7 +88,7 @@ def empty_filter_lists():
 
 
 def close_filterlist(ctx, no_update=None):
-    """Close filter list window"""
+    """Close the filter list window."""
 
     xbmc.log("UMSA gui: close_filterlist")
     if not no_update:
@@ -99,7 +99,7 @@ def close_filterlist(ctx, no_update=None):
 
 
 def filter_category(ctx):
-    """Open filter category, load and save filters"""
+    """Open the selected filter category or load or save a filter."""
 
     cat = ctx.view.getControl(FILTER_CATEGORY_LIST).getSelectedItem().getLabel2()
 
@@ -174,9 +174,9 @@ def show_category_content(ctx, force=False):
 
 
 def filter_content(ctx, which_content):
-    """filter content
+    """Move the selected entry between the active and the inactive filter list.
 
-    Gets called with action on filter list
+    Called on an action in one of the two filter content lists.
     """
 
     if which_content == 'active':
@@ -198,7 +198,7 @@ def filter_content(ctx, which_content):
 
 
 def set_filter_content(ctx, cat, update=None, focus_lists=True):
-    """Set filter content
+    """Fill the active and inactive lists of a filter category.
 
     ``focus_lists=False`` keeps the focus in the category list on the
     initial fill (``update=None``).

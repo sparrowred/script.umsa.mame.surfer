@@ -731,15 +731,7 @@ class Gamelist:
         self.order = order
 
     def define_filter(self, filter_lists):
-        """Make ``filter_lists`` the active filter and return its count label.
-
-        TODO
-        - when list smaller then 50% of all do NOT IN = faster?
-        - do we need a special field for all as the lists can grow with updates?
-          or show new entries after update!
-        - make this count always visible in filter list and keep actual, is in gui:
-          simply call this more often (:
-        """
+        """Make ``filter_lists`` the active filter and return its count label."""
 
         state, display = define_filter(self._get_connection(), filter_lists)
         self.filter_join = list(state.filter_join)
@@ -748,15 +740,7 @@ class Gamelist:
         return display
 
     def execute_statement(self, set_id=None, software_id=None, prevnext=None):
-        """Run the list query of the current selector, filter and order.
-
-        TODO
-        - rework var names
-        - keep inital count when used with set_id in gui
-          so no overwrite with prevnext
-        - make number of listmenu entries settings.xml
-        - more logic: when swl.name = "gameboy" then no need for swl filter! = faster
-        """
+        """Run the list query of the current selector, filter and order."""
 
         state = GamelistFilter(
             join=self.join,

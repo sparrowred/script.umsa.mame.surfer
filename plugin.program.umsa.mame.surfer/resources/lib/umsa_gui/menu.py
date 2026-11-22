@@ -106,7 +106,7 @@ def build_sublist_menu(ctx, select):
 
 
 def build_main_menu(ctx, select=None):
-    """Shows the context menu."""
+    """Show the context menu."""
 
     position = 0
     list_items = []

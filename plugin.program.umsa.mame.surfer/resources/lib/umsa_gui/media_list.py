@@ -34,11 +34,14 @@ MARP_SEARCH_ID = f"{ENTRY_SEARCH}::{SEARCH_MARP}"
 
 @dataclass
 class MediaCtx:
-    """Media and recommended games of the shown software."""
+    """Media and recommended games of the shown software.
+
+    Attributes:
+        gamelist: Context of the game list the entries are shown in.
+    """
 
     services: object = None
     software: object = None
-    # context of the game list the entries are shown in
     gamelist: object = None
 
 
@@ -117,7 +120,7 @@ def choose_media(ctx):
 
 
 def show_rec(ctx, focus=True):
-    """Shows recommended section from mameinfo.dat in gamelist"""
+    """Show the recommended games of mameinfo.dat in the game list."""
 
     # the active set first, then the first set with a "Recommended Games" section
     text = find_recommended(ctx.software.all_dat.get(ctx.software.actset['id'], {}))

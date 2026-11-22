@@ -145,7 +145,6 @@ def marp_search(short_name='', long_name='', version=''):
 
     ret = []
     for marp_info, (download, dl_version) in zip(info, dl_ver):
-        # TODO rework cleaning set name
         set_name = marp_info[0]
         # set_name can be "*set" or "set-*".
         if set_name[0] == '*':

@@ -57,19 +57,22 @@ def _db_open_failed(ctx, progress_dialog, error):
 
 @dataclass
 class ScanCtx:
-    """Database, scans and their dialogs."""
+    """Database, scans and their dialogs.
+
+    Attributes:
+        exit: Window callback that closes the window (Kodi shutdown during a scan).
+    """
 
     view: object = None
     services: object = None
     settings: object = None
     filters: object = None
     listing: object = None
-    # closes the window (Kodi shutdown during a scan)
     exit: object = None
 
 
 def update(ctx, what, core_data_paths):
-    """Update UMSA database, artwork or support files
+    """Update the UMSA database, the artwork or the support files.
 
     For ``what == 'db'`` it returns True when the new umsa.db is open and False
     when the download failed or was cancelled. In that case the previous

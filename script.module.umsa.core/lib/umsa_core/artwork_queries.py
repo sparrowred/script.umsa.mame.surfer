@@ -127,14 +127,6 @@ class ArtworkQueries:
         The dict carries the artwork location (resolved by the caller), set,
         software and display details, and for eXoDOS/GB64 sets the resolved
         ``left_pic`` of the screensaver.
-
-        TODO
-        - check where get_random_art is used and if machine, left is always needed
-           if not make optional
-        - get machine pic, see screensaver/get_machine_pic
-        - get bottom left, type video/snap/title = cover/flyer
-                           type cover/flyer = snap
-          needs fetch info for snap from db for aspect ratio
         """
 
         rand_art = self._pick_random_art(art_types)

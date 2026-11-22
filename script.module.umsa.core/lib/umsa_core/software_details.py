@@ -55,10 +55,6 @@ def best_machine_for_set(machines, swl_name, detail, swl_machine_id):
     (``GameRepository.get_machines(swl_name)[0]``), ``detail`` the detail
     text of the set (its country decides between several machines) and
     ``swl_machine_id`` the default system of the software list.
-
-    TODO
-    - rework: no more list, use dict from get_machines !!!
-    - but machine_id into return
     """
 
     if len(machines) == 0:
@@ -77,7 +73,7 @@ def best_machine_for_set(machines, swl_name, detail, swl_machine_id):
 
     if not best_machine:
         best_machine = machines[0]
-    # TODO famicom should be disconnected in mame source
+    # MAME still connects the famicom to famicom_flop; the disks need the second machine.
     if swl_name == "famicom_flop":
         best_machine = machines[1]
 
@@ -296,15 +292,6 @@ class SoftwareDetails:
         map set ids to DAT texts and artwork. ``pos_machine``/``pos_set``
         point to ``set_id`` when it is one of the sets (search result), else
         to the latest played set, else to the first one.
-
-        TODO:
-        - better document this function
-        - have lists for each software with same name order by year
-          connect at the end and add flag so gui can mark the other software with the same name
-          also make search for software with same name a setting
-        - include preferred country (select it or make it first in list?)
-        - maybe dont order select by year, done later,
-          order by name so usa, jap... are sorted correct
         """
 
         time1 = time.time()
@@ -355,11 +342,9 @@ class SoftwareDetails:
                     if machine['category_flag']: # ismachine
                         machine_label = machine['category']
                     else:
-                        # TODO handhelds are not arcade, but a game not a machine
                         machine_label = 'Arcade'
                     set_drivers[machine['id']] = machine['source']
                 else: # swl
-                    # TODO: to test used machine name from swl
                     resulting_machine = str(machine['system_id'])
                     if machine['swl'] not in swl_machines:
                         swl_machines[machine['swl']] = (
@@ -397,9 +382,6 @@ class SoftwareDetails:
                 else:
                     diff_machines[resulting_machine]['year'] = min(diff_machines[resulting_machine]['year'], machine['year'])
 
-                # TODO: what is really needed?
-                #  swl machine is not needed?
-                #  make last_played 3 entries here?
                 diff_machines[resulting_machine]['setlist'].append({
                     'id': machine['id'],
                     'name': machine['name'],
@@ -424,7 +406,6 @@ class SoftwareDetails:
         return_list = []
         for i in sorted(diff_machines.items(), key=lambda t: t[1]['year']):
             return_list.append(i[1]['setlist'])
-        # TODO search for pref. country when not last played
         latest_set_id = self.get_latest_by_software(software_id)
         if latest_set_id:
             for count1, i in enumerate(return_list):

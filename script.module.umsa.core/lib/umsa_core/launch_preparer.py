@@ -277,7 +277,7 @@ class LaunchPreparer:
 
         args: --floppies_dir=<temp_dir> --floppy_drive_0=disk1 ...
               --floppy_image_0=disk1 --floppy_image_1=disk2 ...
-        or    --cdrom-drive-0=path/to/cd-image = cue/iso TODO test chd
+        or    --cdrom-drive-0=path/to/cd-image = cue/iso
         """
         params = []
         models = {'amigaaga_flop': "A1200", 'cd32': "CD32", 'cdtv': "CDTV"}

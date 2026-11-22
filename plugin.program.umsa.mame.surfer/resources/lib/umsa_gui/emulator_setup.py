@@ -21,18 +21,22 @@ from .strings import tr
 
 @dataclass
 class EmulatorSetupCtx:
-    """Emulator dialogs for the selected set."""
+    """Emulator dialogs for the selected set.
+
+    Attributes:
+        run_emulator: Window callback that starts the emulator,
+            ``run_emulator(emu_infos)``.
+    """
 
     view: object = None
     services: object = None
     software: object = None
     settings: object = None
-    # starts the emulator: run_emulator(emu_infos)
     run_emulator: object = None
 
 
 def get_diff_emulator(ctx):
-    """Get different emulator"""
+    """Let the user pick another emulator for the set, connect it and start it."""
 
     emus = ctx.services.ggdb.emulators.get_emulators()
     if emus:
@@ -177,9 +181,9 @@ def configure_emulator(ctx, emu_info=None, reconfigure=False):
 
 
 def marp_replayer(ctx, dl_file=None, set_name=None, random=None):
-    """Start MAME with a MARP Replay input file
+    """Start MAME with a MARP replay input file.
 
-    Random replay with no argument
+    Without arguments a random replay is played.
     """
 
     if not dl_file:

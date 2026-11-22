@@ -107,10 +107,7 @@ class ArtworkRepository:
         return f"{self._schema}.{table}"
 
     def get_artwork_for_set(self, set_id: int) -> list:
-        """Return the artwork records of one set as a list of dicts.
-
-        TODO think about if dict with key = type is better?
-        """
+        """Return the artwork records of one set as a list of dicts."""
         cursor = self._conn.cursor()
         try:
             cursor.execute(

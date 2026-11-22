@@ -332,6 +332,8 @@ class StatusRepository:
             return cursor.rowcount == 1
 
     def delete_vgm_favorite(self, set_id, member) -> None:
+        """Remove a favourite VGM track; no error if it is not a favourite."""
+
         with write_savepoint(self._conn, "umsa_status_write") as cursor:
             cursor.execute(
                 "DELETE FROM vgm_favorites WHERE set_id = ? AND member = ?",
@@ -360,6 +362,8 @@ class StatusRepository:
             cursor.close()
 
     def count_vgm_favorites(self) -> int:
+        """Return the number of favourite VGM tracks."""
+
         cursor = self._conn.cursor()
         try:
             return cursor.execute("SELECT COUNT(*) FROM vgm_favorites").fetchone()[0]

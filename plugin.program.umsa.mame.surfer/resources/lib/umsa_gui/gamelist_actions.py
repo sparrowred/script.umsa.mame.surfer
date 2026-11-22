@@ -78,17 +78,24 @@ SELECT_QUERIES = {
 
 @dataclass
 class GamelistActionsCtx:
-    """What a click or a context action on a game list entry needs."""
+    """What a click or a context action on a game list entry needs.
+
+    Attributes:
+        run_emulator: Window callback that starts the emulator.
+        exit: Window callback that closes the add-on.
+        emulator: Context of the emulator setup, which an entry leads to.
+        gamelist: Context of the game list, which an entry leads to.
+        artwork: Context of the artwork presenter, which an entry leads to.
+        selector: Context of the software selector, which an entry leads to.
+    """
 
     view: object = None
     services: object = None
     software: object = None
     listing: object = None
     settings: object = None
-    # window callbacks: start the emulator, close the add-on
     run_emulator: object = None
     exit: object = None
-    # contexts of the modules an entry leads to
     emulator: object = None
     gamelist: object = None
     artwork: object = None
@@ -96,7 +103,7 @@ class GamelistActionsCtx:
 
 
 def gamelist_click(ctx):
-    """Reacts on click in gamelist"""
+    """Handle a click on a game list entry."""
 
     what = ""
     selected = ctx.view.getControl(GAME_LIST).getSelectedItem()
@@ -304,7 +311,7 @@ def open_manual(ctx, path):
 
 
 def gamelist_context(ctx):
-    """Reacts on context in gamelist"""
+    """Handle the context action on a game list entry."""
 
     what = ""
     list_id = ctx.view.getControl(GAME_LIST).getSelectedItem().getLabel2()

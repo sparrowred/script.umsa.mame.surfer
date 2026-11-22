@@ -41,13 +41,16 @@ _TEXTLIST_RANK = {name: rank for rank, name in enumerate(TEXTLIST_ORDER)}
 
 @dataclass
 class ArtworkCtx:
-    """Artwork and DAT texts of the shown software."""
+    """Artwork and DAT texts of the shown software.
+
+    Attributes:
+        menu: Context of the main menu, rebuilt after the artwork changed.
+    """
 
     view: object = None
     services: object = None
     software: object = None
     settings: object = None
-    # context of the main menu (rebuilt after the artwork changed)
     menu: object = None
 
 
@@ -127,10 +130,7 @@ def get_machine_pic(ctx, use_set):
 
 
 def search_snaps(ctx, set_info):
-    """Search files in MAME snapshot directory
-
-    Returns list of Kodi ListItems
-    """
+    """Return list items for the files of the set in the MAME snapshot folder."""
 
     return [
         create_gui_element_from_snap(set_info, snap_path)
@@ -140,7 +140,7 @@ def search_snaps(ctx, set_info):
 
 
 def create_artworklist(ctx):
-    """Create left and right artwork list, side product is play count and time played"""
+    """Fill the left and right artwork lists; also sum up play count and time played."""
 
     ctx.software.played = {
         'count': 0,
@@ -197,12 +197,7 @@ def create_artworklist(ctx):
 
 
 def show_artwork(ctx, howmuch='all'):
-    """Show artwork
-
-    TODO
-     - no update when set does not change
-     - only left side update for after emu run
-    """
+    """Show the artwork of the current set."""
 
     rlist = []
     llist = []
@@ -265,8 +260,6 @@ def show_artwork(ctx, howmuch='all'):
     if ctx.software.oldset == (ctx.software.actset['swl_name'], ctx.software.actset['name']):
         return
 
-    # TODO check if all, system or set
-    # TODO also show series and compilation status
     stattext = ''
     if ctx.software.played['count'] > 0:
         if ctx.software.actset['last_played']:

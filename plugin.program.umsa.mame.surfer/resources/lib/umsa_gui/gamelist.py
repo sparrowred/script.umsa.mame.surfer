@@ -144,7 +144,14 @@ def show_favorites(ctx, order):
 
 @dataclass
 class GamelistUiCtx:
-    """Game list control, its state and what a list entry needs."""
+    """Game list control, its state and what a list entry needs.
+
+    Attributes:
+        settle: Deferred reload of the selected entry (``GamelistSettle``).
+        menu: Context of the main menu, which the game list calls.
+        media: Context of the media list, which the game list calls.
+        selector: Context of the software selector, which the game list calls.
+    """
 
     view: object = None
     services: object = None
@@ -152,9 +159,7 @@ class GamelistUiCtx:
     software: object = None
     history: object = None
     settings: object = None
-    # deferred reload of the selected entry (GamelistSettle)
     settle: object = None
-    # contexts of the modules the game list calls
     menu: object = None
     media: object = None
     selector: object = None
@@ -321,7 +326,6 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
             and '::' not in str(results[0]['id'])):
         ctx.services.dialog.notification(tr(S.SEARCH), tr(S.SEARCH_ONE_HIT),
             xbmcgui.NOTIFICATION_INFO, 2000, False)
-        # TODO: check if this id is the one already shown
         if results[0].get('set_id') is not None:
             software_selector.remember_and_select(
                 ctx.selector, results[0]['id'], set_id=results[0]['set_id'])
@@ -479,7 +483,7 @@ def gamelist_move(ctx, pos=None, force=False):
 
 
 def gamelist_switch_filter(ctx):
-    """Switch filter in gamelist"""
+    """Toggle the filter for the game list and reload it."""
 
     if ctx.services.ggdb.gamelist.use_filter:
         ctx.services.ggdb.gamelist.set_filter_enabled(False)

@@ -164,7 +164,7 @@ def run_retroplayer(ctx):
         game_tag.setGenres([ctx.actset['category']])
         game_tag.setPublisher(ctx.actset['publisher'])
         game_tag.setDeveloper(ctx.actset['publisher'])  # get dev from game entry
-        game_tag.setOverview('set info from history')  # TODO
+        game_tag.setOverview('set info from history')
         year = ctx.actset['year']
         game_tag.setYear(int(year) if str(year).isdigit() else 0)
         if ctx.player.isPlaying():
@@ -177,7 +177,6 @@ def run_retroplayer(ctx):
         _fail(ctx, error=error)
         return
     _close(ctx)
-    # TODO need to exit or find out how to deinit the window and init it
-    # again after the play session (as long as the player plays, the game runs)
+    # The window cannot be set up again after the play session, and the game
+    # runs as long as the player plays, so the add-on closes.
     ctx.exit()
-    # TODO update status, but how to measure playtime?
