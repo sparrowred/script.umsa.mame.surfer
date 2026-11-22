@@ -9,8 +9,6 @@ window stays the only owner of the skin controls.
 import functools
 import os
 import sys
-import traceback
-from random import choice, randint
 from threading import Lock, Thread
 
 import xbmc
@@ -19,11 +17,9 @@ from emulator_launcher import LaunchCtx, launch_emulator
 from retroplayer_cache import RetroplayerCtx, run_retroplayer
 from settings_adapter import FrontendSettings
 from umsa_core import ShutdownRequested, set_log
-from umsa_core.background_call import CallCancelled
 from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.emulation import Emulation
-from umsa_core.game_labels import split_gamename
 from umsa_core.scans import Scans
 from umsa_core.settings import EmulationPaths
 from umsa_core.window_properties import VGM_ACTIONS
@@ -48,14 +44,11 @@ from umsa_gui import (
     error_notify,
     filter_ui,
     gamelist_actions,
-    media_list,
     menu,
-    progress_call,
     scan_orchestrator,
     screensaver_vgm,
     software_selector,
     startup_import,
-    youtube,
 )
 from umsa_gui import (
     gamelist as gamelist_workflows,
@@ -64,16 +57,9 @@ from umsa_gui import strings as S
 from umsa_gui.action_backlog import ActionBacklog
 from umsa_gui.constants import (
     ACTION_CANCEL_DIALOG,
-    ACTION_CONTEXT,
-    ACTION_ENTER,
-    ACTION_LIST_SCROLL,
-    ACTION_MOVEMENT_DOWN,
     ACTION_MOVEMENT_LEFT,
     ACTION_MOVEMENT_RIGHT,
-    ACTION_MOVEMENT_UP,
     ACTION_NOOP,
-    ACTION_PLAY_NEXTITEM,
-    ACTION_PLAYER_FORWARD,
     COMPILATION_LABEL,
     FILTER_CATEGORY_LIST,
     FILTER_CONTENT_LIST_ACTIVE,
@@ -87,26 +73,10 @@ from umsa_gui.constants import (
     GAME_LIST_LABEL_ID,
     GAME_LIST_OPTIONS,
     GAME_LIST_SORT,
-    KIND_VGM_TRACKS,
     LEFT_IMAGE_HORI,
     LEFT_IMAGE_VERT,
     LISTMODE_MENU,
-    M_ALL,
-    M_ALLEMUS,
-    M_ASETTINGS,
-    M_EXIT,
-    M_FILTER,
-    M_LSSAVER,
-    M_MACHINE,
-    M_MEDIA,
-    M_PLAYSTAT,
-    M_SEARCH,
     M_SEARCH_NEW,
-    M_SERIES,
-    M_SOURCE,
-    M_SSAVER,
-    M_SWL,
-    M_UPD,
     M_YEAR,
     MACHINE_PLUS,
     MACHINE_SEP1,
@@ -114,7 +84,6 @@ from umsa_gui.constants import (
     MACHINE_SEP3,
     MAIN_MENU,
     MEDIA_LABEL,
-    MUSIC_INFO,
     OPTION_NEW_SEARCH,
     OPTIONS_FAVORITES,
     OPTIONS_ORDER,
@@ -132,7 +101,7 @@ from umsa_gui.constants import (
 )
 from umsa_gui.filter_ui import empty_filter_lists
 from umsa_gui.gamelist import GamelistSettle
-from umsa_gui.optional_plugins import KODIPDF, YOUTUBE_PLAY_URL, youtube_available
+from umsa_gui.optional_plugins import KODIPDF, youtube_available
 from umsa_gui.paths import ADDON_PATH
 from umsa_gui.request_queue import (
     REQUEST_CLOSE,
@@ -315,7 +284,11 @@ class UMSA(xbmcgui.WindowXMLDialog):
             view=self.view, services=self.services, history=self.history,
             software=self.software, filters=self.filters, listing=self.listing,
             settings=self.settings, settle=self.gamelist_settle,
-            run_emulator=self.run_emulator, exit=self.exit)
+            backlog=self.software_backlog,
+            run_emulator=self.run_emulator, exit=self.exit,
+            start_scan=self._start_scan,
+            refuse_while_scanning=self._refuse_while_scanning,
+            read_settings=self.read_settings, core_data_paths=CORE_DATA_PATHS)
 
     @_window_handler
     def onInit(self):
@@ -575,38 +548,21 @@ class UMSA(xbmcgui.WindowXMLDialog):
             gamelist_workflows.gamelist_switch_filter(self.ctx.gamelist)
 
         elif control_id == FILTER_OPTIONS:
-            filter_category_name = self.filters.act_filter_category
-            if item == FILTER_OPTION_NONE:
-                self.filters.filter_lists[filter_category_name] = []
-            elif item == FILTER_OPTION_ALL:
-                self.filters.filter_lists[filter_category_name] = []
-                for i in self.services.ggdb.games.get_all_dbentries(filter_category_name):
-                    self.filters.filter_lists[filter_category_name].append(str(i['id']))
-            elif item == FILTER_OPTION_INVERT:
-                templist = []
-                for i in self.services.ggdb.games.get_all_dbentries(filter_category_name):
-                    if str(i['id']) not in self.filters.filter_lists[filter_category_name]:
-                        templist.append(str(i['id']))
-                self.filters.filter_lists[filter_category_name] = templist
-            filter_ui.set_filter_content(self.ctx.filter_ui, filter_category_name)
-
-            if len(self.filters.filter_lists[filter_category_name]) == 0:
-                self.setFocus(self.getControl(FILTER_CONTENT_LIST_INACTIVE))
-            else:
-                self.setFocus(self.getControl(FILTER_CONTENT_LIST_ACTIVE))
+            filter_ui.apply_filter_option(self.ctx.filter_ui, item)
 
     @_window_handler
     def onAction(self, action):
         """Dispatch a Kodi action: screensaver stop, VGM keys, back and exit, then the focused control."""
 
-        xbmc.log(f"UMSA gui: onAction: id = {action.getId()}")
+        action_id = action.getId()
+        xbmc.log(f"UMSA gui: onAction: id = {action_id}")
 
-        if action.getId() == 0:
+        if action_id == 0:
             return
 
         # deferred gamelist reload (GamelistSettle): touch nothing else, so
         # neither the screensaver nor the popup dummy logic reacts on it
-        if action.getId() in ACTION_NOOP:
+        if action_id in ACTION_NOOP:
             if self.selected_control_id == GAME_LIST:
                 gamelist_workflows.gamelist_move(self.ctx.gamelist, force=True)
             return
@@ -622,326 +578,51 @@ class UMSA(xbmcgui.WindowXMLDialog):
         if self.dummy:
             xbmc.log("UMSA gui: onAction: dummy action after exit from popup")
             self.dummy = None
-            if (action.getId() in ACTION_MOVEMENT_LEFT
-                    or action.getId() in ACTION_MOVEMENT_RIGHT):
+            if action_id in ACTION_MOVEMENT_LEFT + ACTION_MOVEMENT_RIGHT:
                 return
 
-        if action.getId() == 18:
+        if action_id == 18:
             self.services.player.play(windowed=False)
-
-        # random playback sits between two tracks with playvgm off: a stop
-        # must still end it
-        if (action.getId() == 13 and self.services.emulation.playrandomvgm
-                and not self.services.emulation.playvgm):
-            self.services.emulation.stop_vgm(timeout=0)
-        if self.services.emulation.playvgm:
-            if action.getId() == 13:
-                # no waiting inside a window handler
-                self.services.emulation.stop_vgm(timeout=0)
-                self.getControl(MUSIC_INFO).setVisibleCondition('Player.HasAudio')
-                self.getControl(MUSIC_INFO).setLabel(
-                    "$INFO[MusicPlayer.Artist] - $INFO[MusicPlayer.Title] (-$INFO[MusicPlayer.TimeRemaining])"
-                )
-            # media key next/right shoulder button to stop current vgm but not stop playing
-            elif action.getId() in ACTION_PLAY_NEXTITEM:
-                self.services.emulation.send_vgmaction(b'exit')
-            elif action.getId() == 88:
-                self.services.emulation.send_vgmaction(b'volume_up')
-            elif action.getId() == 89:
-                self.services.emulation.send_vgmaction(b'volume_down')
-            elif action.getId() in ACTION_PLAYER_FORWARD:
-                screensaver_vgm.toggle_vgm_favorite(self.ctx.screensaver_vgm)
+        screensaver_vgm.on_vgm_key(self.ctx.screensaver_vgm, action_id)
 
         # exit only in main screen, otherwise close popup or stop video
-        if action.getId() in ACTION_CANCEL_DIALOG:
-
-            actual_control = self.selected_control_id
-            if actual_control in (
-                    GAME_LIST, GAME_LIST_OPTIONS, GAME_LIST_SORT, LISTMODE_MENU, MAIN_MENU
-            ):
+        if action_id in ACTION_CANCEL_DIALOG:
+            control = self.selected_control_id
+            if control in (GAME_LIST, GAME_LIST_OPTIONS, GAME_LIST_SORT, LISTMODE_MENU, MAIN_MENU):
                 self.setFocus(self.getControl(self.listing.main_focus))
                 self.listing.enter = True
-                return
-            if actual_control in (
-                    FILTER_CATEGORY_LIST, FILTER_CONTENT_LIST_ACTIVE,
-                    FILTER_CONTENT_LIST_INACTIVE, FILTER_OPTIONS,
-            ):
+            elif control in (FILTER_CATEGORY_LIST, FILTER_CONTENT_LIST_ACTIVE,
+                             FILTER_CONTENT_LIST_INACTIVE, FILTER_OPTIONS):
                 filter_ui.close_filterlist(self.ctx.filter_ui)
                 self.listing.enter = True
-                return
-            if self.services.player.isPlayingVideo() and not self.software.already_playing:
+            elif self.services.player.isPlayingVideo() and not self.software.already_playing:
                 self.services.player.stop()
-                return
-            self.exit()
+            else:
+                self.exit()
             return
 
-        if self.selected_control_id == SOFTWARE_BUTTON:
-            self.listing.main_focus = SOFTWARE_BUTTON
-            if action.getId() in ACTION_MOVEMENT_RIGHT+ACTION_MOVEMENT_LEFT:
-                direction = 'right' if action.getId() in ACTION_MOVEMENT_RIGHT else 'left'
-                if self.software_backlog.is_backlog():
-                    xbmc.log("UMSA gui: onAction: software move skipped (backlog)", xbmc.LOGDEBUG)
-                else:
-                    software_selector.software_move(self.ctx.software_selector, direction)
-                self.software_backlog.done()
-            elif action.getId() in ACTION_MOVEMENT_DOWN+ACTION_MOVEMENT_UP:
-                artwork_presenter.show_artwork(self.ctx.artwork_presenter)
-            elif action.getId() in ACTION_CONTEXT:
-                menu.build_main_menu(self.ctx.menu, select=M_ALL)
-                self.setFocus(self.getControl(MAIN_MENU))
-
-        elif self.selected_control_id == MAIN_MENU:
-
-            if action.getId() in ACTION_MOVEMENT_LEFT:
-                self.setFocus(self.getControl(self.listing.main_focus))
-            elif action.getId() in ACTION_MOVEMENT_RIGHT+ACTION_ENTER:
-
-                menu_item = int(self.getControl(MAIN_MENU).getSelectedItem().getLabel2())
-                xbmc.log(f"UMSA gui: onAction: menu = {menu_item}")
-
-                if menu_item == M_FILTER:
-                    self.setFocus(self.getControl(FILTER_CATEGORY_LIST))
-                    # show the lists of the selected category right away
-                    filter_ui.show_category_content(self.ctx.filter_ui, force=True)
-
-                elif menu_item == M_EXIT:
-                    self.exit()
-
-                elif menu_item == M_UPD:
-                    self.setFocus(self.getControl(self.listing.main_focus))
-                    if self._refuse_while_scanning():
-                        return
-
-                    ret = self.services.dialog.select(
-                        tr(S.UPDATE_WHAT), [
-                            tr(S.UPDATE_DATABASE),
-                            tr(S.UPDATE_SCAN_DATS),
-                            tr(S.UPDATE_SCAN_ARTWORK),
-                            tr(S.UPDATE_SCAN_EXODOS),
-                            tr(S.UPDATE_SCAN_GB64),
-                        ]
-                    )
-                    if ret == 0:
-                        scan_orchestrator.update(self.ctx.scan_orchestrator, 'db', CORE_DATA_PATHS)
-                    elif ret == 1:
-                        self._start_scan('dat')
-                    elif ret == 2:
-                        self._start_scan('art')
-                    elif ret == 3:
-                        self._start_scan('exo')
-                    elif ret == 4:
-                        self._start_scan('gb64')
-
-                elif menu_item == M_SSAVER:
-                    self.setFocus(self.getControl(self.listing.main_focus))
-                    ret = self.services.dialog.select(
-                        tr(S.SAVER_WHICH_SHOW), [
-                            tr(S.SAVER_SHOW_VIDEOS),
-                            tr(S.SAVER_SHOW_CROSS),
-                            tr(S.SAVER_SHOW_SLIDE),
-                            tr(S.SAVER_SHOW_WALL),
-                            tr(S.SAVER_SHOW_MARP),
-                            tr(S.SAVER_SHOW_VGM),
-                        ]
-                    )
-                    if ret == 0:
-                        screensaver_vgm.start_screensaver(self.ctx.screensaver_vgm, 'videos')
-                    elif (ret == 1 or ret == 2) and (
-                            screensaver_vgm.ensure_screensaver_available(
-                                self.ctx.screensaver_vgm)):
-                        art_types = self.services.ggdb.artwork.get_art_types()
-                        ret2 = self.services.dialog.multiselect(
-                            tr(S.SAVER_WHICH_ARTWORK), art_types
-                        )
-                        if ret2:
-                            selected_art_types = []
-                            for i in ret2:
-                                selected_art_types.append(art_types[i])
-                            if ret == 1:
-                                screensaver_vgm.start_screensaver(
-                                    self.ctx.screensaver_vgm, 'cross', selected_art_types)
-                            else:
-                                screensaver_vgm.start_screensaver(
-                                    self.ctx.screensaver_vgm, 'slide', selected_art_types)
-                    elif ret == 3:
-                        screensaver_vgm.start_screensaver(self.ctx.screensaver_vgm, 'wall')
-                    elif ret == 4:
-                        emulator_setup.marp_replayer(self.ctx.emulator_setup)
-                    elif ret == 5:
-                        screensaver_vgm.choose_random_vgm(self.ctx.screensaver_vgm)
-                elif menu_item == M_ASETTINGS:
-                    self.setFocus(self.getControl(self.listing.main_focus))
-                    try:
-                        open_core_settings()
-                        self.read_settings()
-                    except Exception as error:  # noqa: BLE001 - reported to the user
-                        xbmc.log(f"UMSA gui: settings could not be read: {error}\n"
-                                 f"{traceback.format_exc()}", xbmc.LOGERROR)
-                        error_notify.notify_error(
-                            self.services.dialog, S.SETTINGS_FAILED, error=error)
-                else:
-                    # close the menu; 'loading...' shows in LABEL_STATUS until the list pops up
-                    self.setFocus(self.getControl(self.listing.main_focus))
-                    gamelist_workflows.update_gamelist(self.ctx.gamelist, menu_item)
-
-            elif action.getId() in ACTION_CONTEXT:
-
-                menu_item = int(self.getControl(MAIN_MENU).getSelectedItem().getLabel2())
-                if menu_item in (M_ALL, M_SOURCE, M_SWL, M_SERIES):
-                    gamelist_workflows.update_gamelist(self.ctx.gamelist, menu_item)
-                    self.setFocus(self.getControl(LISTMODE_MENU))
-                elif menu_item == M_FILTER:
-                    if self.services.ggdb.gamelist.use_filter:
-                        self.services.ggdb.gamelist.set_filter_enabled(False)
-                        self.getControl(MAIN_MENU).getSelectedItem().setLabel(
-                            tr(S.MENU_FILTER_OFF))
-                    else:
-                        self.services.ggdb.gamelist.set_filter_enabled(True)
-                        self.getControl(MAIN_MENU).getSelectedItem().setLabel(
-                            tr(S.MENU_FILTER_NAME, self.filters.act_filter))
-                elif menu_item == M_UPD:
-                    self.setFocus(self.getControl(self.listing.main_focus))
-                    # umsa.db is closed for the update: not under a scan
-                    if self._refuse_while_scanning():
-                        return
-                    scan_orchestrator.update(self.ctx.scan_orchestrator, 'db', CORE_DATA_PATHS)
-                elif menu_item == M_EXIT:
-                    gamelist_workflows.update_gamelist(self.ctx.gamelist, M_PLAYSTAT)
-                elif menu_item == M_ASETTINGS:
-                    gamelist_workflows.update_gamelist(self.ctx.gamelist, M_LSSAVER)
-                elif menu_item == M_MACHINE:
-                    gamelist_workflows.update_gamelist(self.ctx.gamelist, M_ALLEMUS)
-                elif menu_item == M_SEARCH_NEW:
-                    if self.listing.searchold:
-                        gamelist_workflows.update_gamelist(self.ctx.gamelist, M_SEARCH)
-                elif menu_item == M_MEDIA:
-                    if not youtube_available():
-                        error_notify.notify_error(
-                            self.services.dialog, S.MEDIA_YOUTUBE_FAILED,
-                            reason_id=S.REASON_YOUTUBE_MISSING)
-                        self.setFocus(self.getControl(self.listing.main_focus))
-                        return
-                    try:
-                        yt_title = split_gamename(self.software.actset['gamename'])[0]
-                        yt_machine = self.software.actset['machine_name']
-                        yt_list = progress_call.call_with_progress(
-                            self.services, S.MEDIA_YOUTUBE, S.PROGRESS_SEARCHING,
-                            lambda: youtube.search(yt_title, yt_machine))
-                        if yt_list:
-                            playurl = YOUTUBE_PLAY_URL.format(choice(yt_list)[0])
-                            self.services.player.play(playurl, windowed=True)
-                        else:
-                            xbmc.log("UMSA gui: youtube search found nothing", xbmc.LOGINFO)
-                            error_notify.notify_error(
-                                self.services.dialog, S.MEDIA_YOUTUBE_FAILED,
-                                reason_id=S.REASON_NOTHING_FOUND)
-                    except CallCancelled:
-                        xbmc.log("UMSA gui: youtube search cancelled", xbmc.LOGDEBUG)
-                    except ShutdownRequested:
-                        xbmc.log("UMSA gui: youtube search stopped by Kodi shutdown", xbmc.LOGINFO)
-                        return
-                    except Exception as error:  # noqa: BLE001 - reported to the user
-                        xbmc.log(f"UMSA gui: youtube video failed: {error}\n"
-                                 f"{traceback.format_exc()}", xbmc.LOGERROR)
-                        error_notify.notify_error(
-                            self.services.dialog, S.MEDIA_YOUTUBE_FAILED, error=error)
-                    self.setFocus(self.getControl(self.listing.main_focus))
-                elif menu_item == M_SSAVER:
-                    rand_saver = randint(1, 3)
-                    self.setFocus(self.getControl(self.listing.main_focus))
-                    if rand_saver == 1:
-                        screensaver_vgm.start_screensaver(self.ctx.screensaver_vgm, 'videos')
-                    elif rand_saver == 2:
-                        emulator_setup.marp_replayer(self.ctx.emulator_setup, random=True)
-                    else:
-                        screensaver_vgm.start_screensaver(self.ctx.screensaver_vgm, 'cross', ['snap'])
-
-        elif self.selected_control_id == LISTMODE_MENU:
-            if action.getId() in ACTION_MOVEMENT_RIGHT+ACTION_ENTER:
-                gamelist_workflows.open_listmode_gamelist(self.ctx.gamelist,
-                    int(self.getControl(LISTMODE_MENU).getSelectedItem().getLabel2())
-                )
-            elif action.getId() in ACTION_MOVEMENT_LEFT:
-                self.setFocus(self.getControl(self.listing.main_focus))
-            # load the list of the entry right away (like the filter categories)
-            elif action.getId() in ACTION_LIST_SCROLL:
-                gamelist_workflows.preview_listmode_gamelist(self.ctx.gamelist)
-            elif action.getId() in ACTION_CONTEXT:
-                gamelist_workflows.show_fulllist(self.ctx.gamelist,
-                    int(self.getControl(LISTMODE_MENU).getSelectedItem().getLabel2()),
-                    self.getControl(LISTMODE_MENU).getSelectedItem().getLabel())
-
-        elif self.selected_control_id == SYSTEM_WRAPLIST:
-            xbmc.log("UMSA gui: onAction: MACHINE_LIST")
-            self.listing.main_focus = SYSTEM_WRAPLIST
-            if action.getId() in ACTION_MOVEMENT_RIGHT+ACTION_MOVEMENT_LEFT:
-                software_selector.machine_move(self.ctx.software_selector)
-            elif action.getId() in ACTION_MOVEMENT_DOWN+ACTION_MOVEMENT_UP:
-                artwork_presenter.show_artwork(self.ctx.artwork_presenter, 'machine')
-            elif action.getId() in ACTION_CONTEXT:
-                if self.software.actset['swl_name'] == 'mame':
-                    menu.build_main_menu(self.ctx.menu, M_SOURCE)
-                else:
-                    menu.build_main_menu(self.ctx.menu, M_SWL)
-                self.setFocus(self.getControl(MAIN_MENU))
-
-        elif self.selected_control_id == TEXTLIST:
-            self.listing.main_focus = TEXTLIST
-            if action.getId() in ACTION_CONTEXT:
-                self.setFocus(self.getControl(MAIN_MENU))
-
-        elif self.selected_control_id == GAME_LIST:
-            if action.getId() in ACTION_ENTER:
-                gamelist_actions.gamelist_click(self.ctx.gamelist_actions)
-            elif action.getId() in ACTION_MOVEMENT_LEFT:
-                # the VGM track list goes back to the media list
-                if self.listing.gamelist_kind == KIND_VGM_TRACKS:
-                    media_list.choose_media(self.ctx.media_list)
-                else:
-                    self.setFocus(self.getControl(LISTMODE_MENU))
-            elif action.getId() in ACTION_CONTEXT:
-                gamelist_actions.gamelist_context(self.ctx.gamelist_actions)
-            elif action.getId() in ACTION_LIST_SCROLL:
-                gamelist_workflows.gamelist_move(self.ctx.gamelist)
-                self.gamelist_settle.schedule()
-
-        elif self.selected_control_id == FILTER_CATEGORY_LIST:
-            xbmc.log("UMSA gui: onAction: FILTER_CATEGORY_LIST")
-
-            if action.getId() in ACTION_ENTER:
-                filter_ui.filter_category(self.ctx.filter_ui)
-            elif action.getId() in ACTION_LIST_SCROLL:
-                filter_ui.show_category_content(self.ctx.filter_ui)
-
-        elif self.selected_control_id == FILTER_CONTENT_LIST_ACTIVE:
-            xbmc.log("UMSA gui: onAction: FILTER_CONTENT_LIST_ACTIVE")
-
-            if action.getId() in ACTION_ENTER:
-                filter_ui.filter_content(self.ctx.filter_ui, 'active')
-
-        elif self.selected_control_id == FILTER_CONTENT_LIST_INACTIVE:
-            xbmc.log("UMSA gui: onAction: FILTER_CONTENT_LIST_INACTIVE")
-
-            if action.getId() in ACTION_ENTER:
-                filter_ui.filter_content(self.ctx.filter_ui, 'inactive')
-
-        elif self.selected_control_id == SET_LIST:
-            self.listing.main_focus = SET_LIST
-            if action.getId() in ACTION_MOVEMENT_LEFT+ACTION_MOVEMENT_RIGHT:
-                pos_m = self.getControl(SYSTEM_WRAPLIST).getSelectedPosition()
-                pos_s = self.getControl(SET_LIST).getSelectedPosition()
-                self.software.actset = self.software.info[pos_m][pos_s]
-                # update SYSTEM_WRAPLIST image when different MAME driver is selected
-                self.getControl(SYSTEM_WRAPLIST).getSelectedItem().setArt(
-                    {'icon': artwork_presenter.get_machine_pic(
-                        self.ctx.artwork_presenter, self.software.actset)}
-                    )
-                artwork_presenter.show_artwork(self.ctx.artwork_presenter, 'set')
-            elif action.getId() in ACTION_MOVEMENT_DOWN+ACTION_MOVEMENT_UP:
-                artwork_presenter.show_artwork(self.ctx.artwork_presenter, 'set')
-            elif action.getId() in ACTION_CONTEXT:
-                menu.build_main_menu(self.ctx.menu, select=M_MACHINE)
-                self.setFocus(self.getControl(MAIN_MENU))
+        ctx = self.ctx
+        handler = {
+            SOFTWARE_BUTTON: lambda: software_selector.on_software_button_action(
+                ctx.software_selector, action_id),
+            SYSTEM_WRAPLIST: lambda: software_selector.on_machine_action(
+                ctx.software_selector, action_id),
+            SET_LIST: lambda: software_selector.on_set_action(ctx.software_selector, action_id),
+            TEXTLIST: lambda: artwork_presenter.on_textlist_action(
+                ctx.artwork_presenter, action_id),
+            MAIN_MENU: lambda: menu.on_main_menu_action(ctx.menu, action_id),
+            LISTMODE_MENU: lambda: gamelist_workflows.on_listmode_action(ctx.gamelist, action_id),
+            GAME_LIST: lambda: gamelist_actions.on_gamelist_action(
+                ctx.gamelist_actions, action_id),
+            FILTER_CATEGORY_LIST: lambda: filter_ui.on_filter_category_action(
+                ctx.filter_ui, action_id),
+            FILTER_CONTENT_LIST_ACTIVE: lambda: filter_ui.on_filter_content_action(
+                ctx.filter_ui, action_id, 'active'),
+            FILTER_CONTENT_LIST_INACTIVE: lambda: filter_ui.on_filter_content_action(
+                ctx.filter_ui, action_id, 'inactive'),
+        }.get(self.selected_control_id)
+        if handler is not None:
+            handler()
 
     # --- settings -------------------------------------------------------
 

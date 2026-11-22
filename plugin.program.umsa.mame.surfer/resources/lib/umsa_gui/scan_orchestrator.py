@@ -61,6 +61,11 @@ class ScanCtx:
 
     Attributes:
         exit: Window callback that closes the window (Kodi shutdown during a scan).
+        start_scan: Window callback ``start_scan(what)``: runs ``update(what)``
+            in the scan thread.
+        refuse_while_scanning: Window callback: ``True`` (after telling the
+            user) while a scan runs.
+        core_data_paths: Data paths of the Core add-on (``CoreDataPaths``).
     """
 
     view: object = None
@@ -69,6 +74,40 @@ class ScanCtx:
     filters: object = None
     listing: object = None
     exit: object = None
+    start_scan: object = None
+    refuse_while_scanning: object = None
+    core_data_paths: object = None
+
+
+# entries of the Update dialog after "UMSA database" -> scan of the scan thread
+UPDATE_SCANS = {1: 'dat', 2: 'art', 3: 'exo', 4: 'gb64'}
+
+
+def update_database(ctx):
+    """Download umsa.db again; refused while a scan runs (it uses umsa.db)."""
+
+    if ctx.refuse_while_scanning():
+        return
+    update(ctx, 'db', ctx.core_data_paths)
+
+
+def choose_update(ctx):
+    """Let the user pick the database update or a scan and start it."""
+
+    if ctx.refuse_while_scanning():
+        return
+    ret = ctx.services.dialog.select(
+        tr(S.UPDATE_WHAT), [
+            tr(S.UPDATE_DATABASE),
+            tr(S.UPDATE_SCAN_DATS),
+            tr(S.UPDATE_SCAN_ARTWORK),
+            tr(S.UPDATE_SCAN_EXODOS),
+            tr(S.UPDATE_SCAN_GB64),
+        ])
+    if ret == 0:
+        update(ctx, 'db', ctx.core_data_paths)
+    elif ret in UPDATE_SCANS:
+        ctx.start_scan(UPDATE_SCANS[ret])
 
 
 def update(ctx, what, core_data_paths):

@@ -14,18 +14,29 @@ import xbmcgui
 from umsa_core.artwork import machine_set_name
 from umsa_core.game_labels import split_gamename
 
-from . import artwork_presenter
+from . import artwork_presenter, menu
 from . import strings as S
 from .constants import (
+    ACTION_CONTEXT,
+    ACTION_MOVEMENT_DOWN,
+    ACTION_MOVEMENT_LEFT,
+    ACTION_MOVEMENT_RIGHT,
+    ACTION_MOVEMENT_UP,
     COMPILATION_LABEL,
     LABEL_STATUS,
+    M_ALL,
+    M_MACHINE,
+    M_SOURCE,
+    M_SWL,
     MACHINE_COUNT,
     MACHINE_PLUS,
     MACHINE_SEP1,
     MACHINE_SEP2,
     MACHINE_SEP3,
+    MAIN_MENU,
     MEDIA_LABEL,
     SET_LIST,
+    SOFTWARE_BUTTON,
     SYSTEM_BORDER,
     SYSTEM_WRAPLIST,
     TEXTLIST,
@@ -39,14 +50,20 @@ class SoftwareCtx:
 
     Attributes:
         artwork: Context of the artwork lists.
+        menu: Context of the main menu the context key opens.
+        backlog: ``ActionBacklog`` of the window: drops software moves that
+            queued up while a held key was processed.
     """
 
     view: object = None
     services: object = None
     software: object = None
     history: object = None
+    listing: object = None
     settings: object = None
     artwork: object = None
+    menu: object = None
+    backlog: object = None
 
 
 def fill_set_list(ctx, pos):
@@ -410,3 +427,69 @@ def remember_and_select(ctx, software_id, set_id=None):
         ctx.history.lastptr -= 1
     save_lastgames(ctx)
     return True
+
+
+def _open_main_menu(ctx, select):
+    menu.build_main_menu(ctx.menu, select=select)
+    ctx.view.setFocus(ctx.view.getControl(MAIN_MENU))
+
+
+def on_software_button_action(ctx, action_id):
+    """Handle a key on the software button.
+
+    Left/right move through the history (right past the end draws a new
+    random software), up/down show the next artwork, the context key opens
+    the main menu.
+    """
+
+    ctx.listing.main_focus = SOFTWARE_BUTTON
+    if action_id in ACTION_MOVEMENT_RIGHT + ACTION_MOVEMENT_LEFT:
+        direction = 'right' if action_id in ACTION_MOVEMENT_RIGHT else 'left'
+        if ctx.backlog.is_backlog():
+            xbmc.log("UMSA gui: software move skipped (backlog)", xbmc.LOGDEBUG)
+        else:
+            software_move(ctx, direction)
+        ctx.backlog.done()
+    elif action_id in ACTION_MOVEMENT_DOWN + ACTION_MOVEMENT_UP:
+        artwork_presenter.show_artwork(ctx.artwork)
+    elif action_id in ACTION_CONTEXT:
+        _open_main_menu(ctx, M_ALL)
+
+
+def on_machine_action(ctx, action_id):
+    """Handle a key on the machine list.
+
+    Left/right select another machine, up/down show the next machine
+    artwork, the context key opens the main menu at the driver (MAME) or
+    software list entry.
+    """
+
+    ctx.listing.main_focus = SYSTEM_WRAPLIST
+    if action_id in ACTION_MOVEMENT_RIGHT + ACTION_MOVEMENT_LEFT:
+        machine_move(ctx)
+    elif action_id in ACTION_MOVEMENT_DOWN + ACTION_MOVEMENT_UP:
+        artwork_presenter.show_artwork(ctx.artwork, 'machine')
+    elif action_id in ACTION_CONTEXT:
+        _open_main_menu(ctx, M_SOURCE if ctx.software.actset['swl_name'] == 'mame' else M_SWL)
+
+
+def on_set_action(ctx, action_id):
+    """Handle a key on the set list.
+
+    Left/right select another set (the machine picture follows its driver),
+    up/down show the next set artwork, the context key opens the main menu
+    at the machine entry.
+    """
+
+    ctx.listing.main_focus = SET_LIST
+    if action_id in ACTION_MOVEMENT_LEFT + ACTION_MOVEMENT_RIGHT:
+        pos_m = ctx.view.getControl(SYSTEM_WRAPLIST).getSelectedPosition()
+        pos_s = ctx.view.getControl(SET_LIST).getSelectedPosition()
+        ctx.software.actset = ctx.software.info[pos_m][pos_s]
+        ctx.view.getControl(SYSTEM_WRAPLIST).getSelectedItem().setArt(
+            {'icon': artwork_presenter.get_machine_pic(ctx.artwork, ctx.software.actset)})
+        artwork_presenter.show_artwork(ctx.artwork, 'set')
+    elif action_id in ACTION_MOVEMENT_DOWN + ACTION_MOVEMENT_UP:
+        artwork_presenter.show_artwork(ctx.artwork, 'set')
+    elif action_id in ACTION_CONTEXT:
+        _open_main_menu(ctx, M_MACHINE)

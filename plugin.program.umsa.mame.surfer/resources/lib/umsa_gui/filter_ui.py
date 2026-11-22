@@ -9,10 +9,13 @@ from dataclasses import dataclass
 import xbmc
 import xbmcgui
 from umsa_core import FILTER_CATEGORIES
+from umsa_core.gamelist_filter import apply_filter_option as filter_option_ids
 from umsa_core.gamelist_filter import build_filter_lists
 
 from . import strings as S
 from .constants import (
+    ACTION_ENTER,
+    ACTION_LIST_SCROLL,
     FILTER_CATEGORY_KEYS,
     FILTER_CATEGORY_LIST,
     FILTER_CONTENT_LIST_ACTIVE,
@@ -274,3 +277,36 @@ def set_filter_content(ctx, cat, update=None, focus_lists=True):
             ctx.view.setFocus(ctx.view.getControl(FILTER_CONTENT_LIST_ACTIVE))
         else:
             ctx.view.setFocus(ctx.view.getControl(FILTER_CONTENT_LIST_INACTIVE))
+
+
+def apply_filter_option(ctx, option):
+    """Select all, none or the inverse of the entries of the shown filter category.
+
+    The focus moves to the active list, or to the inactive one when nothing
+    is selected.
+    """
+
+    category = ctx.filters.act_filter_category
+    ctx.filters.filter_lists[category] = filter_option_ids(
+        option, ctx.filters.filter_lists.get(category, []),
+        ctx.services.ggdb.games.get_all_dbentries(category))
+    set_filter_content(ctx, category)
+    target = (FILTER_CONTENT_LIST_ACTIVE if ctx.filters.filter_lists[category]
+              else FILTER_CONTENT_LIST_INACTIVE)
+    ctx.view.setFocus(ctx.view.getControl(target))
+
+
+def on_filter_category_action(ctx, action_id):
+    """Handle a key on the filter categories: OK opens, scrolling shows the category."""
+
+    if action_id in ACTION_ENTER:
+        filter_category(ctx)
+    elif action_id in ACTION_LIST_SCROLL:
+        show_category_content(ctx)
+
+
+def on_filter_content_action(ctx, action_id, which_content):
+    """Handle a key on the ``'active'`` or ``'inactive'`` list: OK moves the entry over."""
+
+    if action_id in ACTION_ENTER:
+        filter_content(ctx, which_content)

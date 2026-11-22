@@ -865,3 +865,28 @@ def build_filter_lists(filter_lists, category, games):
         item = {'id': str(entry['id']), 'name': entry['name'], 'count': entry['count']}
         (active if item['id'] in active_ids else inactive).append(item)
     return {'active': active, 'inactive': inactive}
+
+
+FILTER_OPTIONS = ('all', 'none', 'invert')
+
+
+def apply_filter_option(option, current_ids, entries):
+    """Return the selected ids of a filter category after a filter option.
+
+    ``option`` is ``'all'``, ``'none'`` or ``'invert'``; ``entries`` are the
+    rows of ``games.get_all_dbentries(category)``. Ids are strings in
+    database order.
+
+    Raises:
+        ValueError: ``option`` is none of ``FILTER_OPTIONS``.
+    """
+
+    if option == 'none':
+        return []
+    ids = [str(entry['id']) for entry in (entries or [])]
+    if option == 'all':
+        return ids
+    if option == 'invert':
+        current = set(current_ids)
+        return [entry_id for entry_id in ids if entry_id not in current]
+    raise ValueError(f"unknown filter option {option!r}")

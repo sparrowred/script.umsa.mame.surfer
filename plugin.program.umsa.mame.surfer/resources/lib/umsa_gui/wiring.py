@@ -38,25 +38,29 @@ class Contexts:
 
 
 def build_contexts(*, view, services, history, software, filters, listing,
-                   settings, settle, run_emulator, exit):
+                   settings, settle, backlog, run_emulator, exit, start_scan,
+                   refuse_while_scanning, read_settings, core_data_paths):
     """Create the contexts of all workflow modules from the shared blocks.
 
-    ``settle`` is the ``GamelistSettle`` of the window, ``run_emulator`` and
-    ``exit`` are its callbacks.
+    ``settle`` is the ``GamelistSettle`` and ``backlog`` the software-move
+    ``ActionBacklog`` of the window; ``run_emulator``,
+    ``exit``, ``start_scan``, ``refuse_while_scanning`` and ``read_settings``
+    are its callbacks; ``core_data_paths`` are the data paths of the Core.
     """
 
     menu = MenuCtx(
         view=view, services=services, software=software, history=history,
-        listing=listing, filters=filters)
+        listing=listing, filters=filters, exit=exit, read_settings=read_settings)
     artwork = ArtworkCtx(
-        view=view, services=services, software=software, settings=settings,
-        menu=menu)
+        view=view, services=services, software=software, listing=listing,
+        settings=settings, menu=menu)
     emulator = EmulatorSetupCtx(
         view=view, services=services, software=software, settings=settings,
         run_emulator=run_emulator)
     selector = SoftwareCtx(
         view=view, services=services, software=software, history=history,
-        settings=settings, artwork=artwork)
+        listing=listing, settings=settings, artwork=artwork, menu=menu,
+        backlog=backlog)
     gamelist = GamelistUiCtx(
         view=view, services=services, listing=listing, software=software,
         history=history, settings=settings, settle=settle, menu=menu,
@@ -64,13 +68,26 @@ def build_contexts(*, view, services, history, software, filters, listing,
     # the media list fills the game list, the game list opens the media list
     media = MediaCtx(services=services, software=software, gamelist=gamelist)
     gamelist.media = media
+    screensaver = ScreensaverCtx(
+        view=view, services=services, settings=settings, emulator=emulator)
+    filter_ctx = FilterCtx(
+        view=view, services=services, filters=filters, listing=listing)
+    scan = ScanCtx(
+        view=view, services=services, settings=settings, filters=filters,
+        listing=listing, exit=exit, start_scan=start_scan,
+        refuse_while_scanning=refuse_while_scanning,
+        core_data_paths=core_data_paths)
+    # the menu opens the lists and dialogs of the other modules
+    menu.filter_ui = filter_ctx
+    menu.gamelist = gamelist
+    menu.scan = scan
+    menu.screensaver = screensaver
+    menu.media = media
 
     return Contexts(
         menu=menu,
-        screensaver_vgm=ScreensaverCtx(
-            view=view, services=services, settings=settings),
-        filter_ui=FilterCtx(
-            view=view, services=services, filters=filters, listing=listing),
+        screensaver_vgm=screensaver,
+        filter_ui=filter_ctx,
         artwork_presenter=artwork,
         emulator_setup=emulator,
         software_selector=selector,
@@ -82,7 +99,5 @@ def build_contexts(*, view, services, history, software, filters, listing,
             settings=settings, run_emulator=run_emulator, exit=exit,
             emulator=emulator, gamelist=gamelist, artwork=artwork,
             selector=selector),
-        scan_orchestrator=ScanCtx(
-            view=view, services=services, settings=settings, filters=filters,
-            listing=listing, exit=exit),
+        scan_orchestrator=scan,
     )

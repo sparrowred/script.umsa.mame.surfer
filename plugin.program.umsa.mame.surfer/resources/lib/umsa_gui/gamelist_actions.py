@@ -38,6 +38,10 @@ from . import gamelist as gamelist_workflows
 from . import strings as S
 from .constants import (
     ACTION_CHOOSE_EMULATOR,
+    ACTION_CONTEXT,
+    ACTION_ENTER,
+    ACTION_LIST_SCROLL,
+    ACTION_MOVEMENT_LEFT,
     ACTION_START_EXODOS,
     ACTION_START_EXODOS_ALT,
     ACTION_START_KODI,
@@ -51,6 +55,7 @@ from .constants import (
     KIND_MEDIA,
     KIND_SELECT,
     KIND_VGM_TRACKS,
+    LISTMODE_MENU,
     M_ALLEMUS,
     M_CAT,
     M_FAVORITES,
@@ -413,3 +418,26 @@ def delete_favorite(ctx, set_id, label):
     control = ctx.view.getControl(GAME_LIST)
     control.removeItem(control.getSelectedPosition())
     artwork_presenter.refresh_favorite_text(ctx.artwork)
+
+
+def on_gamelist_action(ctx, action_id):
+    """Handle a key on the game list.
+
+    OK runs the entry, left goes back (the VGM track list to the media list,
+    every other list to the list-mode submenu), the context key opens the
+    context actions, scrolling shows the entry and reloads it once the list
+    settled.
+    """
+
+    if action_id in ACTION_ENTER:
+        gamelist_click(ctx)
+    elif action_id in ACTION_MOVEMENT_LEFT:
+        if ctx.listing.gamelist_kind == KIND_VGM_TRACKS:
+            media_list.choose_media(ctx.gamelist.media)
+        else:
+            ctx.view.setFocus(ctx.view.getControl(LISTMODE_MENU))
+    elif action_id in ACTION_CONTEXT:
+        gamelist_context(ctx)
+    elif action_id in ACTION_LIST_SCROLL:
+        gamelist_workflows.gamelist_move(ctx.gamelist)
+        ctx.gamelist.settle.schedule()

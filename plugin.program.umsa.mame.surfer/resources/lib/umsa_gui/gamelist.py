@@ -17,6 +17,11 @@ from gamelist_strategies import EARLY_RETURN, GAMELIST_STRATEGIES
 from . import media_list, menu, software_selector
 from . import strings as S
 from .constants import (
+    ACTION_CONTEXT,
+    ACTION_ENTER,
+    ACTION_LIST_SCROLL,
+    ACTION_MOVEMENT_LEFT,
+    ACTION_MOVEMENT_RIGHT,
     GAME_LIST,
     GAME_LIST_LABEL,
     GAME_LIST_LABEL_ID,
@@ -523,3 +528,22 @@ def show_fulllist(ctx, what, label):
         return
     popup_gamelist(ctx,
         my_list, tr(S.LIST_SELECT, label), kind=KIND_SELECT, select_what=what)
+
+
+def on_listmode_action(ctx, action_id):
+    """Handle a key on the list-mode submenu.
+
+    Right/OK opens the list of the entry, left closes the submenu, scrolling
+    loads the list of the entry right away, the context key shows its full
+    list.
+    """
+
+    entry = ctx.view.getControl(LISTMODE_MENU).getSelectedItem()
+    if action_id in ACTION_MOVEMENT_RIGHT + ACTION_ENTER:
+        open_listmode_gamelist(ctx, int(entry.getLabel2()))
+    elif action_id in ACTION_MOVEMENT_LEFT:
+        ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
+    elif action_id in ACTION_LIST_SCROLL:
+        preview_listmode_gamelist(ctx)
+    elif action_id in ACTION_CONTEXT:
+        show_fulllist(ctx, int(entry.getLabel2()), entry.getLabel())

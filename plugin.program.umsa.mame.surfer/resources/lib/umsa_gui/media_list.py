@@ -5,17 +5,22 @@ them over to ``popup_gamelist``.
 """
 
 import os
+import traceback
 from dataclasses import dataclass
 from json import loads
+from random import choice
 
 import xbmc
+from umsa_core import ShutdownRequested
+from umsa_core.background_call import CallCancelled
 from umsa_core.dat_parser import find_recommended
+from umsa_core.game_labels import split_gamename
 from umsa_core.game_repository import parse_recommended_games
 from umsa_core.vgm_favorites import favorite_tracks
 from umsa_core.vgm_header import track_member, vgm_track_lengths
 
+from . import error_notify, optional_plugins, progress_call, youtube
 from . import gamelist as gamelist_workflows
-from . import optional_plugins
 from . import strings as S
 from .constants import (
     ENTRY_SEARCH,
@@ -209,3 +214,44 @@ def toggle_vgm_track_favorite(ctx, track):
     member = track_member(_vgm_zip(ctx, set_name), track)
     ctx.services.ggdb.status.toggle_vgm_favorite(set_id, member)
     show_vgm_tracks(ctx, set_name, pos=track - 1)
+
+
+def play_random_youtube(ctx):
+    """Search YouTube for the shown game and play one hit at random.
+
+    Without the YouTube plugin, without a hit or on an error the user is
+    told so; a cancelled search stays silent.
+
+    Returns:
+        ``False`` when Kodi shuts down during the search, else ``True``.
+    """
+
+    if not optional_plugins.youtube_available():
+        error_notify.notify_error(
+            ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED,
+            reason_id=S.REASON_YOUTUBE_MISSING)
+        return True
+    title = split_gamename(ctx.software.actset['gamename'])[0]
+    machine = ctx.software.actset['machine_name']
+    try:
+        hits = progress_call.call_with_progress(
+            ctx.services, S.MEDIA_YOUTUBE, S.PROGRESS_SEARCHING,
+            lambda: youtube.search(title, machine))
+        if hits:
+            ctx.services.player.play(
+                optional_plugins.YOUTUBE_PLAY_URL.format(choice(hits)[0]), windowed=True)
+        else:
+            xbmc.log("UMSA gui: youtube search found nothing", xbmc.LOGINFO)
+            error_notify.notify_error(
+                ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED,
+                reason_id=S.REASON_NOTHING_FOUND)
+    except CallCancelled:
+        xbmc.log("UMSA gui: youtube search cancelled", xbmc.LOGDEBUG)
+    except ShutdownRequested:
+        xbmc.log("UMSA gui: youtube search stopped by Kodi shutdown", xbmc.LOGINFO)
+        return False
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        xbmc.log(f"UMSA gui: youtube video failed: {error}\n"
+                 f"{traceback.format_exc()}", xbmc.LOGERROR)
+        error_notify.notify_error(ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED, error=error)
+    return True

@@ -19,6 +19,9 @@ ACTION_MOVEMENT_DOWN = (4,)
 ACTION_PLAY_NEXTITEM = (14, 112)
 # FastForward: key 'f' of Kodi's keyboard map, FF of a remote
 ACTION_PLAYER_FORWARD = (77,)
+ACTION_STOP = (13,)
+ACTION_VOLUME_UP = (88,)
+ACTION_VOLUME_DOWN = (89,)
 ACTION_CONTEXT = (117,)
 ACTION_ENTER = (7,)
 # movement in a vertical list: up/down, page up/down, mouse wheel,

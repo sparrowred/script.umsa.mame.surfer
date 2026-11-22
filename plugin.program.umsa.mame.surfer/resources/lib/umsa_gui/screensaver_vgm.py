@@ -6,6 +6,7 @@ the VGM information of the running playback.
 
 import traceback
 from dataclasses import dataclass
+from random import randint
 
 import xbmc
 import xbmcgui
@@ -28,9 +29,16 @@ from umsa_core_kodi import (
     set_screensaver_manual,
 )
 
-from . import error_notify
+from . import emulator_setup, error_notify
 from . import strings as S
-from .constants import MUSIC_INFO
+from .constants import (
+    ACTION_PLAY_NEXTITEM,
+    ACTION_PLAYER_FORWARD,
+    ACTION_STOP,
+    ACTION_VOLUME_DOWN,
+    ACTION_VOLUME_UP,
+    MUSIC_INFO,
+)
 from .strings import tr
 
 # optional dependency in addon.xml: check before every start
@@ -39,11 +47,16 @@ SCREENSAVER_ADDON_ID = "screensaver.umsa.mame.surfer"
 
 @dataclass
 class ScreensaverCtx:
-    """Music label, notifications, VGM playback and its settings."""
+    """Music label, notifications, VGM playback and its settings.
+
+    Attributes:
+        emulator: Context of the emulator setup (MARP replays).
+    """
 
     view: object = None
     services: object = None
     settings: object = None
+    emulator: object = None
 
 
 def screensaver_available():
@@ -227,3 +240,71 @@ def toggle_vgm_favorite(ctx):
         message = tr(S.VGM_FAVORITE_EXISTS, title)
     ctx.services.dialog.notification(
         tr(S.VGM_FAVORITES), message, xbmcgui.NOTIFICATION_INFO, 3000, False)
+
+
+def choose_screensaver(ctx):
+    """Let the user pick a screensaver mode, a MARP replay or random VGM and start it."""
+
+    ret = ctx.services.dialog.select(
+        tr(S.SAVER_WHICH_SHOW), [
+            tr(S.SAVER_SHOW_VIDEOS),
+            tr(S.SAVER_SHOW_CROSS),
+            tr(S.SAVER_SHOW_SLIDE),
+            tr(S.SAVER_SHOW_WALL),
+            tr(S.SAVER_SHOW_MARP),
+            tr(S.SAVER_SHOW_VGM),
+        ])
+    if ret == 0:
+        start_screensaver(ctx, 'videos')
+    elif ret in (1, 2) and ensure_screensaver_available(ctx):
+        art_types = ctx.services.ggdb.artwork.get_art_types()
+        chosen = ctx.services.dialog.multiselect(tr(S.SAVER_WHICH_ARTWORK), art_types)
+        if chosen:
+            start_screensaver(
+                ctx, 'cross' if ret == 1 else 'slide', [art_types[i] for i in chosen])
+    elif ret == 3:
+        start_screensaver(ctx, 'wall')
+    elif ret == 4:
+        emulator_setup.marp_replayer(ctx.emulator)
+    elif ret == 5:
+        choose_random_vgm(ctx)
+
+
+def start_random_screensaver(ctx):
+    """Start the video screensaver, a random MARP replay or the snap crossfade."""
+
+    pick = randint(1, 3)
+    if pick == 1:
+        start_screensaver(ctx, 'videos')
+    elif pick == 2:
+        emulator_setup.marp_replayer(ctx.emulator, random=True)
+    else:
+        start_screensaver(ctx, 'cross', ['snap'])
+
+
+def on_vgm_key(ctx, action_id):
+    """Answer the player keys while VGM plays: stop, next track, volume, favourite.
+
+    Stop also ends a random playback that sits between two tracks.
+    """
+
+    emulation = ctx.services.emulation
+    if action_id in ACTION_STOP and emulation.playrandomvgm and not emulation.playvgm:
+        emulation.stop_vgm(timeout=0)
+    if not emulation.playvgm:
+        return
+    if action_id in ACTION_STOP:
+        # no waiting inside a window handler
+        emulation.stop_vgm(timeout=0)
+        ctx.view.getControl(MUSIC_INFO).setVisibleCondition('Player.HasAudio')
+        ctx.view.getControl(MUSIC_INFO).setLabel(
+            "$INFO[MusicPlayer.Artist] - $INFO[MusicPlayer.Title] (-$INFO[MusicPlayer.TimeRemaining])")
+    # next track, the random playback goes on
+    elif action_id in ACTION_PLAY_NEXTITEM:
+        emulation.send_vgmaction(b'exit')
+    elif action_id in ACTION_VOLUME_UP:
+        emulation.send_vgmaction(b'volume_up')
+    elif action_id in ACTION_VOLUME_DOWN:
+        emulation.send_vgmaction(b'volume_down')
+    elif action_id in ACTION_PLAYER_FORWARD:
+        toggle_vgm_favorite(ctx)

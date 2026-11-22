@@ -1,19 +1,30 @@
 """Main menu and list-mode submenu of the UMSA frontend.
 
-Both menus are pure Kodi list construction: they read the current selection
-state from their context and fill the skin controls.
+Builds both menus from the current selection state and handles the keys on
+the main menu: each entry opens its list or dialog, the context key its
+shortcut.
 """
 
+import traceback
 from dataclasses import dataclass
 
 import xbmc
 import xbmcgui
 from umsa_core.dat_parser import find_recommended
+from umsa_core_kodi import open_core_settings
 
+from . import error_notify, filter_ui, media_list, scan_orchestrator, screensaver_vgm
+from . import gamelist as gamelist_workflows
 from . import strings as S
 from .constants import (
+    ACTION_CONTEXT,
+    ACTION_ENTER,
+    ACTION_MOVEMENT_LEFT,
+    ACTION_MOVEMENT_RIGHT,
+    FILTER_CATEGORY_LIST,
     LISTMODE_MENU,
     M_ALL,
+    M_ALLEMUS,
     M_ASETTINGS,
     M_CAT,
     M_EXIT,
@@ -26,6 +37,7 @@ from .constants import (
     M_PLAYERS,
     M_PLAYSTAT,
     M_REC,
+    M_SEARCH,
     M_SEARCH_NEW,
     M_SERIES,
     M_SOURCE,
@@ -42,7 +54,18 @@ from .strings import tr
 
 @dataclass
 class MenuCtx:
-    """What the menus read: selection, history, search and filter name."""
+    """What the menus read (selection, history, search, filter name) and open.
+
+    Attributes:
+        filter_ui: Context of the filter dialog.
+        gamelist: Context of the game list the list entries open.
+        scan: Context of the database update and the scans.
+        screensaver: Context of the screensaver and VGM workflows.
+        media: Context of the media list (YouTube shortcut).
+        exit: Window callback that closes the add-on.
+        read_settings: Window callback that reads the settings again and
+            hands them to the running services.
+    """
 
     view: object = None
     services: object = None
@@ -50,6 +73,19 @@ class MenuCtx:
     history: object = None
     listing: object = None
     filters: object = None
+    filter_ui: object = None
+    gamelist: object = None
+    scan: object = None
+    screensaver: object = None
+    media: object = None
+    exit: object = None
+    read_settings: object = None
+
+
+# context key on an entry -> the list it shows instead
+SHORTCUT_LISTS = {M_EXIT: M_PLAYSTAT, M_ASETTINGS: M_LSSAVER, M_MACHINE: M_ALLEMUS}
+# entries whose context key shows their list in the list-mode submenu
+SUBMENU_ENTRIES = (M_ALL, M_SOURCE, M_SWL, M_SERIES)
 
 
 def build_sublist_menu(ctx, select):
@@ -155,3 +191,99 @@ def build_main_menu(ctx, select=None):
     ctx.view.getControl(MAIN_MENU).reset()
     ctx.view.getControl(MAIN_MENU).addItems(list_items)
     ctx.view.getControl(MAIN_MENU).selectItem(position)
+
+
+def on_main_menu_action(ctx, action_id):
+    """Handle a key on the main menu.
+
+    Left closes the menu, right/OK opens the selected entry, the context key
+    runs the shortcut of the entry.
+    """
+
+    if action_id in ACTION_MOVEMENT_LEFT:
+        _close(ctx)
+    elif action_id in ACTION_MOVEMENT_RIGHT + ACTION_ENTER:
+        _open_entry(ctx, _selected_entry(ctx))
+    elif action_id in ACTION_CONTEXT:
+        _entry_shortcut(ctx, _selected_entry(ctx))
+
+
+def _selected_entry(ctx):
+    return int(ctx.view.getControl(MAIN_MENU).getSelectedItem().getLabel2())
+
+
+def _close(ctx):
+    ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
+
+
+def _open_entry(ctx, entry):
+    """Open the list or the dialog of a main menu entry."""
+
+    xbmc.log(f"UMSA gui: main menu: entry = {entry}")
+    if entry == M_FILTER:
+        ctx.view.setFocus(ctx.view.getControl(FILTER_CATEGORY_LIST))
+        # show the lists of the selected category right away
+        filter_ui.show_category_content(ctx.filter_ui, force=True)
+        return
+    if entry == M_EXIT:
+        ctx.exit()
+        return
+    # close the menu; 'loading...' shows in LABEL_STATUS until a list pops up
+    _close(ctx)
+    if entry == M_UPD:
+        scan_orchestrator.choose_update(ctx.scan)
+    elif entry == M_SSAVER:
+        screensaver_vgm.choose_screensaver(ctx.screensaver)
+    elif entry == M_ASETTINGS:
+        open_settings(ctx)
+    else:
+        gamelist_workflows.update_gamelist(ctx.gamelist, entry)
+
+
+def _entry_shortcut(ctx, entry):
+    """Run the context-key shortcut of a main menu entry."""
+
+    if entry in SUBMENU_ENTRIES:
+        gamelist_workflows.update_gamelist(ctx.gamelist, entry)
+        ctx.view.setFocus(ctx.view.getControl(LISTMODE_MENU))
+    elif entry == M_FILTER:
+        toggle_filter(ctx)
+    elif entry == M_UPD:
+        _close(ctx)
+        scan_orchestrator.update_database(ctx.scan)
+    elif entry in SHORTCUT_LISTS:
+        gamelist_workflows.update_gamelist(ctx.gamelist, SHORTCUT_LISTS[entry])
+    elif entry == M_SEARCH_NEW:
+        if ctx.listing.searchold:
+            gamelist_workflows.update_gamelist(ctx.gamelist, M_SEARCH)
+    elif entry == M_MEDIA:
+        if media_list.play_random_youtube(ctx.media):
+            _close(ctx)
+    elif entry == M_SSAVER:
+        _close(ctx)
+        screensaver_vgm.start_random_screensaver(ctx.screensaver)
+
+
+def toggle_filter(ctx):
+    """Switch the filter of the lists on or off; the filter entry shows the state."""
+
+    gamelist = ctx.services.ggdb.gamelist
+    if gamelist.use_filter:
+        gamelist.set_filter_enabled(False)
+        label = tr(S.MENU_FILTER_OFF)
+    else:
+        gamelist.set_filter_enabled(True)
+        label = tr(S.MENU_FILTER_NAME, ctx.filters.act_filter)
+    ctx.view.getControl(MAIN_MENU).getSelectedItem().setLabel(label)
+
+
+def open_settings(ctx):
+    """Open the UMSA (Core) settings and take over the changes."""
+
+    try:
+        open_core_settings()
+        ctx.read_settings()
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        xbmc.log(f"UMSA gui: settings could not be read: {error}\n"
+                 f"{traceback.format_exc()}", xbmc.LOGERROR)
+        error_notify.notify_error(ctx.services.dialog, S.SETTINGS_FAILED, error=error)

@@ -22,8 +22,10 @@ from umsa_core.dat_parser import DAT_HISTORY, INFO_WIP_LABELS, split_info_text
 from . import error_notify, menu
 from . import strings as S
 from .constants import (
+    ACTION_CONTEXT,
     IMAGE_BIG_LIST,
     IMAGE_LIST,
+    MAIN_MENU,
     SHADOW_DAT,
     SYSTEM_WRAPLIST,
     TEXTLIST,
@@ -50,6 +52,7 @@ class ArtworkCtx:
     view: object = None
     services: object = None
     software: object = None
+    listing: object = None
     settings: object = None
     menu: object = None
 
@@ -347,3 +350,11 @@ def refresh_favorite_text(ctx):
         if list_item.getProperty(TEXTLIST_KEY_PROPERTY) == TEXTLIST_KEY_STATUS:
             list_item.setProperty('text', favorite_text(ctx))
             return
+
+
+def on_textlist_action(ctx, action_id):
+    """Handle a key on the text list: the context key opens the main menu."""
+
+    ctx.listing.main_focus = TEXTLIST
+    if action_id in ACTION_CONTEXT:
+        ctx.view.setFocus(ctx.view.getControl(MAIN_MENU))
