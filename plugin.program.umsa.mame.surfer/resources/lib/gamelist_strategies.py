@@ -226,10 +226,31 @@ def last_saver(ctx):
     return results, 0, gl_label, gl_options
 
 
+def favorite_rows(rows, order):
+    """Return the favourite ``rows``; ordered by ``swl``, each software list gets a heading row.
+
+    A heading row has the id ``'0'``, which click and move handlers ignore.
+    """
+
+    if order != 'swl':
+        return rows
+    result = []
+    heading = None
+    for row in rows:
+        swl_title = row.get('swl_description') or row.get('swl') or ''
+        if swl_title != heading:
+            heading = swl_title
+            result.append({'id': '0', 'name': f"[B]{swl_title}[/B]",
+                           'year': '', 'maker': ''})
+        result.append(row)
+    return result
+
+
 def favorites(ctx):
     """Return the favourite sets; a click selects the favourite set."""
 
-    results = ctx.db.software.get_favorites(ctx.favorites_order)
+    results = favorite_rows(ctx.db.software.get_favorites(ctx.favorites_order),
+                            ctx.favorites_order)
     return results, 0, tr(S.LIST_FAVORITES), tuple(OPTIONS_FAVORITES)
 
 

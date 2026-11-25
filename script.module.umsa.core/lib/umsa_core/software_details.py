@@ -14,7 +14,7 @@ from .logging import log
 from .status_repository import PLAY_STATUS_DEFAULT, PLAY_STATUS_ORDERS
 
 # Sort orders of the favourites list.
-FAVORITE_ORDERS = ('name', 'year', 'publisher', 'last_played')
+FAVORITE_ORDERS = ('name', 'year', 'publisher', 'swl', 'last_played')
 FAVORITE_DEFAULT = 'name'
 
 COUNTRIES = {
@@ -179,9 +179,11 @@ class SoftwareDetails:
     def get_favorites(self, order=FAVORITE_DEFAULT):
         """Return the favourite sets as game list rows.
 
-        Rows are ``{'id': software id, 'set_id', 'name', 'year', 'maker'}``.
-        ``order`` is one of :data:`FAVORITE_ORDERS`: ``name``, ``year`` and
-        ``publisher`` ascending, ``last_played`` newest first with never
+        Rows are ``{'id': software id, 'set_id', 'name', 'year', 'maker',
+        'swl', 'swl_description'}``. ``order`` is one of
+        :data:`FAVORITE_ORDERS`: ``name``, ``year`` and ``publisher``
+        ascending, ``swl`` by software list description (short name when it
+        has none), then name, ``last_played`` newest first with never
         played sets last; any other value falls back to ``name``. Favourites
         whose set no longer exists in umsa.db are skipped; their rows stay.
         """
@@ -202,7 +204,8 @@ class SoftwareDetails:
                 continue
             rows.append({'id': info['software_id'], 'set_id': set_id,
                          'name': info['name'], 'year': info['year'],
-                         'maker': info['maker']})
+                         'maker': info['maker'], 'swl': info['swl'],
+                         'swl_description': info['swl_description']})
 
         def by_name(row):
             return (row['name'] or '').casefold()
@@ -210,6 +213,8 @@ class SoftwareDetails:
         rows.sort(key=by_name)
         if order == 'year':
             rows.sort(key=lambda row: str(row['year'] or ''))
+        elif order == 'swl':
+            rows.sort(key=lambda row: (row['swl_description'] or row['swl'] or '').casefold())
         elif order == 'publisher':
             rows.sort(key=lambda row: (row['maker'] or '').casefold())
         elif order == 'last_played':

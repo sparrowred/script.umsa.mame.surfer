@@ -317,6 +317,10 @@ msgctxt "#32383"
 msgid "Year: {0}–{1} ({2})"
 msgstr ""
 
+msgctxt "#32384"
+msgid "swl"
+msgstr ""
+
 msgctxt "#32400"
 msgid "Filter: {0}"
 msgstr ""

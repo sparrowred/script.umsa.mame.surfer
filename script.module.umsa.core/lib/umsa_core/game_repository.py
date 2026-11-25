@@ -26,7 +26,7 @@ def _dict_or_none(row):
 
 # Columns of :func:`_set_info_from_row`; callers append ``AND <condition>``.
 _SET_INFO_QUERY = (
-    "SELECT v.id, v.gamename, y.name, m.name, s.id "
+    "SELECT v.id, v.gamename, y.name, m.name, s.id, swl.name, swl.description "
     "FROM software s, sets v, swl, year y, maker m "
     "WHERE s.id = v.softwarelink_id AND v.swllink_id = swl.id "
     "AND y.id = v.year_id AND m.id = v.publisher_id"
@@ -34,13 +34,15 @@ _SET_INFO_QUERY = (
 
 
 def _set_info_from_row(row) -> dict:
-    """Build the set info dict from a ``(set id, gamename, year, maker, software id)`` row."""
+    """Build the set info dict from a row of :data:`_SET_INFO_QUERY`."""
     return {
         'software_id'   : row[4],
         'set_id'        : row[0],
         'name'          : row[1],
         'year'          : row[2],
         'maker'         : row[3],
+        'swl'           : row[5],
+        'swl_description': row[6],
         'label'         : f"{row[2]} - {row[1]}, {row[3]}",
     }
 

@@ -142,7 +142,8 @@ OPTIONS_ORDER = ('name', 'year', 'publisher')
 # sort options of the favourites list: option key -> SoftwareDetails order
 OPTIONS_FAVORITES = {
     'fav_name': 'name', 'fav_year': 'year',
-    'fav_publisher': 'publisher', 'fav_last_played': 'last_played',
+    'fav_publisher': 'publisher', 'fav_swl': 'swl',
+    'fav_last_played': 'last_played',
 }
 OPTIONS_YEAR_SPAN = {'year_span_0': 0, 'year_span_1': 1, 'year_span_2': 2}
 FILTER_OPTION_ALL = 'all'

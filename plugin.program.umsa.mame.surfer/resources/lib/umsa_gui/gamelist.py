@@ -12,7 +12,7 @@ from functools import partial
 
 import xbmc
 import xbmcgui
-from gamelist_strategies import EARLY_RETURN, GAMELIST_STRATEGIES
+from gamelist_strategies import EARLY_RETURN, GAMELIST_STRATEGIES, favorite_rows
 
 from . import media_list, menu, software_selector
 from . import strings as S
@@ -63,6 +63,7 @@ OPTION_LABELS = {
     'fav_name': S.OPTION_NAME,
     'fav_year': S.OPTION_YEAR,
     'fav_publisher': S.OPTION_PUBLISHER,
+    'fav_swl': S.OPTION_SWL,
     'fav_last_played': S.OPTION_LAST_PLAYED,
     'all swls': S.OPTION_ALL_SWLS,
     'get connected swls': S.OPTION_CONNECTED_SWLS,
@@ -140,7 +141,7 @@ def show_favorites(ctx, order):
     """Refill the game list with the favourites sorted by ``order`` and keep the order."""
 
     ctx.listing.favorites_order = order
-    rows = ctx.services.ggdb.software.get_favorites(order)
+    rows = favorite_rows(ctx.services.ggdb.software.get_favorites(order), order)
     control = ctx.view.getControl(GAME_LIST)
     control.reset()
     control.addItems(list_items(rows))
