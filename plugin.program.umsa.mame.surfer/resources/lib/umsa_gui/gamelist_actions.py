@@ -430,6 +430,7 @@ def delete_favorite(ctx, set_id, label):
     control = ctx.view.getControl(GAME_LIST)
     control.removeItem(control.getSelectedPosition())
     artwork_presenter.refresh_favorite_text(ctx.artwork)
+    artwork_presenter.refresh_machine_favorites(ctx.artwork)
 
 
 def on_gamelist_action(ctx, action_id):

@@ -66,6 +66,8 @@ class SoftwareState:
         vgms: The vgmplay sets of the software; ``vgm_titles`` holds their titles,
             ``vgm_ids`` their set ids.
         machine_cabinets: Scanned machine cabinets (machine wraplist).
+        software_id: The software that was selected; the machines of software
+            with the same name (other games) are marked against it.
         already_playing: A video that played before the add-on started still plays:
             never stop or replace it. Cleared when it ended or UMSA starts a video.
     """
@@ -81,6 +83,7 @@ class SoftwareState:
     vgm_titles: dict = field(default_factory=dict)
     vgm_ids: dict = field(default_factory=dict)
     machine_cabinets: dict = field(default_factory=dict)
+    software_id: object = None
     already_playing: object = None
 
 

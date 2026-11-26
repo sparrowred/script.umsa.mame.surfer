@@ -25,6 +25,11 @@ from .constants import (
     ACTION_CONTEXT,
     IMAGE_BIG_LIST,
     IMAGE_LIST,
+    MACHINE_FAVORITE_PROPERTY,
+    MACHINE_FAVORITE_YES,
+    MACHINE_GAME_OTHER,
+    MACHINE_GAME_PROPERTY,
+    MACHINE_GAME_SELECTED,
     MAIN_MENU,
     SHADOW_DAT,
     SYSTEM_WRAPLIST,
@@ -345,6 +350,48 @@ def save_favorite(ctx, list_item):
         error_notify.notify_error(ctx.services.dialog, S.FAVORITE_FAILED, error=error)
         return
     list_item.setProperty('text', favorite_text(ctx))
+    refresh_machine_favorites(ctx)
+
+
+def mark_machines(ctx):
+    """Set the ``game`` and ``favorite`` properties of the machine tiles.
+
+    ``game`` is set only while software with the same name (another game) is
+    shown: ``selected`` for the machines of ``software.software_id``,
+    ``other`` for the rest.
+    """
+
+    machines = ctx.software.info or []
+    several_games = len({set_info['software_id']
+                         for machine in machines for set_info in machine}) > 1
+    control = ctx.view.getControl(SYSTEM_WRAPLIST)
+    for index, machine in enumerate(machines[:control.size()]):
+        list_item = control.getListItem(index)
+        game = ''
+        if several_games:
+            game = (MACHINE_GAME_SELECTED
+                    if machine[0]['software_id'] == ctx.software.software_id
+                    else MACHINE_GAME_OTHER)
+        list_item.setProperty(MACHINE_GAME_PROPERTY, game)
+        favorite = any(set_info['favorite'] for set_info in machine)
+        list_item.setProperty(MACHINE_FAVORITE_PROPERTY,
+                              MACHINE_FAVORITE_YES if favorite else '')
+
+
+def refresh_machine_favorites(ctx):
+    """Read the favourites of the shown sets again and update the machine tiles."""
+
+    machines = ctx.software.info or []
+    try:
+        favorites = ctx.services.ggdb.status.get_favorites_among(
+            set_info['id'] for machine in machines for set_info in machine)
+    except Exception as error:  # noqa: BLE001 - the tiles keep their old marks
+        xbmc.log(f"UMSA gui: favourites could not be read: {error}", xbmc.LOGWARNING)
+        return
+    for machine in machines:
+        for set_info in machine:
+            set_info['favorite'] = set_info['id'] in favorites
+    mark_machines(ctx)
 
 
 def refresh_favorite_text(ctx):

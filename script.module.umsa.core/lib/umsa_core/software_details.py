@@ -294,9 +294,12 @@ class SoftwareDetails:
     def get_all_for_software(self, software_id, set_id=None):  # noqa: C901, PLR0912 - one branch per grouping case
         """Return all sets of a software and of software with the same name.
 
-        Returns ``(machines, pos_machine, pos_set, all_dat, all_art)``:
-        ``machines`` is a list per machine (sorted by year) of set dicts with
-        play status and the machine to start on; ``all_dat`` and ``all_art``
+        Software with the same name is another game. Returns
+        ``(machines, pos_machine, pos_set, all_dat, all_art)``: ``machines``
+        is a list per machine and software (the machines of ``software_id``
+        first, then the other software by its earliest year, each sorted by
+        year) of set dicts with play status, favourite flag, software id and
+        the machine to start on; ``all_dat`` and ``all_art``
         map set ids to DAT texts and artwork. ``pos_machine``/``pos_set``
         point to ``set_id`` when it is one of the sets (search result), else
         to the latest played set, else to the first one.
@@ -310,17 +313,20 @@ class SoftwareDetails:
 
         repo = self._games
 
-        # One list per software: all_sets[software][set].
-        all_sets.append(repo.get_sets_for_software(software_id))
+        # One entry per software, the requested one first: (software id, sets).
+        all_sets.append((software_id, repo.get_sets_for_software(software_id)))
 
         software_name = repo.get_software_name(software_id)
         for other_id in repo.get_software_ids_for_name(software_name):
             if software_id == other_id:
                 continue
-            all_sets.append(repo.get_sets_for_software(other_id))
+            all_sets.append((other_id, repo.get_sets_for_software(other_id)))
 
         status_rows = self._status.get_status_for_sets(
-            machine['id'] for diff_software in all_sets
+            machine['id'] for _sw_id, diff_software in all_sets
+            for machine in diff_software)
+        favorites = self._status.get_favorites_among(
+            machine['id'] for _sw_id, diff_software in all_sets
             for machine in diff_software)
         # Machine list per software list and name per system, read once each.
         swl_machines = {}
@@ -332,7 +338,9 @@ class SoftwareDetails:
         set_drivers = {}
         system_sources = {}
         count = 1
-        for diff_software in all_sets:
+        # earliest year per software: sorts the other software
+        software_years = {}
+        for software_rank, (set_software_id, diff_software) in enumerate(all_sets):
             for machine in diff_software:
 
                 set_ids.append(str(machine['id']))
@@ -373,20 +381,27 @@ class SoftwareDetails:
                         driver = system_sources[machine['system_id']]
                     set_drivers[machine['id']] = driver
 
-                if resulting_machine not in diff_machines:
-                    diff_machines[resulting_machine] = {
+                # Another game on the same machine gets its own entry.
+                machine_key = (software_rank, resulting_machine)
+                if machine_key not in diff_machines:
+                    diff_machines[machine_key] = {
                         'id'      : count,
+                        'rank'    : software_rank,
                         'year'    : machine['year'],
                         'setlist' : []
                     }
                     count += 1
                 # The earliest year sorts the machine.
                 else:
-                    diff_machines[resulting_machine]['year'] = min(
-                        diff_machines[resulting_machine]['year'], machine['year'])
+                    diff_machines[machine_key]['year'] = min(
+                        diff_machines[machine_key]['year'], machine['year'])
+                software_years[software_rank] = min(
+                    software_years.get(software_rank, machine['year']), machine['year'])
 
-                diff_machines[resulting_machine]['setlist'].append({
+                diff_machines[machine_key]['setlist'].append({
                     'id': machine['id'],
+                    'software_id': set_software_id,
+                    'favorite': machine['id'] in favorites,
                     'name': machine['name'],
                     'gamename': machine['gamename'],
                     'detail': machine['detail'],
@@ -406,9 +421,14 @@ class SoftwareDetails:
                     'last_played': last_played,
                 })
 
-        return_list = []
-        for i in sorted(diff_machines.items(), key=lambda t: t[1]['year']):
-            return_list.append(i[1]['setlist'])
+        def machine_order(entry):
+            rank = entry['rank']
+            if rank == 0:
+                return (0, '', 0, entry['year'])
+            return (1, software_years[rank], rank, entry['year'])
+
+        return_list = [entry['setlist']
+                       for entry in sorted(diff_machines.values(), key=machine_order)]
         latest_set_id = self.get_latest_by_software(software_id)
         if latest_set_id:
             for count1, i in enumerate(return_list):

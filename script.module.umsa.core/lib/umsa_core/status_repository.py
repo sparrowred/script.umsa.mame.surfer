@@ -288,6 +288,24 @@ class StatusRepository:
         finally:
             cursor.close()
 
+    def get_favorites_among(self, set_ids: Iterable) -> set[int]:
+        """Return the favourite set ids among ``set_ids``."""
+
+        ids = list(set_ids)
+        found: set[int] = set()
+        cursor = self._conn.cursor()
+        try:
+            for start in range(0, len(ids), _IN_BLOCK):
+                block = ids[start:start + _IN_BLOCK]
+                placeholders = ",".join(["?"] * len(block))
+                cursor.execute(
+                    f"SELECT set_id FROM favorites WHERE set_id IN ({placeholders})", block
+                )
+                found.update(row[0] for row in cursor.fetchall())
+            return found
+        finally:
+            cursor.close()
+
     def get_favorite_set_ids(self) -> list:
         """Return the set ids of all favourites."""
 

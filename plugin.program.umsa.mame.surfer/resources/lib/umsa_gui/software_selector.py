@@ -166,6 +166,7 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
         return False
 
     ctx.software.info = all_info
+    ctx.software.software_id = software_id
     if not ctx.settings.vgm_show_machine_list:
         selected_set = ctx.software.info[pos_machine][pos_set]
         visible_info = []
@@ -213,6 +214,7 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
 
     ctx.view.getControl(SYSTEM_WRAPLIST).addItems(list_items)
     ctx.view.getControl(SYSTEM_WRAPLIST).selectItem(pos_machine)
+    artwork_presenter.mark_machines(ctx.artwork)
 
     if no_machines == 1:
         ctx.view.getControl(SYSTEM_BORDER).setWidth(186)
