@@ -43,10 +43,9 @@ MEDIA_LABEL = 2303
 VIDEO_LABEL = 2005
 SOFTWARE_BUTTON = 4000
 # ListItem properties of the SYSTEM_WRAPLIST tiles, the skin repeats the names
-# and values: 'game' marks the tiles while software with the same name (another
-# game) is shown, 'favorite' a tile with a favourite set
+# and values: 'game' marks the tiles of software with the same name (another
+# game), 'favorite' a tile with a favourite set
 MACHINE_GAME_PROPERTY = 'game'
-MACHINE_GAME_SELECTED = 'selected'
 MACHINE_GAME_OTHER = 'other'
 MACHINE_FAVORITE_PROPERTY = 'favorite'
 MACHINE_FAVORITE_YES = 'true'

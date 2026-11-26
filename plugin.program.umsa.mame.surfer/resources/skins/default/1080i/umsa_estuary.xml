@@ -245,16 +245,6 @@
       <viewtype>icon</viewtype>
       <orientation>horizontal</orientation>
       <itemlayout width="180" height="135">
-        <!-- another game with the same name: light grey tile background -->
-        <control type="image">
-          <posx>3</posx>
-          <posy>2</posy>
-          <width>174</width>
-          <height>132</height>
-          <texture>tile_bg.png</texture>
-          <colordiffuse>40FFFFFF</colordiffuse>
-          <visible>String.IsEqual(ListItem.Property(game),other)</visible>
-        </control>
         <control type="image">
           <posx>3</posx>
           <posy>2</posy>
@@ -264,38 +254,29 @@
           <aspectratio align="center">keep</aspectratio>
           <info>ListItem.Icon</info>
         </control>
-        <!-- the selected game while games with the same name are shown: blue frame -->
+        <!-- another game with the same name: grey veil over the artwork
+             (the artwork covers a background) -->
         <control type="image">
           <posx>3</posx>
           <posy>2</posy>
           <width>174</width>
           <height>132</height>
-          <texture border="3">tile_border.png</texture>
-          <colordiffuse>FF4A90E2</colordiffuse>
-          <visible>String.IsEqual(ListItem.Property(game),selected)</visible>
+          <texture>tile_bg.png</texture>
+          <colordiffuse>70808080</colordiffuse>
+          <visible>String.IsEqual(ListItem.Property(game),other)</visible>
         </control>
         <!-- the machine holds a favourite set: red dot top right -->
         <control type="image">
-          <posx>151</posx>
-          <posy>8</posy>
-          <width>20</width>
-          <height>20</height>
+          <posx>160</posx>
+          <posy>6</posy>
+          <width>14</width>
+          <height>14</height>
           <texture>dot.png</texture>
           <colordiffuse>FFE53935</colordiffuse>
           <visible>String.IsEqual(ListItem.Property(favorite),true)</visible>
         </control>
       </itemlayout>
       <focusedlayout width="180" height="135">
-        <!-- another game with the same name: light grey tile background -->
-        <control type="image">
-          <posx>3</posx>
-          <posy>2</posy>
-          <width>174</width>
-          <height>132</height>
-          <texture>tile_bg.png</texture>
-          <colordiffuse>40FFFFFF</colordiffuse>
-          <visible>String.IsEqual(ListItem.Property(game),other)</visible>
-        </control>
         <control type="image">
           <posx>3</posx>
           <posy>2</posy>
@@ -305,22 +286,33 @@
           <aspectratio align="center">keep</aspectratio>
           <info>ListItem.Icon</info>
         </control>
-        <!-- the selected game while games with the same name are shown: blue frame -->
+        <!-- another game with the same name: grey veil over the artwork
+             (the artwork covers a background) -->
         <control type="image">
           <posx>3</posx>
           <posy>2</posy>
           <width>174</width>
           <height>132</height>
-          <texture border="3">tile_border.png</texture>
+          <texture>tile_bg.png</texture>
+          <colordiffuse>70808080</colordiffuse>
+          <visible>String.IsEqual(ListItem.Property(game),other)</visible>
+        </control>
+        <!-- the active machine of several: blue frame over the whole tile -->
+        <control type="image">
+          <posx>0</posx>
+          <posy>0</posy>
+          <width>180</width>
+          <height>135</height>
+          <texture border="2">tile_border.png</texture>
           <colordiffuse>FF4A90E2</colordiffuse>
-          <visible>String.IsEqual(ListItem.Property(game),selected)</visible>
+          <visible>Integer.IsGreater(Container(4005).NumItems,1)</visible>
         </control>
         <!-- the machine holds a favourite set: red dot top right -->
         <control type="image">
-          <posx>151</posx>
-          <posy>8</posy>
-          <width>20</width>
-          <height>20</height>
+          <posx>160</posx>
+          <posy>6</posy>
+          <width>14</width>
+          <height>14</height>
           <texture>dot.png</texture>
           <colordiffuse>FFE53935</colordiffuse>
           <visible>String.IsEqual(ListItem.Property(favorite),true)</visible>

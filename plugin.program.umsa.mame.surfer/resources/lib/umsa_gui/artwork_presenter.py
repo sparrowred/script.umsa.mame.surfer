@@ -29,7 +29,6 @@ from .constants import (
     MACHINE_FAVORITE_YES,
     MACHINE_GAME_OTHER,
     MACHINE_GAME_PROPERTY,
-    MACHINE_GAME_SELECTED,
     MAIN_MENU,
     SHADOW_DAT,
     SYSTEM_WRAPLIST,
@@ -356,23 +355,16 @@ def save_favorite(ctx, list_item):
 def mark_machines(ctx):
     """Set the ``game`` and ``favorite`` properties of the machine tiles.
 
-    ``game`` is set only while software with the same name (another game) is
-    shown: ``selected`` for the machines of ``software.software_id``,
-    ``other`` for the rest.
+    ``game`` is ``other`` for the machines of software with the same name
+    (another game) than ``software.software_id``.
     """
 
     machines = ctx.software.info or []
-    several_games = len({set_info['software_id']
-                         for machine in machines for set_info in machine}) > 1
     control = ctx.view.getControl(SYSTEM_WRAPLIST)
     for index, machine in enumerate(machines[:control.size()]):
         list_item = control.getListItem(index)
-        game = ''
-        if several_games:
-            game = (MACHINE_GAME_SELECTED
-                    if machine[0]['software_id'] == ctx.software.software_id
-                    else MACHINE_GAME_OTHER)
-        list_item.setProperty(MACHINE_GAME_PROPERTY, game)
+        other = machine[0]['software_id'] != ctx.software.software_id
+        list_item.setProperty(MACHINE_GAME_PROPERTY, MACHINE_GAME_OTHER if other else '')
         favorite = any(set_info['favorite'] for set_info in machine)
         list_item.setProperty(MACHINE_FAVORITE_PROPERTY,
                               MACHINE_FAVORITE_YES if favorite else '')
