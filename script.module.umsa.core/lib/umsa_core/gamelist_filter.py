@@ -303,12 +303,13 @@ def _complete_list_clause(state, filtered):
     filter (``filtered``) or, without filter, when it has a set at all.
     """
 
+    # umsa.db has no index on sets.softwarelink_id: a correlated EXISTS scans
+    # all sets once per software (hangs for minutes); IN runs the subquery once
     if filtered:
-        return ("EXISTS (SELECT 1 FROM sets {} WHERE sets.softwarelink_id = "
-                "software.id AND {})".format(
+        return ("software.id IN (SELECT sets.softwarelink_id FROM sets {} WHERE {})".format(
                     " ".join(state.filter_join), " AND ".join(state.filter_where)),
                 list(state.filter_where_params))
-    return "EXISTS (SELECT 1 FROM sets WHERE sets.softwarelink_id = software.id)", []
+    return "software.id IN (SELECT sets.softwarelink_id FROM sets)", []
 
 
 def _fetch_dict_rows(cursor, sql, params):
