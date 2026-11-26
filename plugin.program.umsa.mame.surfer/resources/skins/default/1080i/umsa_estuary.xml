@@ -848,7 +848,6 @@
       </control>
       <control type="list" id="4008">
         <description>Filter category list</description>
-        <onleft>4000</onleft>
         <onright>4088</onright>
         <posx>450</posx>
         <posy>150</posy>

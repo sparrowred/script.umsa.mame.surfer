@@ -109,7 +109,6 @@ class ListState:
         year_span: ± span of the shown year list.
         favorites_order: Sort order of the favourites list (``FAVORITE_ORDERS``).
         vgm_set: vgmplay set whose tracks the game list shows (``KIND_VGM_TRACKS``).
-        enter: Set when a gamelist select happens.
         main_focus: Control to return to when the game list is left.
     """
 
@@ -120,5 +119,4 @@ class ListState:
     year_span: int = 0
     favorites_order: str = FAVORITE_DEFAULT
     vgm_set: object = None
-    enter: object = None
     main_focus: int = SOFTWARE_BUTTON

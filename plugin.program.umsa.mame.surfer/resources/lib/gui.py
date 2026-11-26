@@ -61,8 +61,6 @@ from umsa_gui import strings as S
 from umsa_gui.action_backlog import ActionBacklog
 from umsa_gui.constants import (
     ACTION_CANCEL_DIALOG,
-    ACTION_MOVEMENT_LEFT,
-    ACTION_MOVEMENT_RIGHT,
     ACTION_NOOP,
     ACTION_SHOW_GUI,
     COMPILATION_LABEL,
@@ -266,8 +264,6 @@ class UMSA(xbmcgui.WindowXMLDialog):
         self.requests = RequestQueue(self._handle_request)
         self._resources_released = False
         self.selected_control_id = SOFTWARE_BUTTON # holds the old control id from skin
-        self.dummy = None # needed to prevent a software jump
-                          # when popup is quit by left or right
         # deferred reload of the gamelist entry once scrolling stopped
         self.gamelist_settle = GamelistSettle()
         # drops software moves queued while a held left/right key is processed
@@ -463,39 +459,19 @@ class UMSA(xbmcgui.WindowXMLDialog):
 
     @_window_handler
     def onFocus(self, control_id):
-        """Remember the focused control and close the popup list the focus left."""
+        """Remember the focused control and apply the filter when the focus left the filter dialog."""
 
         xbmc.log(f"UMSA gui: onFocus: old: {self.selected_control_id}")
         xbmc.log(f"UMSA gui: onFocus: new: {control_id}")
 
-        self.dummy = None
-
-        if control_id in (SOFTWARE_BUTTON, SYSTEM_WRAPLIST, SET_LIST, TEXTLIST):
-
-            if self.selected_control_id in (
-                    GAME_LIST, GAME_LIST_OPTIONS, GAME_LIST_SORT, LISTMODE_MENU
-                ):
-                if self.listing.enter:
-                    self.listing.enter = None
-                else:
-                    self.dummy = True
-
-            elif self.selected_control_id in (
+        if (control_id in (SOFTWARE_BUTTON, SYSTEM_WRAPLIST, SET_LIST, TEXTLIST)
+                and self.selected_control_id in (
                     FILTER_CATEGORY_LIST,
                     FILTER_CONTENT_LIST_ACTIVE,
                     FILTER_CONTENT_LIST_INACTIVE,
-                ):
+                )):
+            filter_ui.close_filterlist(self.ctx.filter_ui)
 
-                filter_ui.close_filterlist(self.ctx.filter_ui)
-                if self.listing.enter:
-                    self.listing.enter = None
-                else:
-                    self.dummy = True
-
-            elif self.selected_control_id == MAIN_MENU:
-                self.dummy = True
-
-        self.listing.enter = None
         self.selected_control_id = control_id
 
     @_window_handler
@@ -566,7 +542,7 @@ class UMSA(xbmcgui.WindowXMLDialog):
             return
 
         # deferred gamelist reload (GamelistSettle): touch nothing else, so
-        # neither the screensaver nor the popup dummy logic reacts on it
+        # the screensaver does not react on it
         if action_id in ACTION_NOOP:
             if self.selected_control_id == GAME_LIST:
                 gamelist_workflows.gamelist_move(self.ctx.gamelist, force=True)
@@ -579,13 +555,6 @@ class UMSA(xbmcgui.WindowXMLDialog):
         if screensaver_mode != SCREENSAVER_MODE_NONE:
             xbmc.log("UMSA gui: onAction: Monitor running ? doing nothing")
 
-        # needed for left/right exit from popup
-        if self.dummy:
-            xbmc.log("UMSA gui: onAction: dummy action after exit from popup")
-            self.dummy = None
-            if action_id in ACTION_MOVEMENT_LEFT + ACTION_MOVEMENT_RIGHT:
-                return
-
         if action_id in ACTION_SHOW_GUI and self.services.player.isPlayingVideo():
             xbmc.executebuiltin('ActivateWindow(fullscreenvideo)')
         screensaver_vgm.on_vgm_key(self.ctx.screensaver_vgm, action_id)
@@ -595,11 +564,9 @@ class UMSA(xbmcgui.WindowXMLDialog):
             control = self.selected_control_id
             if control in (GAME_LIST, GAME_LIST_OPTIONS, GAME_LIST_SORT, LISTMODE_MENU, MAIN_MENU):
                 self.setFocus(self.getControl(self.listing.main_focus))
-                self.listing.enter = True
             elif control in (FILTER_CATEGORY_LIST, FILTER_CONTENT_LIST_ACTIVE,
                              FILTER_CONTENT_LIST_INACTIVE, FILTER_OPTIONS):
                 filter_ui.close_filterlist(self.ctx.filter_ui)
-                self.listing.enter = True
             elif (software_selector.forget_ended_video(self.software, self.services.player)
                   and not self.software.already_playing):
                 self.services.player.stop()

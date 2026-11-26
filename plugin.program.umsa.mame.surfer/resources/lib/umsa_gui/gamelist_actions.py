@@ -169,7 +169,6 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
             gamelist_workflows.popup_gamelist(ctx.gamelist, entries, tr(S.LIST_SERIES))
         return
 
-    ctx.listing.enter = True
     ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
 
     # action rows of the machine list: choose emulator for source/swl or
@@ -196,7 +195,6 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
                 emu_info=ctx.services.ggdb.emulators.get_emulator(emu_id=list_id), reconfigure=True)
     elif kind == KIND_MACHINES:
         ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
-        ctx.listing.enter = True
         machine_name, machine_label = ctx.services.ggdb.games.get_machine_name(list_id)
         # save machine for set in self.info
         ctx.software.actset['machine_name'] = machine_name

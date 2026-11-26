@@ -16,6 +16,7 @@ from . import strings as S
 from .constants import (
     ACTION_ENTER,
     ACTION_LIST_SCROLL,
+    ACTION_MOVEMENT_LEFT,
     FILTER_CATEGORY_KEYS,
     FILTER_CATEGORY_LIST,
     FILTER_CONTENT_LIST_ACTIVE,
@@ -295,10 +296,18 @@ def apply_filter_option(ctx, option):
 
 
 def on_filter_category_action(ctx, action_id):
-    """Handle a key on the filter categories: OK opens, scrolling shows the category."""
+    """Handle a key on the filter categories.
+
+    OK opens the category, left closes the filter dialog, scrolling shows the
+    category.
+    """
 
     if action_id in ACTION_ENTER:
         filter_category(ctx)
+    elif action_id in ACTION_MOVEMENT_LEFT:
+        # UMSA.onFocus applies the filter when the focus leaves the dialog;
+        # close_filterlist here would apply it twice
+        ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
     elif action_id in ACTION_LIST_SCROLL:
         show_category_content(ctx)
 
