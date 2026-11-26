@@ -22,7 +22,11 @@ from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.emulation import Emulation
 from umsa_core.scans import Scans
 from umsa_core.settings import EmulationPaths
-from umsa_core.window_properties import VGM_ACTIONS
+from umsa_core.window_properties import (
+    SCREENSAVER_IMAGE_MODES,
+    SCREENSAVER_MODE_NONE,
+    VGM_ACTIONS,
+)
 from umsa_core_kodi import (
     VGM_SENDER,
     clear_stale_screensaver_state,
@@ -500,9 +504,9 @@ class UMSA(xbmcgui.WindowXMLDialog):
         xbmc.log("UMSA gui: onClick")
 
         screensaver_mode = screensaver_vgm.get_screensaver_mode()
-        if screensaver_mode != 'no':
+        if screensaver_mode != SCREENSAVER_MODE_NONE:
             xbmc.log("UMSA gui: onClick: Monitor runs, return")
-            if screensaver_mode in ('wall', 'cross', 'slide'):
+            if screensaver_mode in SCREENSAVER_IMAGE_MODES:
                 screensaver_vgm.stop_screensaver()
                 xbmc.log("UMSA gui: onClick: Monitor in picture mode, turned off")
             return
@@ -569,10 +573,10 @@ class UMSA(xbmcgui.WindowXMLDialog):
             return
 
         screensaver_mode = screensaver_vgm.get_screensaver_mode()
-        if screensaver_mode in ('wall', 'cross', 'slide'):
+        if screensaver_mode in SCREENSAVER_IMAGE_MODES:
             screensaver_vgm.stop_screensaver()
             return
-        if screensaver_mode != "no":
+        if screensaver_mode != SCREENSAVER_MODE_NONE:
             xbmc.log("UMSA gui: onAction: Monitor running ? doing nothing")
 
         # needed for left/right exit from popup

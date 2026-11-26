@@ -18,6 +18,7 @@ from . import strings as S
 from .availability import REASON_NO_VIDEOS, AvailabilityError, plan_request
 from .constants import (
     MODE_PROPERTY,
+    MODE_STARTING,
     RUNNING_PROPERTY,
     WINDOW_ID,
 )
@@ -103,7 +104,7 @@ class ScreensaverRuntime:
             set_screensaver_manual(True)
 
         window.setProperty(RUNNING_PROPERTY, "true")
-        window.setProperty(MODE_PROPERTY, "starting")
+        window.setProperty(MODE_PROPERTY, MODE_STARTING)
         try:
             set_log(lambda *args, level="debug": xbmc.log(
                 " ".join(map(str, args)),

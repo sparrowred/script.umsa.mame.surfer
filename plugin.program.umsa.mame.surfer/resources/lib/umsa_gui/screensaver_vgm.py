@@ -13,7 +13,12 @@ import xbmcgui
 from umsa_core.screensaver_request import encode_request
 from umsa_core.vgm_player import VGM_MODE_ALL, VGM_MODE_FAVORITES, VGM_MODE_SKIP_SHORT
 from umsa_core.window_properties import (
+    SCREENSAVER_MODE_CROSS,
+    SCREENSAVER_MODE_NONE,
     SCREENSAVER_MODE_PROPERTY,
+    SCREENSAVER_MODE_SLIDE,
+    SCREENSAVER_MODE_VIDEOS,
+    SCREENSAVER_MODE_WALL,
     SHARED_WINDOW_ID,
     VGM_ACTION_FAVORITE,
     VGM_ACTION_NEXT,
@@ -84,7 +89,7 @@ def get_screensaver_mode():
     """Return the mode of the running standalone screensaver, ``"no"`` when none."""
 
     mode = xbmcgui.Window(SHARED_WINDOW_ID).getProperty(SCREENSAVER_MODE_PROPERTY)
-    return mode or "no"
+    return mode or SCREENSAVER_MODE_NONE
 
 
 def start_screensaver(ctx, mode, art_types=None):
@@ -111,7 +116,7 @@ def stop_screensaver():
     Also clears the manual-screensaver inhibition reason when the instance
     is stopped from the GUI.
     """
-    if get_screensaver_mode() != "no":
+    if get_screensaver_mode() != SCREENSAVER_MODE_NONE:
         xbmc.executebuiltin("Action(Close)")
     set_screensaver_manual(False)
 
@@ -255,15 +260,17 @@ def choose_screensaver(ctx):
             tr(S.SAVER_SHOW_VGM),
         ])
     if ret == 0:
-        start_screensaver(ctx, 'videos')
+        start_screensaver(ctx, SCREENSAVER_MODE_VIDEOS)
     elif ret in (1, 2) and ensure_screensaver_available(ctx):
         art_types = ctx.services.ggdb.artwork.get_art_types()
         chosen = ctx.services.dialog.multiselect(tr(S.SAVER_WHICH_ARTWORK), art_types)
         if chosen:
             start_screensaver(
-                ctx, 'cross' if ret == 1 else 'slide', [art_types[i] for i in chosen])
+                ctx,
+                SCREENSAVER_MODE_CROSS if ret == 1 else SCREENSAVER_MODE_SLIDE,
+                [art_types[i] for i in chosen])
     elif ret == 3:
-        start_screensaver(ctx, 'wall')
+        start_screensaver(ctx, SCREENSAVER_MODE_WALL)
     elif ret == 4:
         emulator_setup.marp_replayer(ctx.emulator)
     elif ret == 5:
@@ -275,11 +282,11 @@ def start_random_screensaver(ctx):
 
     pick = randint(1, 3)
     if pick == 1:
-        start_screensaver(ctx, 'videos')
+        start_screensaver(ctx, SCREENSAVER_MODE_VIDEOS)
     elif pick == 2:
         emulator_setup.marp_replayer(ctx.emulator, random=True)
     else:
-        start_screensaver(ctx, 'cross', ['snap'])
+        start_screensaver(ctx, SCREENSAVER_MODE_CROSS, ['snap'])
 
 
 def on_vgm_key(ctx, action_id):

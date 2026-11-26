@@ -9,8 +9,10 @@ import binascii
 import json
 import re
 
+from .window_properties import SCREENSAVER_MODES
+
 MAX_ARGUMENT_LENGTH = 4096
-MODES = frozenset(("videos", "cross", "slide", "wall"))
+MODES = frozenset(SCREENSAVER_MODES)
 _TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
 

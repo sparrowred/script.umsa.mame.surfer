@@ -9,7 +9,7 @@ from random import choice
 
 import xbmc
 
-from .constants import AR_NORM
+from .constants import AR_NORM, MODE_CROSS, MODE_SLIDE, MODE_VIDEOS, MODE_WALL
 
 SETTING_TIME = 'ssaver_time'
 SETTING_MODE_SWITCH = 'ssaver_mode_switch_minutes'
@@ -121,13 +121,13 @@ class ScreensaverSettings:
         values = addon.getSettings()
         types = []
         if _read(values, SETTING_VIDEOS):
-            types.append('videos')
+            types.append(MODE_VIDEOS)
         if _read(values, SETTING_SLIDE):
-            types.append('slide')
+            types.append(MODE_SLIDE)
         if _read(values, SETTING_WALL):
-            types.append('wall')
+            types.append(MODE_WALL)
         if _read(values, SETTING_CROSS):
-            types.append('cross')
+            types.append(MODE_CROSS)
 
         wall = WallSettings(
             trows=_read(values, SETTING_TROWS),

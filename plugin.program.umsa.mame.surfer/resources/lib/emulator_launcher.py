@@ -17,6 +17,7 @@ from umsa_core.emurun import new_emurun
 from umsa_core.game_labels import make_time_nice
 from umsa_core.rom_cache import CacheCopyCancelled
 from umsa_core.savestates import list_savestates, with_savestate
+from umsa_core.window_properties import SCREENSAVER_MODE_NONE
 from umsa_gui import error_notify
 from umsa_gui import strings as S
 from umsa_gui.strings import tr
@@ -45,7 +46,7 @@ class LaunchCtx:
     keep_video: bool = False
 
     stop_screensaver: Callable[[], None] = lambda: None
-    get_screensaver_mode: Callable[[], str] = lambda: 'no'
+    get_screensaver_mode: Callable[[], str] = lambda: SCREENSAVER_MODE_NONE
     set_emulator_running: Callable[[bool], None] = lambda flag: None
     search_snaps: Callable[[dict], Any] = lambda actset: []
     show_artwork: Callable[[str], None] = lambda kind: None

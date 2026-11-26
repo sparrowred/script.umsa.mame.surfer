@@ -24,14 +24,15 @@ from .constants import (
     ACTION_STOP,
     ACTION_VOLUME_DOWN,
     ACTION_VOLUME_UP,
+    IMAGE_MODES,
+    MODE_NONE,
+    MODE_VIDEOS,
 )
-
-IMAGE_MODES = ('cross', 'wall', 'slide')
 
 
 def _stop_saver(saver):
     saver.parent.reallyDeactivateScreensaver()
-    saver.running = 'no'
+    saver.running = MODE_NONE
     saver.close()
 
 
@@ -84,7 +85,7 @@ def handle_action(saver, action, kodi, vgm_active, send_vgm_action,
         # Kodi raises it itself when the silent videos mute or unmute.
         kodi.log("UMSA SSaver: mute changed, saver stays active", kodi.LOGDEBUG)
         return
-    if saver.running == 'videos':
+    if saver.running == MODE_VIDEOS:
         if action.getId() in ACTION_PLAY_NEXTITEM+ACTION_MOVEMENT_RIGHT:
             if not saver.add_video_to_playlist():
                 saver.request_video_fallback()
@@ -96,20 +97,20 @@ def handle_action(saver, action, kodi, vgm_active, send_vgm_action,
                 kodi.log("UMSA SSaver: no software id for video context", kodi.LOGWARNING)
             saver.open_software(s_id)
             saver.shutdown_video_mode()
-            saver.running = 'no'
+            saver.running = MODE_NONE
             saver.close()
         elif action.getId() in (ACTION_VOLUME_UP, ACTION_VOLUME_DOWN):
             # A volume change does not end the saver.
             pass
         else:
             saver.shutdown_video_mode()
-            saver.running = 'no'
+            saver.running = MODE_NONE
             saver.close()
     elif saver.running in IMAGE_MODES:
         if action.getId() in ACTION_CONTEXT:
             saver.open_software(saver.current_software_id)
             saver.parent.reallyDeactivateScreensaver()
-            saver.running = 'no'
+            saver.running = MODE_NONE
             saver.close()
         elif vgm_active():
             if not _send_vgm_action(saver, action.getId(), kodi, send_vgm_action):

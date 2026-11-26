@@ -45,10 +45,12 @@ from .constants import (
     ACTION_PLAY_NEXTITEM,
     BACKG,
     IMAGE,
+    IMAGE_MODES,
     INFO_DETAIL,
     INFO_LABEL,
     KODI_SCREENSAVER_STOP_ALARM,
     LEFT_ART,
+    MODE_NONE,
     MODE_PROPERTY,
     MODE_VIDEOS,
     OVERLAY_XML,
@@ -141,7 +143,7 @@ class Saver(xbmcgui.WindowXMLDialog):
         self.parent = kwargs['itself']
         self.__addon__ = xbmcaddon.Addon(id='screensaver.umsa.mame.surfer')
         self.playlist = xbmc.PlayList(xbmc.PLAYLIST_VIDEO)
-        self.running = "no"
+        self.running = MODE_NONE
         self.art_types: list | None = []
         self.wall = {}
         self.settings = {}
@@ -633,7 +635,7 @@ class Saver(xbmcgui.WindowXMLDialog):
         self._playback_owned = False
         self._active_temp_video = None
         self._video_playlist_urls = []
-        self.running = "no"
+        self.running = MODE_NONE
         self.art_types = None
         self.current_software_id = None
         self.opening = False
@@ -757,14 +759,14 @@ class Saver(xbmcgui.WindowXMLDialog):
         session: no recursion and no loop inside a Kodi player callback.
         """
 
-        while self.running != 'no':
+        while self.running != MODE_NONE:
             mode = self.running
             if mode == MODE_VIDEOS:
                 session = video_session.VideoSession(self, kodi=xbmc)
             else:
                 session = rendering.RenderSession(self, gui=xbmcgui, kodi=xbmc)
             session.run()
-            if self.running == 'no':
+            if self.running == MODE_NONE:
                 return
             if session.next_mode is not None:
                 self.enter_next_mode(session.next_mode)
@@ -981,7 +983,7 @@ class Monitor(xbmc.Monitor):
                 "UMSA SSaver Monitor: video mode is not possible while music plays",
                 xbmc.LOGINFO)
             self.saver.notify_user(tr(S.NO_VIDEO_MODE_WITH_MUSIC))
-            candidates = candidates + list(availability.IMAGE_MODES)
+            candidates = candidates + list(IMAGE_MODES)
         return [mode for mode in candidates if mode != MODE_VIDEOS]
 
     def report_no_content(self, plan):
@@ -999,7 +1001,7 @@ class Monitor(xbmc.Monitor):
         """Start the screensaver unless it is already running."""
 
         xbmc.log("UMSA SSaver Monitor: screensaver activated", xbmc.LOGINFO)
-        if self.saver.running == "no":
+        if self.saver.running == MODE_NONE:
             configured = list(self.saver.settings.get('type') or [])
             if not configured:
                 xbmc.log("UMSA SSaver Monitor: no screensaver mode active, can't start.", xbmc.LOGWARNING)
@@ -1053,7 +1055,7 @@ class Monitor(xbmc.Monitor):
         """Stop the screensaver, except for the video mode and VGM commands."""
 
         xbmc.log("UMSA SSaver Monitor: screensaver deactivated", xbmc.LOGINFO)
-        if self.saver.running == 'videos':
+        if self.saver.running == MODE_VIDEOS:
             xbmc.log("UMSA SSaver Monitor: video screensaver stays active", xbmc.LOGINFO)
             self.keep_script_running()
         elif self.vgmaction:
@@ -1075,9 +1077,9 @@ class Monitor(xbmc.Monitor):
         """
 
         xbmc.log("UMSA SSaver Monitor: now really deactive screensaver", xbmc.LOGINFO)
-        self.saver.running = 'no'
+        self.saver.running = MODE_NONE
         self.saver.shutdown_video_mode()
-        xbmcgui.Window(WINDOW_ID).setProperty(MODE_PROPERTY, "no")
+        xbmcgui.Window(WINDOW_ID).setProperty(MODE_PROPERTY, MODE_NONE)
 
     def onDPMSActivated(self):
         """Stop the screensaver when the display goes to sleep."""

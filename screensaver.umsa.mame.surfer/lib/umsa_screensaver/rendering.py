@@ -17,12 +17,16 @@ from .artwork_selector import (
     left_picture_type,
     needs_snapshot_check,
 )
-from .availability import IMAGE_MODES
 from .constants import (
     BACKG,
     IMAGE,
+    IMAGE_MODES,
     INFO_DETAIL,
     INFO_LABEL,
+    MODE_CROSS,
+    MODE_NONE,
+    MODE_SLIDE,
+    MODE_WALL,
     PIC_MACHINE,
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
@@ -209,16 +213,16 @@ class RenderSession:
         """Clear the images of the mode captured at the start of the loop."""
 
         saver = self.saver
-        if self._mode == 'slide':
+        if self._mode == MODE_SLIDE:
             saver.getControl(IMAGE[0]).setImage('')
             saver.getControl(IMAGE[1]).setImage('')
             saver.getControl(BACKG[0]).setImage('')
             saver.getControl(BACKG[1]).setImage('')
-        elif self._mode == 'cross':
+        elif self._mode == MODE_CROSS:
             ctx.piclist.reverse()
             for _variant, control in ctx.piclist:
                 saver.removeControl(control)
-        elif self._mode == 'wall':
+        elif self._mode == MODE_WALL:
             for slot in saver.wall.get('slots', []):
                 for control in slot.values():
                     saver.removeControl(control)
@@ -243,7 +247,7 @@ class RenderSession:
         if callable(deactivate):
             deactivate()
         else:
-            self.saver.running = 'no'
+            self.saver.running = MODE_NONE
 
     def _mode_expired(self):
         """Return whether the image mode ran for its mode time.
@@ -283,7 +287,7 @@ class RenderSession:
         """
 
         saver = self.saver
-        return (saver.running == 'cross'
+        return (saver.running == MODE_CROSS
                 and bool(saver.settings.get('cross_prefill'))
                 and len(ctx.piclist) < CROSS_MAX_PICTURES)
 
@@ -292,7 +296,7 @@ class RenderSession:
 
         remaining = ARTWORK_RETRY_DELAY
         while remaining > 0:
-            if self.saver.running == 'no' or self._abort_requested():
+            if self.saver.running == MODE_NONE or self._abort_requested():
                 return
             step = min(WAIT_POLL_INTERVAL, remaining)
             self.kodi.sleep(step)
@@ -306,7 +310,7 @@ class RenderSession:
             next attempt may follow. A normal shutdown is not a failure.
         """
 
-        if self.saver.running == 'no':
+        if self.saver.running == MODE_NONE:
             return False
         self._failures += 1
         if self._failures >= MAX_ARTWORK_FAILURES:
@@ -333,7 +337,7 @@ class RenderSession:
         self._failures = 0
 
         try:
-            if saver.running == 'wall':
+            if saver.running == MODE_WALL:
                 saver.create_wall()
                 ctx.lastpos = None
                 # The artwork types of an explicit request win over the wall setting.
@@ -349,7 +353,7 @@ class RenderSession:
 
             self._mode_started = self._clock()
 
-            while saver.running != 'no':
+            while saver.running != MODE_NONE:
                 # Safe point: the previous artwork is complete.
                 if self._abort_requested():
                     break
@@ -391,11 +395,11 @@ class RenderSession:
                 saver.overlay_control(INFO_DETAIL).setLabel(
                     "{}, {}".format(art['year'], art['maker']))
 
-                if saver.running == 'cross':
+                if saver.running == MODE_CROSS:
                     render_cross(ctx, filename, aspect)
-                elif saver.running == 'slide':
+                elif saver.running == MODE_SLIDE:
                     render_slide(ctx, filename, aspect)
-                elif saver.running == 'wall':
+                elif saver.running == MODE_WALL:
                     render_wall(ctx, filename, aspect)
 
                 # Kodi gives no image-load callback, so the completed render
@@ -422,7 +426,7 @@ class RenderSession:
                     count += 1
                     kodi.sleep(1000)
                     # The mode switch does not wait for the whole ssaver_time.
-                    if (saver.running == 'no' or self._abort_requested()
+                    if (saver.running == MODE_NONE or self._abort_requested()
                             or self._mode_expired()):
                         break
 

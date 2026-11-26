@@ -7,6 +7,8 @@ ignored and a failing write is logged; neither breaks the screensaver.
 
 from umsa_core.history_repository import normalize_set_id
 
+from .constants import MODE_VIDEOS
+
 IMAGE_LOG_PREFIX = "UMSA SSaver"
 VIDEO_LOG_PREFIX = "UMSA SSaver Player"
 
@@ -129,7 +131,7 @@ def record_video_playback(player, guard, kodi, read_set_id, read_software_id,
     """
 
     saver = getattr(player.parent, 'saver', None)
-    if saver is None or saver.running != 'videos':
+    if saver is None or saver.running != MODE_VIDEOS:
         return False
 
     token = playback_token(player, player._playback_instance)

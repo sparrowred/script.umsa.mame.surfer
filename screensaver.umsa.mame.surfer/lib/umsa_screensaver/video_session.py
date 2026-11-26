@@ -10,7 +10,7 @@ from time import monotonic
 
 from . import left_art
 from . import strings as S
-from .constants import INFO_DETAIL, INFO_LABEL, MODE_VIDEOS, PIC_MACHINE
+from .constants import INFO_DETAIL, INFO_LABEL, MODE_NONE, MODE_VIDEOS, PIC_MACHINE
 from .strings import tr
 
 # Milliseconds.
@@ -174,7 +174,7 @@ class VideoSession:
         new_mode = saver.prepare_artwork_mode()
         if new_mode is None:
             saver.notify_user(tr(S.NO_ARTWORK))
-            saver.running = 'no'
+            saver.running = MODE_NONE
             return
         self.kodi.log(f"UMSA SSaver: continuing with the {new_mode} mode", self.kodi.LOGINFO)
 

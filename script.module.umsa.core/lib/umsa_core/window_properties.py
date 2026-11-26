@@ -1,7 +1,8 @@
 """Names of the Kodi home-window properties shared by the UMSA add-ons.
 
 Defined once here, because a copy would silently break when the other side is
-renamed. Also holds the VGM action verbs sent through ``NotifyAll``. The
+renamed. Also holds the VGM action verbs sent through ``NotifyAll`` and the
+values of the screensaver mode property. The
 screensaver skin ``umsa_saver.xml`` has to repeat ``SCREENSAVER_MODE_PROPERTY``
 and ``umsa_overlay.xml`` ``VGM_INFO_PROPERTY`` literally.
 """
@@ -11,6 +12,16 @@ SHARED_WINDOW_ID = 10000
 SCREENSAVER_MODE_PROPERTY = "UMSA.Screensaver.Mode"
 SCREENSAVER_RUNNING_PROPERTY = "UMSA.Screensaver.Running"
 SCREENSAVER_MANUAL_PROPERTY = "UMSA.Screensaver.Manual"
+# Values of SCREENSAVER_MODE_PROPERTY; umsa_saver.xml repeats the image mode names.
+SCREENSAVER_MODE_NONE = "no"
+SCREENSAVER_MODE_STARTING = "starting"
+SCREENSAVER_MODE_VIDEOS = "videos"
+SCREENSAVER_MODE_CROSS = "cross"
+SCREENSAVER_MODE_SLIDE = "slide"
+SCREENSAVER_MODE_WALL = "wall"
+SCREENSAVER_IMAGE_MODES = (SCREENSAVER_MODE_CROSS, SCREENSAVER_MODE_SLIDE,
+                           SCREENSAVER_MODE_WALL)
+SCREENSAVER_MODES = (SCREENSAVER_MODE_VIDEOS, *SCREENSAVER_IMAGE_MODES)
 EMULATOR_RUNNING_PROPERTY = "UMSA.Emulator.Running"
 # Set while the frontend window is open (maintenance closes it first).
 FRONTEND_RUNNING_PROPERTY = "UMSA.Frontend.Running"

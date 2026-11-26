@@ -14,6 +14,7 @@ import xbmcgui
 from umsa_core import ShutdownRequested
 from umsa_core.background_call import CallCancelled
 from umsa_core.support import marp_search
+from umsa_core.window_properties import SCREENSAVER_MODE_NONE
 
 from . import error_notify, progress_call
 from . import strings as S
@@ -268,7 +269,7 @@ def add_or_update_emu_output(ctx, out, err, exit_code, cmd_args):
 def notify_final_launch(ctx, notif_text, emu_name, mode):
     """Tell the user that the emulator stopped."""
 
-    if mode != 'no':
+    if mode != SCREENSAVER_MODE_NONE:
         try:
             ctx.services.emu_dialog.update(
                 90, f"{notif_text}\n{tr(S.RUN_SAVER_ACTIVE)}")

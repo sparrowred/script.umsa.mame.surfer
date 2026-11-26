@@ -6,15 +6,8 @@ never scans the filesystem, a missing file is left to the render loop.
 
 from random import choice
 
-from .constants import (
-    ART_TYPES_BY_MODE,
-    MODE_CROSS,
-    MODE_SLIDE,
-    MODE_VIDEOS,
-    MODE_WALL,
-)
-
-IMAGE_MODES = (MODE_CROSS, MODE_SLIDE, MODE_WALL)
+from .artwork_selector import art_types_for_mode
+from .constants import IMAGE_MODES, MODE_VIDEOS
 
 # Order of the timed mode switch; the muted video mode joins at the end.
 ROTATION_ORDER = (*IMAGE_MODES, MODE_VIDEOS)
@@ -56,10 +49,6 @@ class StartPlan:
             f"StartPlan(mode={self.mode!r}, reason={self.reason!r}, "
             f"candidates={self.candidates!r})"
         )
-
-
-def art_types_for_mode(mode):
-    return list(ART_TYPES_BY_MODE.get(mode, []))
 
 
 def has_artwork(ggdb, art_types):
