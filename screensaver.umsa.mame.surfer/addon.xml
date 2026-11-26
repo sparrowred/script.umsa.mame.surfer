@@ -7,12 +7,14 @@
   </requires>
   <extension point="xbmc.ui.screensaver" library="addon.py"/>
   <extension point="xbmc.python.script" library="script.py"/>
-  <extension point="xbmc.python.module" library="lib"/>
   <extension point="xbmc.addon.metadata">
     <summary lang="en">UMSA MAME Surfer screensaver</summary>
     <description lang="en">Screensaver for MAME artwork with different display modes.</description>
     <platform>all</platform>
     <license>GPL 3.0</license>
     <source>https://github.com/sparrowred/script.umsa.mame.surfer</source>
+    <assets>
+      <icon>resources/icon.png</icon>
+    </assets>
   </extension>
 </addon>
