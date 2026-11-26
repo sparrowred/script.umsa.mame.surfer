@@ -22,7 +22,7 @@ from .constants import (
     WINDOW_ID,
 )
 from .strings import tr
-from .ui import Monitor
+from .ui import Monitor, notify_user
 
 
 class ScreensaverRuntime:
@@ -134,9 +134,10 @@ class ScreensaverRuntime:
                 unknown_art_types = set(request["art_types"]) - available_art_types
                 if unknown_art_types:
                     xbmc.log(
-                        "UMSA Screensaver: ignoring request with unknown artwork types",
+                        f"UMSA Screensaver: ignoring request with unknown artwork types {sorted(unknown_art_types)}",
                         xbmc.LOGERROR,
                     )
+                    notify_user(tr(S.UNKNOWN_ART_TYPES))
                     return
             self.monitor = Monitor(itself=self)
             if request is None:

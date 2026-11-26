@@ -82,11 +82,15 @@ msgid "Title rows: minimum"
 msgstr ""
 
 msgctxt "#30055"
-msgid "Rows: maximum"
+msgid "Title rows: maximum"
 msgstr ""
 
 msgctxt "#30066"
 msgid "Snap rows: minimum"
+msgstr ""
+
+msgctxt "#30075"
+msgid "Snap rows: maximum"
 msgstr ""
 
 msgctxt "#30064"
@@ -124,4 +128,8 @@ msgstr ""
 
 msgctxt "#32306"
 msgid "video mode is not available while music plays"
+msgstr ""
+
+msgctxt "#32307"
+msgid "Requested artwork type is not available"
 msgstr ""

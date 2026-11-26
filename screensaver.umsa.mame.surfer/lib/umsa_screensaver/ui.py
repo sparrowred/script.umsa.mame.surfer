@@ -101,6 +101,12 @@ def _log(message, level='debug'):
     xbmc.log(message, _LOG_LEVELS.get(level, xbmc.LOGDEBUG))
 
 
+def notify_user(message):
+    """Show a screensaver notification with the add-on heading."""
+    xbmcgui.Dialog().notification(
+        tr(S.NOTIFICATION_HEADING), message, xbmcgui.NOTIFICATION_INFO, 3000)
+
+
 class Overlay(xbmcgui.WindowXMLDialog):
     """Transparent foreground window above the screensaver window.
 
@@ -344,8 +350,7 @@ class Saver(xbmcgui.WindowXMLDialog):
         self.settings = parsed.as_legacy_dict()
 
     def notify_user(self, message):
-        xbmcgui.Dialog().notification(
-            tr(S.NOTIFICATION_HEADING), message, xbmcgui.NOTIFICATION_INFO, 3000)
+        notify_user(message)
 
     def set_mode_property(self, mode):
         xbmcgui.Window(WINDOW_ID).setProperty(MODE_PROPERTY, mode)
@@ -588,13 +593,14 @@ class Saver(xbmcgui.WindowXMLDialog):
         """Return whether Kodi asked this script to end.
 
         Kodi kills the script 5 s after the abort flag is set; open modal
-        dialogs and a running playback would hang Kodi then. Errors count
-        as no request.
+        dialogs and a running playback would hang Kodi then. A parent without
+        the abort flag counts as no request.
         """
 
         try:
             return bool(self.parent.abortRequested())
-        except Exception:  # noqa: BLE001 - a stand-in parent has no abort flag
+        except AttributeError:
+            # Test stand-ins of the monitor have no abort flag.
             return False
 
     def abort_screensaver(self, reason):
@@ -618,7 +624,7 @@ class Saver(xbmcgui.WindowXMLDialog):
         self.remove_dynamic_controls()
         self.close()
         xbmc.log("UMSA SSaver - call screensaver deactivate", xbmc.LOGINFO)
-        self.parent.onScreensaverDeactivated()
+        self.parent.reallyDeactivateScreensaver()
 
     def _reset_session_state(self):
         """Clear the session state: the Monitor reuses one Saver for every doModal()."""
@@ -859,9 +865,9 @@ class Player(xbmc.Player):
         # The guard identifies the playlist item whose history was already recorded or skipped.
         self._playback_instance = 0
         self._history = history.PlaybackHistoryGuard()
-        # Instances whose end callback already ran: Ended, Stopped and Error
-        # may all fire for one playback.
-        self._playback_finalized = set()
+        # Ended, Stopped and Error may all fire for one playback; instance
+        # numbers only grow, so the last finalised one is enough.
+        self._finalized_instance = None
         # Tuples of (kind, playback instance, playing file).
         self.events = deque(maxlen=self.MAX_EVENTS)
 
@@ -902,7 +908,6 @@ class Player(xbmc.Player):
         """Queue a start event; history is written by ``onAVStarted``."""
 
         self._playback_instance += 1
-        self._playback_finalized.discard(self._playback_instance)
         try:
             xbmc.log("UMSA SSaver Player: onPlayBackStarted", xbmc.LOGINFO)
             self.events.append((
@@ -929,13 +934,13 @@ class Player(xbmc.Player):
         """
 
         instance = self._playback_instance
-        if instance in self._playback_finalized:
+        if instance == self._finalized_instance:
             xbmc.log(
                 f"UMSA SSaver Player: duplicate playback finalization for "
                 f"instance {instance}, ignoring",
                 xbmc.LOGDEBUG)
             return
-        self._playback_finalized.add(instance)
+        self._finalized_instance = instance
 
         try:
             xbmc.log("UMSA SSaver Player: playback stopped/ended/error", xbmc.LOGINFO)

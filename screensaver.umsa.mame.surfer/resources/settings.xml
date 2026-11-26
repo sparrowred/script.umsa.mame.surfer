@@ -104,7 +104,7 @@
             <popup>false</popup>
           </control>
         </setting>
-        <setting id="ssaver_srows_b" type="integer" label="30055">
+        <setting id="ssaver_srows_b" type="integer" label="30075">
           <default>5</default>
           <constraints>
             <minimum>3</minimum>
