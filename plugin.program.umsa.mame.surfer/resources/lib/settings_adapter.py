@@ -47,7 +47,7 @@ class FrontendSettings:
     pdfviewer: str = ''
     terminal: object = False
     emulation_start: int = 0
-    playvideo: object = None
+    playvideo: bool = False
     nonmame: dict = field(default_factory=dict)
     cab_path: str = ''
     artwork_roots: dict = field(default_factory=dict)
@@ -78,7 +78,7 @@ class FrontendSettings:
         self.pdfviewer = core.pdf_viewer
         self.terminal = core.terminal
         self.emulation_start = core.emulation_start
-        self.playvideo = True if core.auto_play_videos else None
+        self.playvideo = bool(core.auto_play_videos)
         self.nonmame = emu.nonmame
         self.cab_path = emu.cab_path
         self.artwork_roots = core.artwork_roots()

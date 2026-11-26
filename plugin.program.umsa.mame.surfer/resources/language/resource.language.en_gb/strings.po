@@ -289,10 +289,6 @@ msgctxt "#32376"
 msgid "get connected swls"
 msgstr ""
 
-msgctxt "#32377"
-msgid "loading software..."
-msgstr ""
-
 msgctxt "#32378"
 msgid "Select Software"
 msgstr ""

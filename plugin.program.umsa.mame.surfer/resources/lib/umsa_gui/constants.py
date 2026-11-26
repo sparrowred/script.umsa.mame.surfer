@@ -24,6 +24,7 @@ ACTION_VOLUME_UP = (88,)
 ACTION_VOLUME_DOWN = (89,)
 ACTION_CONTEXT = (117,)
 ACTION_ENTER = (7,)
+ACTION_SHOW_GUI = (18,)
 # movement in a vertical list: up/down, page up/down, mouse wheel,
 # scroll up/down (analog trigger), next/previous letter
 ACTION_LIST_SCROLL = (3, 4, 5, 6, 104, 105, 111, 112, 159, 160)

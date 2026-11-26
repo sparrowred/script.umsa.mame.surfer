@@ -89,6 +89,9 @@ SELECT_QUERIES = {
     M_PLAYERS: 'get_by_players',
 }
 
+# File extensions (lower case) of a media entry that Kodi plays as a video
+VIDEO_EXTENSIONS = ('.mp4', '.mkv', '.avi', '.webm', '.mov')
+
 
 @dataclass
 class GamelistActionsCtx:
@@ -121,9 +124,11 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
 
     what = ""
     selected = ctx.view.getControl(GAME_LIST).getSelectedItem()
+    if selected is None:
+        return
     list_id = selected.getLabel2()
     if "::" in list_id:
-        what, list_id = list_id.split("::")
+        what, list_id = list_id.split("::", 1)
     if list_id == "0":
         return
     select_label = selected.getLabel()
@@ -209,15 +214,17 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
         except Exception as error:  # noqa: BLE001 - reported to the user
             _report(ctx, S.VGM_FAILED, f'VGM {set_name}:{list_id}', error)
     elif kind == KIND_MEDIA:
-        if list_id[-3:] == 'mp4':
+        extension = os.path.splitext(list_id)[1].lower()
+        if extension in VIDEO_EXTENSIONS:
             try:
                 list_item = xbmcgui.ListItem(select_label)
                 ctx.services.player.play(list_id, listitem=list_item, windowed=True)
+                ctx.software.already_playing = False
             except Exception as error:  # noqa: BLE001 - reported to the user
                 _report(ctx, S.MEDIA_VIDEO_FAILED, f'video {list_id!r}', error)
-        elif list_id[-3:] == 'pdf':
+        elif extension == '.pdf':
             open_manual(ctx, list_id)
-        elif list_id[-3:] == 'zip':
+        elif extension == '.zip':
             emulator_setup.marp_replayer(ctx.emulator, dl_file=list_id, set_name=what)
         elif what == "vgm":
             try:
@@ -233,6 +240,7 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
             try:
                 ctx.services.player.play(
                     optional_plugins.YOUTUBE_PLAY_URL.format(list_id), windowed=True)
+                ctx.software.already_playing = False
             except Exception as error:  # noqa: BLE001 - reported to the user
                 _report(ctx, S.MEDIA_YOUTUBE_FAILED, f'youtube video {list_id!r}', error)
         elif what == ENTRY_SEARCH and list_id == SEARCH_YOUTUBE:
@@ -310,9 +318,12 @@ def _play_vgm_track(ctx, set_name, track):
 
     A refused start (``play_vgm`` returns False: a playback runs) stays
     silent.
+
+    Raises:
+        FileNotFoundError: The zip of the set is missing.
     """
 
-    vgm_zipfile = ctx.services.emulation.find_roms('vgmplay', set_name)
+    vgm_zipfile = media_list.vgm_archive(ctx.services.emulation, set_name)
     xbmc.log(f"UMSA gui: get vgmfile - {vgm_zipfile}")
     member = track_member(vgm_zipfile, track)
     header = parse_vgm_header(vgm_zipfile, member, logger=log)
@@ -365,11 +376,14 @@ def gamelist_context(ctx):
     """Handle the context action on a game list entry."""
 
     what = ""
-    list_id = ctx.view.getControl(GAME_LIST).getSelectedItem().getLabel2()
+    selected = ctx.view.getControl(GAME_LIST).getSelectedItem()
+    if selected is None:
+        return
+    list_id = selected.getLabel2()
     if "::" in list_id:
-        what, list_id = list_id.split("::")
-    label = ctx.view.getControl(GAME_LIST).getSelectedItem().getLabel()
-    set_id = ctx.view.getControl(GAME_LIST).getSelectedItem().getProperty('set_id')
+        what, list_id = list_id.split("::", 1)
+    label = selected.getLabel()
+    set_id = selected.getProperty('set_id')
 
     xbmc.log(f"UMSA gui: gamelist_context: what {what}, list_id {list_id}, label {label}")
 

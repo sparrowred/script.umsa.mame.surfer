@@ -60,6 +60,7 @@ from umsa_gui.constants import (
     ACTION_MOVEMENT_LEFT,
     ACTION_MOVEMENT_RIGHT,
     ACTION_NOOP,
+    ACTION_SHOW_GUI,
     COMPILATION_LABEL,
     FILTER_CATEGORY_LIST,
     FILTER_CONTENT_LIST_ACTIVE,
@@ -581,8 +582,8 @@ class UMSA(xbmcgui.WindowXMLDialog):
             if action_id in ACTION_MOVEMENT_LEFT + ACTION_MOVEMENT_RIGHT:
                 return
 
-        if action_id == 18:
-            self.services.player.play(windowed=False)
+        if action_id in ACTION_SHOW_GUI and self.services.player.isPlayingVideo():
+            xbmc.executebuiltin('ActivateWindow(fullscreenvideo)')
         screensaver_vgm.on_vgm_key(self.ctx.screensaver_vgm, action_id)
 
         # exit only in main screen, otherwise close popup or stop video
@@ -595,7 +596,8 @@ class UMSA(xbmcgui.WindowXMLDialog):
                              FILTER_CONTENT_LIST_INACTIVE, FILTER_OPTIONS):
                 filter_ui.close_filterlist(self.ctx.filter_ui)
                 self.listing.enter = True
-            elif self.services.player.isPlayingVideo() and not self.software.already_playing:
+            elif (software_selector.forget_ended_video(self.software, self.services.player)
+                  and not self.software.already_playing):
                 self.services.player.stop()
             else:
                 self.exit()
@@ -692,7 +694,7 @@ class UMSA(xbmcgui.WindowXMLDialog):
             player=self.services.player,
             mame_dir=self.settings.mame_dir,
             emulation_start=self.settings.emulation_start,
-            playvideo=self.settings.playvideo,
+            keep_video=bool(self.software.already_playing),
             stop_screensaver=screensaver_vgm.stop_screensaver,
             get_screensaver_mode=screensaver_vgm.get_screensaver_mode,
             set_emulator_running=set_emulator_running,

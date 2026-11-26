@@ -101,7 +101,10 @@ def close_filterlist(ctx, no_update=None):
 def filter_category(ctx):
     """Open the selected filter category or load or save a filter."""
 
-    cat = ctx.view.getControl(FILTER_CATEGORY_LIST).getSelectedItem().getLabel2()
+    item = ctx.view.getControl(FILTER_CATEGORY_LIST).getSelectedItem()
+    if item is None:
+        return
+    cat = item.getLabel2()
 
     if cat in (FILTER_KEY_LOAD, FILTER_KEY_SAVE):
         files = ctx.services.ggdb.history.list_filter_names()
@@ -182,7 +185,10 @@ def filter_content(ctx, which_content):
     contentlist = FILTER_CONTENT_LIST_ACTIVE if which_content == 'active' else FILTER_CONTENT_LIST_INACTIVE
 
     filter_category_name = ctx.filters.act_filter_category
-    filter_content_id = ctx.view.getControl(contentlist).getSelectedItem().getLabel2()
+    item = ctx.view.getControl(contentlist).getSelectedItem()
+    if item is None:
+        return
+    filter_content_id = item.getLabel2()
 
     if which_content == 'active':
         xbmc.log(f"UMSA gui: filter_content: remove: {filter_content_id}")
@@ -206,16 +212,14 @@ def set_filter_content(ctx, cat, update=None, focus_lists=True):
     f_element = 0
 
     # only for action in list, not for inital fill
-    if update == 'active':
-        f_element = ctx.view.getControl(FILTER_CONTENT_LIST_ACTIVE).getSelectedPosition()
-        filter_content_id = int(
-            ctx.view.getControl(FILTER_CONTENT_LIST_ACTIVE).getSelectedItem().getLabel2()
-        )
-    elif update == 'inactive':
-        f_element = ctx.view.getControl(FILTER_CONTENT_LIST_INACTIVE).getSelectedPosition()
-        filter_content_id = int(
-            ctx.view.getControl(FILTER_CONTENT_LIST_INACTIVE).getSelectedItem().getLabel2()
-        )
+    if update in ('active', 'inactive'):
+        control = ctx.view.getControl(
+            FILTER_CONTENT_LIST_ACTIVE if update == 'active' else FILTER_CONTENT_LIST_INACTIVE)
+        item = control.getSelectedItem()
+        if item is None:
+            return
+        f_element = control.getSelectedPosition()
+        filter_content_id = int(item.getLabel2())
 
     lists = build_filter_lists(ctx.filters.filter_lists, cat, ctx.services.ggdb.games)
     active = [

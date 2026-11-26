@@ -66,7 +66,8 @@ class SoftwareState:
         vgms: The vgmplay sets of the software; ``vgm_titles`` holds their titles,
             ``vgm_ids`` their set ids.
         machine_cabinets: Scanned machine cabinets (machine wraplist).
-        already_playing: A video played already when the add-on started: never stop it.
+        already_playing: A video that played before the add-on started still plays:
+            never stop or replace it. Cleared when it ended or UMSA starts a video.
     """
 
     info: object = None

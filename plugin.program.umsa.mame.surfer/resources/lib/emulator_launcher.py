@@ -30,6 +30,7 @@ class LaunchCtx:
         wait: Abort-aware wait (``umsa_core.abort.Wait``); True when Kodi shuts down.
         on_shutdown: Called once after a shutdown request ended the launch.
         detached: Set when Kodi shut down while the emulator ran; it keeps running.
+        keep_video: A video that played before UMSA started is paused, not stopped.
     """
 
     actset: dict = None
@@ -41,7 +42,7 @@ class LaunchCtx:
     player: Any = None
     mame_dir: str = ''
     emulation_start: int = 0
-    playvideo: bool = False
+    keep_video: bool = False
 
     stop_screensaver: Callable[[], None] = lambda: None
     get_screensaver_mode: Callable[[], str] = lambda: 'no'
@@ -192,7 +193,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
     exe = emu_infos.get('exe', '') or ''
 
     # A preparation failure is reported here and ends the launch.
-    error = None
+    ready = False
     try:
         if 'exodos' in exe:
             try:
@@ -215,7 +216,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
         elif exe == "mame":
             ctx.emulation.prepare_mame_run(ctx.ggdb, ctx.actset, dialog=ctx.emu_dialog)
         else:
-            error = ctx.emulation.other_emulator(
+            ready = ctx.emulation.other_emulator(
                 emu_infos, sleep=ctx.sleep, dialog=ctx.emu_dialog,
                 wait=ctx.wait)
     except ShutdownRequested:
@@ -257,7 +258,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             _close_emu_dialog(ctx, 'save state selection')
             return
     elif 'exodos' not in exe and exe != "marp":
-        if not error:
+        if not ready:
             log(
                 f'UMSA gui: launch={launch_id} emulator preparation stopped: '
                 f'ROM/CHD not found for {ctx.actset.get("swl_name")!r}/'
@@ -294,8 +295,11 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
                         level='warning')
 
     try:
-        if ctx.playvideo and ctx.player.isPlayingVideo():
-            ctx.player.stop()
+        if ctx.player.isPlayingVideo():
+            if ctx.keep_video:
+                ctx.player.pause()
+            else:
+                ctx.player.stop()
         elif ctx.player.isPlayingAudio():
             ctx.player.pause()
     except Exception as error:  # noqa: BLE001 - Kodi player call; the launch goes on, logged
@@ -369,7 +373,9 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
         make_time_nice(end - start))
     ctx.stop_screensaver()
     try:
-        if ctx.player.isPlayingAudio():
+        # pause() toggles: resumes what was paused before the run
+        if ((ctx.keep_video and ctx.player.isPlayingVideo())
+                or ctx.player.isPlayingAudio()):
             ctx.player.pause()
     except Exception as error:  # noqa: BLE001 - Kodi player call; must not hide the run result, logged
         log(

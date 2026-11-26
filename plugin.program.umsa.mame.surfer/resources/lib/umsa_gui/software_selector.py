@@ -23,7 +23,6 @@ from .constants import (
     ACTION_MOVEMENT_RIGHT,
     ACTION_MOVEMENT_UP,
     COMPILATION_LABEL,
-    LABEL_STATUS,
     M_ALL,
     M_MACHINE,
     M_SOURCE,
@@ -112,6 +111,19 @@ def fill_set_list(ctx, pos):
     ctx.view.getControl(SET_LIST).addItems(set_list_items)
 
 
+def forget_ended_video(software, player):
+    """Clear ``already_playing`` once the video that played before UMSA started is gone.
+
+    Returns:
+        ``player.isPlayingVideo()``, asked once, so callers need not ask again.
+    """
+
+    playing = player.isPlayingVideo()
+    if not playing:
+        software.already_playing = False
+    return playing
+
+
 def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0915 - selection dialog flow with many branches
     """Get all machines and sets for a software and fill skin.
 
@@ -127,13 +139,12 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
     time1 = time.time()
     xbmc.log(f"UMSA gui: select_software: id = {software_id}")
 
-    if ctx.settings.playvideo and ctx.services.player.isPlayingVideo() and not ctx.software.already_playing:
+    video_playing = forget_ended_video(ctx.software, ctx.services.player)
+    if ctx.settings.playvideo and video_playing and not ctx.software.already_playing:
         ctx.services.player.stop()
     elif ctx.services.emulation.playintrovgm:
         ctx.services.emulation.playintrovgm = False
         ctx.services.emulation.send_vgmaction(b'exit')
-
-    ctx.view.getControl(LABEL_STATUS).setLabel(tr(S.LOADING_SOFTWARE))
 
     # Without a set id all sets of the software are loaded.
     if set_id is None:
@@ -152,7 +163,6 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
         ctx.services.dialog.notification(
             tr(S.SELECT_SOFTWARE), tr(S.SOFTWARE_BROKEN, software_id),
             xbmcgui.NOTIFICATION_ERROR, 4000)
-        ctx.view.getControl(LABEL_STATUS).setLabel(tr(S.LOADING_SOFTWARE))
         return False
 
     ctx.software.info = all_info
@@ -264,7 +274,7 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
         and not ctx.services.emulation.playvgm
     )
     video_selected = False
-    if ctx.settings.playvideo and can_start_media:
+    if ctx.settings.playvideo and can_start_media and not ctx.software.already_playing:
         video = []
         for j in ctx.software.info:
             for i in j:
@@ -286,6 +296,7 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
                     listitem=list_item,
                     windowed=True
                 )
+                ctx.software.already_playing = False
 
     intro_duration = ctx.settings.vgm_intro_duration
     if (can_start_media and not video_selected
@@ -316,8 +327,6 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
         ctx.view.getControl(MACHINE_COUNT).setLabel(str(no_machines))
     else:
         ctx.view.getControl(MACHINE_COUNT).setLabel('')
-    # loading done: clear 'loading software...'
-    ctx.view.getControl(LABEL_STATUS).setLabel('')
 
     time2 = time.time()
     xbmc.log("UMSA gui: select_software: complete  %0.3f ms" % ((time2 - time1) * 1000.0))

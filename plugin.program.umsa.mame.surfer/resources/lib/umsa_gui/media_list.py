@@ -164,8 +164,17 @@ def vgm_track_label(member, lengths, favorite):
     return name
 
 
-def _vgm_zip(ctx, set_name):
-    return ctx.services.emulation.find_roms('vgmplay', set_name)
+def vgm_archive(emulation, set_name):
+    """Return the path of the zip of the vgmplay set ``set_name``.
+
+    Raises:
+        FileNotFoundError: The archive is not in the ROM folders.
+    """
+
+    archive = emulation.find_roms('vgmplay', set_name)
+    if archive is None:
+        raise FileNotFoundError(set_name)
+    return archive
 
 
 def show_vgm_tracks(ctx, set_name, pos=0):
@@ -175,10 +184,11 @@ def show_vgm_tracks(ctx, set_name, pos=0):
     red. OK plays a track, the context key toggles its favourite.
 
     Raises:
+        FileNotFoundError: The zip of the set is missing.
         BadZipFile, OSError: The zip of the set cannot be read.
     """
 
-    tracks = vgm_track_lengths(_vgm_zip(ctx, set_name))
+    tracks = vgm_track_lengths(vgm_archive(ctx.services.emulation, set_name))
     set_id = ctx.software.vgm_ids.get(set_name)
     favorites = set()
     if set_id is not None:
@@ -202,6 +212,7 @@ def toggle_vgm_track_favorite(ctx, track):
 
     Raises:
         IndexError: ``track`` is not a track of the set.
+        FileNotFoundError: The zip of the set is missing.
         BadZipFile, OSError: The zip of the set cannot be read.
         sqlite3.Error: status.db could not be written.
     """
@@ -211,7 +222,7 @@ def toggle_vgm_track_favorite(ctx, track):
     if set_id is None:
         xbmc.log(f"UMSA gui: no set id for VGM set {set_name}", xbmc.LOGWARNING)
         return
-    member = track_member(_vgm_zip(ctx, set_name), track)
+    member = track_member(vgm_archive(ctx.services.emulation, set_name), track)
     ctx.services.ggdb.status.toggle_vgm_favorite(set_id, member)
     show_vgm_tracks(ctx, set_name, pos=track - 1)
 
@@ -240,6 +251,7 @@ def play_random_youtube(ctx):
         if hits:
             ctx.services.player.play(
                 optional_plugins.YOUTUBE_PLAY_URL.format(choice(hits)[0]), windowed=True)
+            ctx.software.already_playing = False
         else:
             xbmc.log("UMSA gui: youtube search found nothing", xbmc.LOGINFO)
             error_notify.notify_error(
