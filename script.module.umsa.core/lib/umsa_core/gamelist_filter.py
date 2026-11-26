@@ -479,7 +479,7 @@ def execute_statement(connection: sqlite3.Connection, state: GamelistFilter,  # 
             where = f"sets.id IN (SELECT sets.id FROM sets {filter_join} WHERE {filter_where})"
             where_params = filter_where_params
             filters_applied = True
-    elif state.join and state.where:
+    elif state.where:
         where = f"sets.id IN (SELECT sets.id FROM sets {state.join} WHERE {state.where})"
         where_params = state_where_params
     else:
@@ -733,14 +733,17 @@ class Gamelist:
         self.filter_where_params = list(state.filter_where_params)
         return display
 
-    def execute_statement(self, set_id=None, software_id=None, prevnext=None):
-        """Run the list query of the current selector, filter and order."""
+    def execute_statement(self, set_id=None, software_id=None, prevnext=None, use_filter=None):
+        """Run the list query of the current selector, filter and order.
+
+        ``use_filter`` overrides :attr:`use_filter` for this call only.
+        """
 
         state = GamelistFilter(
             join=self.join,
             where=self.where,
             order=self.order,
-            use_filter=self.use_filter,
+            use_filter=self.use_filter if use_filter is None else use_filter,
             filter_join=tuple(self.filter_join),
             filter_where=tuple(self.filter_where),
             where_params=tuple(self.where_params),
@@ -756,8 +759,9 @@ class Gamelist:
         return self.execute_statement(set_id)
 
     def get_software_for_source(self, set_id, source):
+        """Return all software of the MAME driver ``source``; the active filter never applies."""
         self.join, self.where, self.where_params = source_query(source)
-        return self.execute_statement(set_id)
+        return self.execute_statement(set_id, use_filter=False)
 
     def get_by_cat(self, cat, set_id):
         self.join, self.where, self.where_params = category_query(cat)

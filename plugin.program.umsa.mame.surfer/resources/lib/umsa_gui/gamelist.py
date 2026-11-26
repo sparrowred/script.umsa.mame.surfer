@@ -51,6 +51,9 @@ from .constants import (
 )
 from .strings import tr
 
+# lists the active filter never applies to: no filter switch in GAME_LIST_SORT
+UNFILTERED_LISTS = (M_SOURCE,)
+
 # text of the GAME_LIST_OPTIONS entries, by option key; other keys show as is
 OPTION_LABELS = {
     OPTION_NEW_SEARCH: S.OPTION_NEW_SEARCH,
@@ -345,7 +348,9 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
         ctx.listing.searchold = new_term
         _open_list(ctx, item)
 
-    if ctx.services.ggdb.gamelist.use_filter:
+    if item in UNFILTERED_LISTS:
+        use_filter = None
+    elif ctx.services.ggdb.gamelist.use_filter:
         use_filter = [tr(S.LIST_FILTER_ON), tr(S.LIST_FILTER_OFF)]
     else:
         use_filter = [tr(S.LIST_FILTER_OFF), tr(S.LIST_FILTER_ON)]
