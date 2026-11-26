@@ -69,7 +69,8 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     media = MediaCtx(services=services, software=software, gamelist=gamelist)
     gamelist.media = media
     screensaver = ScreensaverCtx(
-        view=view, services=services, settings=settings, emulator=emulator)
+        view=view, services=services, settings=settings, software=software,
+        emulator=emulator)
     filter_ctx = FilterCtx(
         view=view, services=services, filters=filters, listing=listing)
     scan = ScanCtx(

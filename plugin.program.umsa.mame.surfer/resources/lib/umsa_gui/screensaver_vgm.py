@@ -55,12 +55,15 @@ class ScreensaverCtx:
     """Music label, notifications, VGM playback and its settings.
 
     Attributes:
+        software: Shared software state (``already_playing`` is cleared when
+            a manual start stops the video).
         emulator: Context of the emulator setup (MARP replays).
     """
 
     view: object = None
     services: object = None
     settings: object = None
+    software: object = None
     emulator: object = None
 
 
@@ -100,14 +103,24 @@ def start_screensaver(ctx, mode, art_types=None):
     it sets the reason once it really runs and clears it when it ends. The
     start is asynchronous, so a flag set here would stay behind whenever the
     screensaver refuses to start.
+    A running video is stopped first, also one that played before UMSA started.
     Returns False (after a notification) when the optional screensaver add-on
     is missing or disabled; then nothing is started.
     """
     token = encode_request(mode, art_types)
     if not ensure_screensaver_available(ctx):
         return False
+    _stop_video(ctx)
     xbmc.executebuiltin(f"RunScript({SCREENSAVER_ADDON_ID},{token})")
     return True
+
+
+def _stop_video(ctx):
+    """Stop a running video, also one that played before UMSA started."""
+
+    if ctx.services.player.isPlayingVideo():
+        ctx.services.player.stop()
+        ctx.software.already_playing = False
 
 
 def stop_screensaver():
@@ -151,6 +164,7 @@ def hide_vgm_info(ctx):
 def choose_random_vgm(ctx):
     """Ask how to play random VGM (no intros, everything, favourites) and start it.
 
+    A running video is stopped before the start.
     Returns False when nothing was started (cancelled, no favourites, busy).
     """
 
@@ -173,6 +187,7 @@ def choose_random_vgm(ctx):
             tr(S.VGM_FAVORITES), tr(S.VGM_FAVORITES_NONE),
             xbmcgui.NOTIFICATION_INFO, 3000, False)
         return False
+    _stop_video(ctx)
     return start_random_vgm(ctx, mode)
 
 
