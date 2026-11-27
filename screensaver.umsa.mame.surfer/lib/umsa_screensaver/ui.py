@@ -165,6 +165,7 @@ class Saver(xbmcgui.WindowXMLDialog):
         self._video_fallback_requested = False
         self._aborting = False
         self._video_mute = video_mute.VideoMute(xbmc.executeJSONRPC, _log)
+        self._video_volume = video_mute.VideoVolume(xbmc.executeJSONRPC, _log)
         self._overlay = Overlay(
             OVERLAY_XML, self.__addon__.getAddonInfo('path'),
             SKIN_NAME, SKIN_RESOLUTION, saver=self)
@@ -216,8 +217,8 @@ class Saver(xbmcgui.WindowXMLDialog):
     def apply_overlay_settings(self):
         """Hide the overlay parts the user switched off.
 
-        ``ssaver_info`` hides the game info, ``show_music_info`` the Kodi
-        music line (the frontend publishes no VGM info then either).
+        ``ssaver_info`` hides the game info, ``ssaver_music_info`` the music
+        line (Kodi music and VGM).
         """
 
         hidden = {
@@ -502,24 +503,48 @@ class Saver(xbmcgui.WindowXMLDialog):
                 f"UMSA SSaver: could not stop the video playback: {error}",
                 xbmc.LOGWARNING)
 
+    def rotating(self):
+        """Return whether this session switches the image modes on a timer."""
+
+        return bool(self.rotate_modes and (self.settings.get('mode_switch_minutes') or 0) > 0)
+
+    def videos_muted(self, rotating=None):
+        """Return whether the videos start without sound.
+
+        That is the case with a video volume of 0 or, in a rotating session,
+        with "start muted in rotation". ``rotating`` overrides the state of
+        the running session (the monitor asks before the session starts).
+        """
+
+        if rotating is None:
+            rotating = self.rotating()
+        return (self.settings.get('video_volume', 100) == 0
+                or bool(rotating and self.settings.get('video_mute_rotation')))
+
     def mute_videos(self):
         """Prepare the sound before the videos start.
 
-        With ``ssaver_video_mute`` Kodi is muted; otherwise a running VGM is
-        stopped, because videos with sound would play on top of it.
+        Muted videos mute Kodi and leave a running VGM alone. Videos with
+        sound stop a running VGM, because they would play on top of it, and
+        play at ``ssaver_video_volume`` percent of the current Kodi volume.
         """
 
-        if self.settings.get('video_mute'):
+        if self.videos_muted():
             self._video_mute.mute()
-        elif vgm_active():
+            return
+        if vgm_active():
             xbmc.log("UMSA SSaver: videos with sound, stopping the VGM playback",
                      xbmc.LOGINFO)
             send_vgm_action(VGM_ACTION_STOP)
+        percent = self.settings.get('video_volume', 100)
+        if percent < 100:
+            self._video_volume.apply(percent)
 
     def restore_video_sound(self):
-        """Give Kodi its sound back when the screensaver muted it; repeated calls are safe."""
+        """Give Kodi its sound back when the screensaver changed it; repeated calls are safe."""
 
         self._video_mute.restore()
+        self._video_volume.restore()
 
     def shutdown_video_mode(self):
         """Stop the video playback and remove the temporary files.
@@ -671,26 +696,25 @@ class Saver(xbmcgui.WindowXMLDialog):
     def _videos_may_rotate(self):
         """Return whether the video mode may join the timed mode switch.
 
-        Only muted videos rotate, and never while Kodi music or a VGM track
-        plays: a starting video would stop them.
+        Never while Kodi music plays: a starting video would stop it. A VGM
+        track plays on under muted videos; videos with sound would stop it.
         """
 
-        if not self.settings.get('video_mute'):
+        if self.parent.player.isPlayingAudio():
             return False
-        return not (self.parent.player.isPlayingAudio() or vgm_active())
+        return self.videos_muted() or not vgm_active()
 
     def mark_video_start(self):
         self._video_started = monotonic()
 
     def video_mode_expired(self):
-        """Return whether the muted video mode ran for its mode time.
+        """Return whether the video mode ran for its mode time.
 
         Only an automatically started screensaver rotates.
         """
 
         minutes = self.settings.get('mode_switch_minutes') or 0
-        if (minutes <= 0 or not self.rotate_modes or self._video_started is None
-                or not self.settings.get('video_mute')):
+        if minutes <= 0 or not self.rotate_modes or self._video_started is None:
             return False
         return monotonic() - self._video_started >= minutes * 60
 
@@ -964,18 +988,23 @@ class Monitor(xbmc.Monitor):
         self.saver = Saver(
             SAVER_XML, __addon__.getAddonInfo('path'), SKIN_NAME, SKIN_RESOLUTION, itself=self)
 
-    def _mode_candidates(self, configured):
+    def _mode_candidates(self, configured, rotating=False):
         """Return the modes that may be selected.
 
         Kodi stops the music when a video starts, so the video mode is left
-        out while audio or a VGM track plays. When it is the only configured
-        mode, the image modes are added temporarily; the settings stay.
+        out while Kodi audio plays. A VGM track only excludes it when the
+        videos would have sound (``rotating`` tells whether the session
+        rotates). When it is the only configured mode, the image modes are
+        added temporarily; the settings stay.
         """
 
         candidates = list(configured)
         if MODE_VIDEOS not in candidates:
             return candidates
-        if not (self.player.isPlayingAudio() or vgm_active()):
+        audio = self.player.isPlayingAudio()
+        if not (audio or vgm_active()):
+            return candidates
+        if not audio and self.saver.videos_muted(rotating):
             return candidates
         others = [mode for mode in candidates if mode != MODE_VIDEOS]
         if not others:
@@ -1002,34 +1031,51 @@ class Monitor(xbmc.Monitor):
 
         xbmc.log("UMSA SSaver Monitor: screensaver activated", xbmc.LOGINFO)
         if self.saver.running == MODE_NONE:
-            configured = list(self.saver.settings.get('type') or [])
-            if not configured:
-                xbmc.log("UMSA SSaver Monitor: no screensaver mode active, can't start.", xbmc.LOGWARNING)
-                return
-            candidates = self._mode_candidates(configured)
-            try:
-                plan = availability.plan_start(
-                    self.umsa.ggdb, candidates, configured=configured)
-            except availability.AvailabilityError as error:
-                xbmc.log(
-                    f"UMSA SSaver Monitor: artwork check failed: {error}",
-                    xbmc.LOGERROR)
-                self.saver.notify_user(tr(S.ARTWORK_CHECK_FAILED))
-                return
-            if not plan.ok:
-                self.report_no_content(plan)
-                return
-            if plan.reason == availability.REASON_NO_VIDEOS:
-                self.saver.notify_user(tr(S.NO_VIDEOS))
-            self.saver._reset_session_state()
-            # An explicit script request keeps its mode and does not rotate.
-            self.saver.rotate_modes = True
-            self.saver.running = plan.mode
-            self.saver.art_types = None
-            self.saver.set_mode_property(plan.mode)
-            xbmc.log(f"UMSA SSaver Monitor: starting {self.saver.running} saver", xbmc.LOGINFO)
-            self.saver.doModal()
+            self.start_planned()
         xbmc.log("UMSA SSaver Monitor: onScreensaverActivated routine stop", xbmc.LOGINFO)
+
+    def start_planned(self, rotate=False):
+        """Pick a mode like the idle start does and run the screensaver in it.
+
+        The session rotates the image modes when ``ssaver_rotation`` is on;
+        ``rotate`` forces the rotation (with the stored minutes) even when
+        the setting is off. Returns when the screensaver ended or could not
+        start.
+        """
+
+        saver = self.saver
+        configured = list(saver.settings.get('type') or [])
+        if not configured:
+            xbmc.log("UMSA SSaver Monitor: no screensaver mode active, can't start.", xbmc.LOGWARNING)
+            return
+        if rotate:
+            saver.settings['rotation'] = True
+            saver.settings['mode_switch_minutes'] = max(
+                1, saver.settings.get('rotation_minutes') or 1)
+        rotating = (saver.settings.get('mode_switch_minutes') or 0) > 0
+        candidates = self._mode_candidates(configured, rotating)
+        try:
+            plan = availability.plan_start(
+                self.umsa.ggdb, candidates, configured=configured)
+        except availability.AvailabilityError as error:
+            xbmc.log(
+                f"UMSA SSaver Monitor: artwork check failed: {error}",
+                xbmc.LOGERROR)
+            saver.notify_user(tr(S.ARTWORK_CHECK_FAILED))
+            return
+        if not plan.ok:
+            self.report_no_content(plan)
+            return
+        if plan.reason == availability.REASON_NO_VIDEOS:
+            saver.notify_user(tr(S.NO_VIDEOS))
+        saver._reset_session_state()
+        # An explicit script request keeps its mode and does not rotate.
+        saver.rotate_modes = True
+        saver.running = plan.mode
+        saver.art_types = None
+        saver.set_mode_property(plan.mode)
+        xbmc.log(f"UMSA SSaver Monitor: starting {saver.running} saver", xbmc.LOGINFO)
+        saver.doModal()
 
     def keep_script_running(self):
         """Keep the script alive after Kodi woke it.

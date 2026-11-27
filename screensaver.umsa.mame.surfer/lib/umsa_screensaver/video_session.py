@@ -23,18 +23,21 @@ EVENT_STARTED = 'started'
 EVENT_ENDED = 'ended'
 
 
-def label_times(total_time):
+def label_times(total_time, delay=0):
     """Return ``(show_at, hide_at)`` in seconds for a video length.
 
-    The label appears a few seconds after the start and disappears shortly
-    before the end.
+    The label appears a few seconds after the start (not before ``delay``
+    seconds, but at least one second before ``hide_at``) and disappears
+    shortly before the end.
     """
 
     if total_time > 28:
-        return 10, total_time-10
-    if total_time > 16:
-        return 8, total_time-2
-    return 4, total_time-1
+        show_at, hide_at = 10, total_time-10
+    elif total_time > 16:
+        show_at, hide_at = 8, total_time-2
+    else:
+        show_at, hide_at = 4, total_time-1
+    return min(max(show_at, delay), hide_at-1), hide_at
 
 
 class VideoLabels:
@@ -88,7 +91,8 @@ class VideoLabels:
 
         kodi = self.kodi
         saver = self.saver
-        self._show_at, self._hide_at = label_times(total_time)
+        self._show_at, self._hide_at = label_times(
+            total_time, self.saver.settings.get('info_delay', 0))
         kodi.log(
             f"UMSA SSaver Player: time: {total_time}, start {self._show_at}, "
             f"end {self._hide_at}", kodi.LOGINFO)

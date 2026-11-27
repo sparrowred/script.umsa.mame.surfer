@@ -5,7 +5,7 @@ import xbmcgui
 from umsa_core import set_log
 from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
-from umsa_core.screensaver_request import decode_request
+from umsa_core.screensaver_request import REQUEST_MODE_ROTATION, decode_request
 from umsa_core_kodi import (
     get_core_data_paths,
     get_core_settings,
@@ -165,11 +165,16 @@ class ScreensaverRuntime:
     def _start_request(self, request, window, monitor):
         """Start the explicitly requested screensaver mode.
 
-        Only starts when the artwork database has something to show. The
-        video mode falls back to an artwork mode; any other mode does not
-        start without artwork.
+        The rotation request starts like the idle start and rotates the modes,
+        also when the rotation setting is off. Any other request only starts
+        when the artwork database has something to show. The video mode
+        falls back to an artwork mode; any other mode does not start without
+        artwork.
         """
 
+        if request["mode"] == REQUEST_MODE_ROTATION:
+            monitor.start_planned(rotate=True)
+            return
         saver = monitor.saver
         configured = list(saver.settings.get('type') or [])
         try:

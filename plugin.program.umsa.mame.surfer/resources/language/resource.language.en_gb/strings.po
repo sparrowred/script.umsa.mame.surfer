@@ -984,3 +984,7 @@ msgstr ""
 msgctxt "#32588"
 msgid "The YouTube add-on is not installed or disabled."
 msgstr ""
+
+msgctxt "#32589"
+msgid "Rotate through the modes"
+msgstr ""

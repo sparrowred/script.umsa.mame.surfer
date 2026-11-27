@@ -11,8 +11,12 @@ import re
 
 from .window_properties import SCREENSAVER_MODES
 
+# Request-only mode (not a value of ``UMSA.Screensaver.Mode``): start the
+# screensaver like the idle start and rotate through its modes.
+REQUEST_MODE_ROTATION = "rotation"
+
 MAX_ARGUMENT_LENGTH = 4096
-MODES = frozenset(SCREENSAVER_MODES)
+MODES = frozenset(SCREENSAVER_MODES) | {REQUEST_MODE_ROTATION}
 _TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
@@ -32,13 +36,16 @@ def encode_request(mode, art_types=None):
     """Encode a launch request as one shell-safe argument.
 
     Raises:
-        ValueError: For an unknown mode, invalid artwork types or a token
+        ValueError: For an unknown mode, invalid artwork types (or any for
+            ``REQUEST_MODE_ROTATION``) or a token
             longer than ``MAX_ARGUMENT_LENGTH``.
     """
 
     if mode not in MODES:
         raise ValueError("Unsupported screensaver mode")
     _validate_art_types(art_types)
+    if mode == REQUEST_MODE_ROTATION and art_types is not None:
+        raise ValueError("The rotation mode takes no artwork types")
     payload = json.dumps(
         {"v": 1, "mode": mode, "art_types": art_types},
         separators=(",", ":"),
@@ -79,4 +86,6 @@ def decode_request(arguments):
         raise ValueError("Unsupported screensaver request")
     art_types = request.get("art_types")
     _validate_art_types(art_types)
+    if request["mode"] == REQUEST_MODE_ROTATION and art_types is not None:
+        raise ValueError("The rotation mode takes no artwork types")
     return {"mode": request["mode"], "art_types": art_types}

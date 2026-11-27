@@ -10,7 +10,7 @@ from random import randint
 
 import xbmc
 import xbmcgui
-from umsa_core.screensaver_request import encode_request
+from umsa_core.screensaver_request import REQUEST_MODE_ROTATION, encode_request
 from umsa_core.vgm_player import VGM_MODE_ALL, VGM_MODE_FAVORITES, VGM_MODE_SKIP_SHORT
 from umsa_core.window_properties import (
     SCREENSAVER_MODE_CROSS,
@@ -135,15 +135,52 @@ def stop_screensaver():
 
 
 def show_vgm_info(ctx, message):
-    """Publish VGM info to the shared window and to this window's label."""
+    """Publish VGM info to the shared window and to this window's label.
 
-    publish_vgm_info(message, show=ctx.settings.musicinfo)
+    The shared text is always published: the screensaver has its own switch
+    for its music line.
+    """
+
+    publish_vgm_info(message, show=True)
     try:
         control = ctx.view.getControl(MUSIC_INFO)
         control.setLabel(message)
-        control.setVisibleCondition('True')
+        control.setVisibleCondition(_music_condition(ctx, 'True'))
     except Exception as error:  # noqa: BLE001 - Kodi label that only shows music info
         xbmc.log(f"UMSA gui: could not update VGM label: {error}", xbmc.LOGDEBUG)
+
+
+def _music_condition(ctx, condition):
+    """Return ``condition``, or ``'False'`` when ``show_music_info`` is off."""
+
+    return condition if ctx.settings.musicinfo else 'False'
+
+
+def _reset_music_label(ctx):
+    """Give this window's music label back to Kodi's music player."""
+
+    control = ctx.view.getControl(MUSIC_INFO)
+    control.setVisibleCondition(_music_condition(ctx, 'Player.HasAudio'))
+    control.setLabel(
+        "$INFO[MusicPlayer.Artist] - $INFO[MusicPlayer.Title] "
+        "(-$INFO[MusicPlayer.TimeRemaining])"
+    )
+
+
+def apply_music_info_setting(ctx):
+    """Show or hide this window's music label after ``show_music_info`` was read.
+
+    A running VGM keeps its text; only the visibility follows the setting.
+    """
+
+    emulation = ctx.services.emulation
+    vgm_playing = emulation is not None and (emulation.playvgm or emulation.playrandomvgm)
+    try:
+        control = ctx.view.getControl(MUSIC_INFO)
+        control.setVisibleCondition(
+            _music_condition(ctx, 'True' if vgm_playing else 'Player.HasAudio'))
+    except Exception as error:  # noqa: BLE001 - Kodi label that only shows music info
+        xbmc.log(f"UMSA gui: could not apply the music info setting: {error}", xbmc.LOGDEBUG)
 
 
 def hide_vgm_info(ctx):
@@ -151,12 +188,7 @@ def hide_vgm_info(ctx):
 
     clear_vgm_info()
     try:
-        control = ctx.view.getControl(MUSIC_INFO)
-        control.setVisibleCondition('Player.HasAudio')
-        control.setLabel(
-            "$INFO[MusicPlayer.Artist] - $INFO[MusicPlayer.Title] "
-            "(-$INFO[MusicPlayer.TimeRemaining])"
-        )
+        _reset_music_label(ctx)
     except Exception as error:  # noqa: BLE001 - Kodi label that only shows music info
         xbmc.log(f"UMSA gui: could not reset VGM label: {error}", xbmc.LOGDEBUG)
 
@@ -263,7 +295,7 @@ def toggle_vgm_favorite(ctx):
 
 
 def choose_screensaver(ctx):
-    """Let the user pick a screensaver mode, a MARP replay or random VGM and start it."""
+    """Let the user pick a screensaver mode, the rotation, a MARP replay or random VGM and start it."""
 
     ret = ctx.services.dialog.select(
         tr(S.SAVER_WHICH_SHOW), [
@@ -271,6 +303,7 @@ def choose_screensaver(ctx):
             tr(S.SAVER_SHOW_CROSS),
             tr(S.SAVER_SHOW_SLIDE),
             tr(S.SAVER_SHOW_WALL),
+            tr(S.SAVER_SHOW_ROTATION),
             tr(S.SAVER_SHOW_MARP),
             tr(S.SAVER_SHOW_VGM),
         ])
@@ -287,8 +320,10 @@ def choose_screensaver(ctx):
     elif ret == 3:
         start_screensaver(ctx, SCREENSAVER_MODE_WALL)
     elif ret == 4:
-        emulator_setup.marp_replayer(ctx.emulator)
+        start_screensaver(ctx, REQUEST_MODE_ROTATION)
     elif ret == 5:
+        emulator_setup.marp_replayer(ctx.emulator)
+    elif ret == 6:
         choose_random_vgm(ctx)
 
 
@@ -318,9 +353,7 @@ def on_vgm_key(ctx, action_id):
     if action_id in ACTION_STOP:
         # no waiting inside a window handler
         emulation.stop_vgm(timeout=0)
-        ctx.view.getControl(MUSIC_INFO).setVisibleCondition('Player.HasAudio')
-        ctx.view.getControl(MUSIC_INFO).setLabel(
-            "$INFO[MusicPlayer.Artist] - $INFO[MusicPlayer.Title] (-$INFO[MusicPlayer.TimeRemaining])")
+        _reset_music_label(ctx)
     # next track, the random playback goes on
     elif action_id in ACTION_PLAY_NEXTITEM:
         emulation.send_vgmaction(b'exit')

@@ -4,7 +4,7 @@ The settings are read in one place and exposed as typed dataclasses and as
 the dictionary the Kodi window code uses (``Saver.settings``).
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from random import choice
 
 import xbmc
@@ -13,12 +13,20 @@ from .constants import AR_NORM, MODE_CROSS, MODE_SLIDE, MODE_VIDEOS, MODE_WALL
 
 SETTING_TIME = 'ssaver_time'
 SETTING_MODE_SWITCH = 'ssaver_mode_switch_minutes'
+SETTING_ROTATION = 'ssaver_rotation'
 SETTING_INFO = 'ssaver_info'
+SETTING_INFO_DELAY = 'ssaver_info_delay'
+SETTING_MUSIC_INFO = 'ssaver_music_info'
 SETTING_VIDEOS = 'ssaver_videos'
-SETTING_VIDEO_MUTE = 'ssaver_video_mute'
+SETTING_VIDEO_VOLUME = 'ssaver_video_volume'
+SETTING_VIDEO_MUTE_ROTATION = 'ssaver_video_mute_rotation'
 SETTING_SLIDE = 'ssaver_slide'
+SETTING_SLIDE_TIME = 'ssaver_slide_time'
 SETTING_WALL = 'ssaver_wall'
+SETTING_WALL_TIME = 'ssaver_wall_time'
+SETTING_WALL_PREFILL = 'ssaver_wall_prefill'
 SETTING_CROSS = 'ssaver_cross'
+SETTING_CROSS_TIME = 'ssaver_cross_time'
 SETTING_CROSS_PREFILL = 'ssaver_cross_prefill'
 SETTING_TROWS = 'ssaver_trows'
 SETTING_TROWS_B = 'ssaver_trows_b'
@@ -30,13 +38,21 @@ SETTING_TITLES = 'ssaver_titles'
 # Equal to the <default> values of resources/settings.xml; the type picks the typed getter.
 SETTING_DEFAULTS = {
     SETTING_TIME: 10,
-    SETTING_MODE_SWITCH: 0,
+    SETTING_MODE_SWITCH: 10,
+    SETTING_ROTATION: False,
     SETTING_INFO: True,
+    SETTING_INFO_DELAY: 1,
+    SETTING_MUSIC_INFO: True,
     SETTING_VIDEOS: True,
-    SETTING_VIDEO_MUTE: False,
+    SETTING_VIDEO_VOLUME: 100,
+    SETTING_VIDEO_MUTE_ROTATION: True,
     SETTING_SLIDE: True,
+    SETTING_SLIDE_TIME: 0,
     SETTING_WALL: True,
+    SETTING_WALL_TIME: 0,
+    SETTING_WALL_PREFILL: False,
     SETTING_CROSS: True,
+    SETTING_CROSS_TIME: 0,
     SETTING_CROSS_PREFILL: False,
     SETTING_TROWS: 5,
     SETTING_TROWS_B: 7,
@@ -45,6 +61,18 @@ SETTING_DEFAULTS = {
     SETTING_FREE: 0,
     SETTING_TITLES: 'Random',
 }
+
+# Shortest time a picture stays on screen, in seconds.
+MIN_SECONDS = 4
+
+
+def effective_seconds(value, fallback):
+    """Return the picture time of a mode in seconds, at least ``MIN_SECONDS``.
+
+    ``value`` 0 (or less) means "use ``fallback``" (the Main time).
+    """
+
+    return max(MIN_SECONDS, value if value > 0 else fallback)
 
 
 def _read(values, setting_id):
@@ -103,9 +131,15 @@ class ScreensaverSettings:
     time: int = 0
     info: bool = False
     types: tuple = ()
-    video_mute: bool = False
+    info_delay: int = 0
+    mode_times: dict = field(default_factory=dict)
     cross_prefill: bool = False
+    wall_prefill: bool = False
+    rotation: bool = False
+    rotation_minutes: int = 1
     mode_switch_minutes: int = 0
+    video_volume: int = 100
+    video_mute_rotation: bool = False
     music_info: bool = True
     wall: WallSettings = WallSettings()
 
@@ -138,17 +172,33 @@ class ScreensaverSettings:
             titles=_read(values, SETTING_TITLES),
         )
 
+        time = effective_seconds(_read(values, SETTING_TIME), MIN_SECONDS)
+        mode_times = {
+            MODE_SLIDE: effective_seconds(_read(values, SETTING_SLIDE_TIME), time),
+            MODE_CROSS: effective_seconds(_read(values, SETTING_CROSS_TIME), time),
+            MODE_WALL: effective_seconds(_read(values, SETTING_WALL_TIME), time),
+        }
+        rotation = _read(values, SETTING_ROTATION)
+        # A stored 0 of the old "0 = never" setting counts as 1 minute.
+        minutes = max(1, _read(values, SETTING_MODE_SWITCH))
+
         return cls(
             own_artwork=core_settings.own_artwork_dir,
             progettosnaps=core_settings.progettosnaps_dir,
             ar_x=core_settings.aspect_ratio_factor,
-            time=_read(values, SETTING_TIME),
+            time=time,
             info=_read(values, SETTING_INFO),
             types=tuple(types),
-            video_mute=_read(values, SETTING_VIDEO_MUTE),
+            info_delay=max(0, _read(values, SETTING_INFO_DELAY)),
+            mode_times=mode_times,
             cross_prefill=_read(values, SETTING_CROSS_PREFILL),
-            mode_switch_minutes=_read(values, SETTING_MODE_SWITCH),
-            music_info=core_settings.show_music_info,
+            wall_prefill=_read(values, SETTING_WALL_PREFILL),
+            rotation=rotation,
+            rotation_minutes=minutes,
+            mode_switch_minutes=minutes if rotation else 0,
+            video_volume=min(100, max(0, _read(values, SETTING_VIDEO_VOLUME))),
+            video_mute_rotation=_read(values, SETTING_VIDEO_MUTE_ROTATION),
+            music_info=_read(values, SETTING_MUSIC_INFO),
             wall=wall,
         )
 
@@ -165,9 +215,15 @@ class ScreensaverSettings:
             'time': self.time,
             'info': self.info,
             'type': list(self.types),
-            'video_mute': self.video_mute,
+            'info_delay': self.info_delay,
+            'mode_times': dict(self.mode_times),
             'cross_prefill': self.cross_prefill,
+            'wall_prefill': self.wall_prefill,
+            'rotation': self.rotation,
+            'rotation_minutes': self.rotation_minutes,
             'mode_switch_minutes': self.mode_switch_minutes,
+            'video_volume': self.video_volume,
+            'video_mute_rotation': self.video_mute_rotation,
             'music_info': self.music_info,
             'wall': self.wall.as_dict(),
         }

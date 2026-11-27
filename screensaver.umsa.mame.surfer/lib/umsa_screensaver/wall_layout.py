@@ -31,13 +31,19 @@ RANDOM = "Random"
 ART_SNAP = 'snap'
 ART_TITLES = 'titles'
 WALL_ART_TYPES = (ART_SNAP, ART_TITLES)
+RANDOM_CHOICES = (
+    (SNAPS, (ART_SNAP,)),
+    (TITLES, (ART_TITLES,)),
+    (BOTH, WALL_ART_TYPES),
+)
 
 
 def resolve_wall(wall, available_types=WALL_ART_TYPES, row_picker=randint):
     """Return ``(rows, art_types, known)`` of the current wall.
 
-    The ``titles`` mode of ``wall`` decides what is shown: ``Titles``, ``Snaps``,
-    ``Both`` (with the snap rows) or ``Random`` (titles or snaps, once per wall).
+    The ``titles`` mode of ``wall`` decides what is shown: ``Snaps``, ``Titles``,
+    ``Both`` (with the snap rows) or ``Random`` (one of those three, once per
+    wall; only among the choices whose artwork types are available).
 
     A type of ``available_types`` without artwork is never chosen: the other
     type is shown and the rows follow it. With no available type the wanted
@@ -53,10 +59,12 @@ def resolve_wall(wall, available_types=WALL_ART_TYPES, row_picker=randint):
                  if art_type in available_types]
 
     if mode == RANDOM:
-        if len(available) == 1:  # noqa: SIM108 - readability
-            art_types = list(available)
-        else:
-            art_types = [ART_TITLES] if row_picker(0, 1) else [ART_SNAP]
+        choices = [
+            (name, types) for name, types in RANDOM_CHOICES
+            if all(art_type in available for art_type in types)]
+        if not choices:
+            choices = list(RANDOM_CHOICES)
+        art_types = list(choices[row_picker(0, len(choices) - 1)][1])
     elif mode == TITLES:
         art_types = [ART_TITLES]
     elif mode == BOTH:

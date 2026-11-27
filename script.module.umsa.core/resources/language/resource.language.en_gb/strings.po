@@ -236,7 +236,7 @@ msgid "Local TCP port used to control the VGM playback. Change it only if port 2
 msgstr ""
 
 msgctxt "#30216"
-msgid "Show title and system of the playing music (UMSA VGM and Kodi music) in the frontend and the screensaver."
+msgid "Show title and system of the playing music (UMSA VGM and Kodi music) in the label of the frontend. The screensaver has its own switch for its music line."
 msgstr ""
 
 msgctxt "#30217"

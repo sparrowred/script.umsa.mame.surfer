@@ -306,6 +306,7 @@ class UMSA(xbmcgui.WindowXMLDialog):
             if not self._init_once():
                 return
             self._initialized = True
+        screensaver_vgm.apply_music_info_setting(self.ctx.screensaver_vgm)
         self.getControl(FILTER_LABEL2).setLabel(tr(S.FILTER_NAME, self.filters.act_filter))
 
         if first_run and self.initial_software_id is not None:
@@ -628,6 +629,7 @@ class UMSA(xbmcgui.WindowXMLDialog):
                 settings.chdman_exe, settings.nonmame, settings.terminal, settings.vgmplay_exe,
                 settings.vgm_max_duration, rom_cache=settings.rom_cache,
                 cache_layout=settings.cache_layout, vgm_port=settings.vgm_port)
+            screensaver_vgm.apply_music_info_setting(self.ctx.screensaver_vgm)
         ggdb = self.services.ggdb
         if ggdb is not None:
             ggdb.nonmame = settings.nonmame

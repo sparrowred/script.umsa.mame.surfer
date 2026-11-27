@@ -54,6 +54,16 @@ WAIT_POLL_INTERVAL = 250
 CROSS_PREFILL_PAUSE = 100
 
 
+def info_show_at(delay, wait_time):
+    """Return the second of a picture at which its game info fades in.
+
+    ``delay`` is the "wait for game info" setting. The info is shown for at
+    least two seconds before the fade-out at ``wait_time - 1``.
+    """
+
+    return max(0, min(delay, wait_time - 2))
+
+
 class RenderContext:
     """State of one screensaver render loop."""
 
@@ -68,6 +78,8 @@ class RenderContext:
         self.piclist = []
         # Controls that left the window and wait for reuse, per variant.
         self.spare = {STRETCH: [], KEEP: []}
+        # Wall pictures shown so far (for the wall prefill).
+        self.wall_pictures = 0
 
 
 def cross_geometry(aspect, x_axis, y_axis):
@@ -207,7 +219,10 @@ class RenderSession:
         self._mode = None
 
     def _wait_time(self):
-        return self.saver.settings['time']
+        """Return the seconds a picture of the running mode stays."""
+
+        settings = self.saver.settings
+        return settings.get('mode_times', {}).get(self.saver.running, settings['time'])
 
     def _cleanup(self, ctx):
         """Clear the images of the mode captured at the start of the loop."""
@@ -290,6 +305,21 @@ class RenderSession:
         return (saver.running == MODE_CROSS
                 and bool(saver.settings.get('cross_prefill'))
                 and len(ctx.piclist) < CROSS_MAX_PICTURES)
+
+    def _wall_prefill(self, ctx):
+        """Return whether the wall prefill still fills the wall.
+
+        The first pictures of a wall session follow each other without the
+        picture time pause until every tile that stays occupied has one.
+        """
+
+        saver = self.saver
+        if saver.running != MODE_WALL or not saver.settings.get('wall_prefill'):
+            return False
+        wall = saver.wall
+        # With free tiles only ``free`` tiles are occupied at the same time.
+        target = wall['free'] or len(wall['cells'])
+        return ctx.wall_pictures < target
 
     def _wait_before_retry(self):
         """Wait before the next artwork attempt; a stop ends the wait at once."""
@@ -401,6 +431,7 @@ class RenderSession:
                     render_slide(ctx, filename, aspect)
                 elif saver.running == MODE_WALL:
                     render_wall(ctx, filename, aspect)
+                    ctx.wall_pictures += 1
 
                 # Kodi gives no image-load callback, so the completed render
                 # path is the display-success boundary; a partial render is
@@ -409,17 +440,19 @@ class RenderSession:
 
                 self._failures = 0
 
-                if self._cross_prefill(ctx):
+                if self._cross_prefill(ctx) or self._wall_prefill(ctx):
                     # The game info stays hidden instead of flickering.
                     saver.set_label_fade('1')
                     kodi.sleep(CROSS_PREFILL_PAUSE)
                     continue
 
                 wait_time = self._wait_time()
+                show_at = info_show_at(
+                    saver.settings.get('info_delay', 0), wait_time)
 
                 count = 0
                 while count < wait_time:
-                    if count == 1:
+                    if count == show_at:
                         saver.set_label_fade('0')
                     if count == wait_time-1:
                         saver.set_label_fade('1')
