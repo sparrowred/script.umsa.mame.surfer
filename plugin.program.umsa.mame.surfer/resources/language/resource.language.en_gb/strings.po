@@ -945,10 +945,6 @@ msgctxt "#32578"
 msgid "Music could not be played"
 msgstr ""
 
-msgctxt "#32579"
-msgid "Video could not be played"
-msgstr ""
-
 msgctxt "#32580"
 msgid "Manual could not be opened"
 msgstr ""
@@ -987,4 +983,12 @@ msgstr ""
 
 msgctxt "#32589"
 msgid "Rotate through the modes"
+msgstr ""
+
+msgctxt "#32590"
+msgid "- Extras -"
+msgstr ""
+
+msgctxt "#32591"
+msgid "Could not open the file"
 msgstr ""

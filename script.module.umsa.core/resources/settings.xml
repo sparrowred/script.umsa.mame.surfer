@@ -215,6 +215,18 @@
 						<heading>30119</heading>
 					</control>
 				</setting>
+				<setting id="media_cache_mb" type="integer" label="30127" help="30227">
+					<level>0</level>
+					<default>1024</default>
+					<constraints>
+						<minimum>100</minimum>
+						<step>100</step>
+						<maximum>20000</maximum>
+					</constraints>
+					<control type="edit" format="integer">
+						<heading>30127</heading>
+					</control>
+				</setting>
 			</group>
 		</category>
 		<category id="frontend" label="30012" help="">

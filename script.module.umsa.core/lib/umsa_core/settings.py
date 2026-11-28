@@ -66,6 +66,7 @@ class SharedSettings:
     vgm_show_machine_list: bool = False
     vgm_max_duration: int = 180
     vgm_intro_duration: int = 0
+    media_cache_mb: int = 1024
     # Frontend
     pref_country: str = "USA"
     auto_play_videos: bool = False
@@ -106,6 +107,8 @@ class SharedSettings:
             values["vgm_max_duration"] = defaults.vgm_max_duration
         if not 0 <= values["vgm_intro_duration"] <= 30:
             values["vgm_intro_duration"] = defaults.vgm_intro_duration
+        if not 100 <= values["media_cache_mb"] <= 20000:
+            values["media_cache_mb"] = defaults.media_cache_mb
         if values["pref_country"] not in COUNTRIES:
             values["pref_country"] = defaults.pref_country
         if values["aspect_ratio"] not in ASPECT_RATIOS:

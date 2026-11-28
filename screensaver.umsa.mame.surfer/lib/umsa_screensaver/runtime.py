@@ -7,6 +7,7 @@ from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.screensaver_request import REQUEST_MODE_ROTATION, decode_request
 from umsa_core_kodi import (
+    get_archive_cache,
     get_core_data_paths,
     get_core_settings,
     is_emulator_running,
@@ -36,6 +37,7 @@ class ScreensaverRuntime:
         self.nonmame = {}
         self.core_settings = None
         self.artwork_roots = {}
+        self.archive_cache = None
 
     def _nonmame_roots(self):
         """Return the configured non-MAME roots for artwork path resolution."""
@@ -127,6 +129,8 @@ class ScreensaverRuntime:
             self.ggdb = DBMod(self.settings_folder, self._nonmame_roots())
             # Rows of a moved folder cannot be resolved until the next artwork scan.
             self.ggdb.art_queries.set_source_roots(self._artwork_roots())
+            self.archive_cache = get_archive_cache(self.core_settings)
+            self.ggdb.art_queries.set_archive_cache(self.archive_cache)
             self.ggdb.ensure_default_filter()
             self.ggdb.gamelist.define_filter(self.ggdb.history.load_filter_selections(DEFAULT_FILTER_NAME))
             self.ggdb.gamelist.set_filter_enabled(True)
@@ -159,6 +163,8 @@ class ScreensaverRuntime:
                 if self.ggdb is not None:
                     self.ggdb.close()
             finally:
+                if self.archive_cache is not None:
+                    self.archive_cache.close()
                 window.clearProperty(MODE_PROPERTY)
                 window.clearProperty(RUNNING_PROPERTY)
 

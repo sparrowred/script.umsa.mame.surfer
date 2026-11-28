@@ -1,0 +1,245 @@
+"""eXoDOS media phase: every file of the GameData archives, else the unpacked files.
+
+One scan unit per archive (its root-relative path); the unpacked files of a game
+without an archive form the unit ``unpacked:<short name>``. The type of a file
+comes from its folder (:func:`umsa_core.exodos_names.media_type`).
+"""
+
+from __future__ import annotations
+
+import os
+import posixpath
+
+from .exodos_artwork import SOURCE, PhaseResult, UnitWriter, split_unit
+from .exodos_names import extras_short, media_type
+from .exodos_sources import (
+    GAMEDATA_DIR,
+    STATE_CANCELLED,
+    STATE_COMPLETE,
+    STATE_INCOMPLETE,
+    STATE_MISSING,
+    archive_members,
+    gamedata_archives,
+    unpacked_extras,
+    unpacked_media,
+)
+from .logging import log
+
+UNPACKED_PREFIX = "unpacked:"
+
+
+def is_media_unit(unit) -> bool:
+    """Return whether a stored unit is a GameData archive or an ``unpacked:`` unit.
+
+    Anything else never classifies and is never removed.
+    """
+
+    if (unit or "").startswith(UNPACKED_PREFIX):
+        return True
+    parts = split_unit(unit)
+    if len(parts) < len(GAMEDATA_DIR) + 1:
+        return False
+    return (tuple(parts[:len(GAMEDATA_DIR)]) == GAMEDATA_DIR
+            and parts[-1].lower().endswith(".zip"))
+
+
+def _extension(name) -> str:
+    """Return the lower-case extension without the dot."""
+
+    return posixpath.splitext(name)[1].lower()[1:]
+
+
+def _cancel(result) -> PhaseResult:
+    """Mark the phase as cancelled and return it."""
+
+    result.aborted = True
+    result.state = STATE_CANCELLED
+    return result
+
+
+def _set_of_members(index, name, members):
+    """Return the set id of an archive: by name, else by its Extras short name."""
+
+    set_id = index.set_for_archive(name)
+    if set_id is not None:
+        return set_id
+    for member in members:
+        short = extras_short(member.relative)
+        if short:
+            return index.set_for_short(short)
+    return None
+
+
+def _archive_rows(unit, set_id, members, root_key, result, is_cancelled):
+    """Return the rows of an archive, or ``None`` when cancelled.
+
+    The check runs per member: one archive can hold thousands.
+    """
+
+    rows = []
+    for member in members:
+        if is_cancelled():
+            return None
+        kind = media_type(member.relative)
+        if kind is None:
+            if not member.relative.endswith("/"):
+                result.skipped["skipped files"] += 1
+            continue
+        rows.append((set_id, SOURCE, root_key, unit, kind,
+                     _extension(member.relative), unit, member.member))
+    return rows
+
+
+def _scan_archives(archives, ctx, matched) -> bool:
+    """Replace the unit of every archive; return ``False`` when cancelled.
+
+    ``matched`` receives the ids of the sets that have an archive.
+    """
+
+    index, root, root_key, result, writer, report, is_cancelled = ctx
+    total = len(archives)
+    for count, item in enumerate(archives, 1):
+        unit = item.stored_path
+        name = os.path.basename(unit)
+        result.archives += 1
+        try:
+            members = archive_members(os.path.join(root, unit), root)
+        except Exception as exc:  # noqa: BLE001 - a damaged archive is recorded; the scan goes on
+            writer.record_error(unit, exc)
+            named = index.set_for_archive(name)
+            if named is not None:
+                matched.add(named)
+            report(int(count / total * 100), None)
+            continue
+        set_id = _set_of_members(index, name, members)
+        rows = []
+        if set_id is None:
+            result.unmatched.append(name)
+            log(f"UMSA exodos media: archive '{name}' matched no set",
+                level="warning")
+        else:
+            matched.add(set_id)
+            rows = _archive_rows(
+                unit, set_id, members, root_key, result, is_cancelled)
+            if rows is None:
+                return False
+        if is_cancelled():
+            return False
+        writer.replace(unit, rows)
+        report(int(count / total * 100), None)
+    return True
+
+
+def _unpacked_by_set(inventory, index) -> dict:
+    """Group the unpacked media files by the set their file name maps to."""
+
+    by_set: dict = {}
+    for item in inventory.files:
+        stem = posixpath.splitext(posixpath.basename(item.relative))[0]
+        set_id = index.set_for_archive(stem)
+        if set_id is not None:
+            by_set.setdefault(set_id, []).append(item)
+    return by_set
+
+
+def _scan_unpacked(inventory, ctx, matched, present) -> bool:
+    """Replace the ``unpacked:`` unit of every game without an archive.
+
+    A unit is written only when it has rows. Extras are listed only for these
+    games, to avoid one directory read per game of the whole collection.
+    ``present`` receives the written unit names. Returns ``False`` when
+    cancelled.
+    """
+
+    index, root, root_key, result, writer, _report, is_cancelled = ctx
+    by_set = _unpacked_by_set(inventory, index)
+    for set_id, short in sorted(index.short_names.items(), key=lambda p: p[1]):
+        if set_id in matched:
+            continue
+        if is_cancelled():
+            return False
+        unit = UNPACKED_PREFIX + short
+        try:
+            files = by_set.get(set_id, []) + unpacked_extras(root, short)
+        except OSError as exc:
+            writer.record_error(unit, exc)
+            continue
+        rows = []
+        for item in files:
+            kind = media_type(item.relative)
+            if kind is not None:
+                rows.append((set_id, SOURCE, root_key, unit, kind,
+                             _extension(item.relative), item.stored_path,
+                             None))
+        if rows and writer.replace(unit, rows):
+            present.append(unit)
+            result.unpacked += 1
+    return True
+
+
+def scan_media(root, index, art_repo, root_key, report, is_cancelled):
+    """Index every file of the GameData archives; unpacked files fill the gaps.
+
+    The archive of a game wins; a game without one uses its unpacked
+    ``Videos|Manuals|Music/MS-DOS`` files and ``!dos/<short>/Extras``. A missing
+    GameData folder is allowed. A source that was not read in full, a damaged
+    archive or a cancel replaces or cleans up nothing further.
+
+    Args:
+        root: The eXoDOS folder.
+        index: The :class:`~umsa_core.exodos_names.ExodosIndex`.
+        art_repo: The artwork repository.
+        root_key: Root key of ``root``.
+        report: ``report(percent, what)`` progress callback.
+        is_cancelled: Predicate that returns ``True`` to stop.
+
+    Returns:
+        The :class:`~umsa_core.exodos_artwork.PhaseResult`.
+    """
+
+    result = PhaseResult()
+    report(None, "scan GameData zips...")
+    archives = gamedata_archives(root, is_cancelled)
+    result.label = archives.label
+    if archives.state == STATE_CANCELLED:
+        return _cancel(result)
+    if archives.state not in (STATE_COMPLETE, STATE_MISSING):
+        return _unreadable(result, archives)
+    inventory = unpacked_media(root, is_cancelled)
+    if inventory.state == STATE_CANCELLED:
+        return _cancel(result)
+    if inventory.state not in (STATE_COMPLETE, STATE_MISSING):
+        return _unreadable(result, inventory)
+    if archives.state == inventory.state == STATE_MISSING:
+        result.state = STATE_MISSING
+        log("UMSA exodos media: no GameData archives and no unpacked media "
+            "folders, skipping media scan", level="debug")
+        return result
+
+    writer = UnitWriter(art_repo, root_key, result)
+    ctx = (index, root, root_key, result, writer, report, is_cancelled)
+    matched = set()
+    present = [item.stored_path for item in archives.files]
+    if not _scan_archives(archives.files, ctx, matched):
+        return _cancel(result)
+    if not _scan_unpacked(inventory, ctx, matched, present):
+        return _cancel(result)
+    if result.errors == 0:
+        if is_cancelled():
+            return _cancel(result)
+        writer.cleanup(present, is_media_unit)
+    return result
+
+
+def _unreadable(result, inventory) -> PhaseResult:
+    """Record a source that was not read in full; nothing is replaced."""
+
+    result.state = inventory.state
+    if inventory.state == STATE_INCOMPLETE:
+        result.errors += 1
+        log("UMSA exodos media: incomplete media inventory, keeping existing "
+            "media artwork", level="error")
+    else:
+        log(f"UMSA exodos media: {inventory.label} is {inventory.state}, "
+            "skipping media scan", level="debug")
+    return result

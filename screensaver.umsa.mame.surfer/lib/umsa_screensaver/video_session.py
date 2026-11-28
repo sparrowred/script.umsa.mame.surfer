@@ -154,7 +154,6 @@ class VideoSession:
         """
 
         saver = self.saver
-        saver.cleanup_temp_videos()
         # A video mode entered by the timed mode switch must not replay old videos.
         saver.playlist.clear()
         saver._video_playlist_urls = []
@@ -187,7 +186,6 @@ class VideoSession:
 
         saver = self.saver
         self._labels.stop(instance)
-        saver.release_playing_video()
         if saver.video_teardown:
             return
         if saver.video_drain_done():
@@ -201,9 +199,8 @@ class VideoSession:
             self._fall_back(tr(S.NO_VIDEOS_FOUND))
 
     def _handle(self, event):
-        kind, instance, playing_file = event
+        kind, instance, _playing_file = event
         if kind == EVENT_STARTED:
-            self.saver.note_playing_video(playing_file)
             self._labels.start(instance)
         elif kind == EVENT_ENDED:
             self._playback_ended(instance)

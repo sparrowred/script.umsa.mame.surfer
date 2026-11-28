@@ -1,11 +1,10 @@
-"""MARP and Youtube search (network), MARP downloads and eXoDOS artwork helpers.
+"""MARP and YouTube search (network) and MARP downloads.
 
 Idea: http://replay.marpirc.net/txt/scores3.htm lists all MAME arcade sets
 with replays, also scores and players (only the first 3).
 """
 
 import os
-from hashlib import md5
 from html import unescape
 from io import BytesIO
 from re import findall
@@ -16,38 +15,6 @@ from zipfile import ZipFile
 MARP_URL = "http://replay.marpirc.net"
 YT_URL = "http://www.youtube.com"
 
-exodos_type_convert = {
-    "Clear Logo": "marquees",
-    "Advertisement Flyer - Back": "flyers",
-    "Advertisement Flyer - Front": "flyers",
-    "Arcade - Marquee": "marquees",
-    "Banner": "marquees",
-    "Box - 3D": "box",
-    "Box - Spine": "box",
-    "Box - Back": "covers - back",
-    "Box - Back - Reconstructed": "covers - back",
-    "Box - Front": "covers",
-    "Box - Front - Reconstructed": "covers",
-    "Cart - Front": "media",
-    "Cart - Back": "media",
-    "Disc": "media",
-    "Fanart - Background": "fanart",
-    "Fanart - Box - Front": "fanart",
-    "Fanart - Disc": "media",
-    "Screenshot - Game Over": "gameover",
-    "Screenshot - Game Select": "select",
-    "Screenshot - Game Title": "titles",
-    "Screenshot - Gameplay": "snap",
-    "Screenshot - High Scores": "scores"
-}
-
-def md5sum(filename):
-    """Return the MD5 hex digest of a file."""
-    hash = md5()
-    with open(filename, "rb") as f:
-        for chunk in iter(lambda: f.read(128 * hash.block_size), b""):
-            hash.update(chunk)
-    return hash.hexdigest()
 
 def marp_search(short_name='', long_name='', version=''):
     """Search the MARP site for MAME input recordings.

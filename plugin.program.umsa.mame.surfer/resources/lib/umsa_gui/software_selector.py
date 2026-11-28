@@ -313,7 +313,7 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
 
     artwork_presenter.show_artwork(ctx.artwork)
 
-    if ctx.software.vidman == (0, 0):
+    if ctx.software.vidman == (0, 0) and not ctx.software.media_other:
         ctx.view.getControl(MEDIA_LABEL).setVisible(False)
     else:
         ctx.view.getControl(MEDIA_LABEL).setVisible(True)

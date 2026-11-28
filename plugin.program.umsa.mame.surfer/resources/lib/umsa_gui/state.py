@@ -33,6 +33,7 @@ class Services:
         scans: Scan entry points and the progress of the active scan.
         abort_wait: Abort-aware wait for long Core loops (``umsa_core.abort.Wait``).
         manual_viewer: ``ProcessRunner`` of the external PDF viewer.
+        archive_cache: ``ArchiveCache`` for members of archives Kodi cannot read.
     """
 
     ggdb: object = None
@@ -44,6 +45,7 @@ class Services:
     scans: object = None
     abort_wait: object = None
     manual_viewer: object = None
+    archive_cache: object = None
 
 
 @dataclass
@@ -62,7 +64,9 @@ class SoftwareState:
         info: All sets of the software, one list per machine.
         actset: The selected set.
         oldset: ``(swl, set)`` the text list was built for.
-        vidman: Number of ``(videos, manuals)``.
+        vidman: Number of ``(videos, manuals)`` the media list shows.
+        media_other: Number of further entries the media list shows (soundtracks,
+            extras, the eXoDOS YouTube video).
         vgms: The vgmplay sets of the software; ``vgm_titles`` holds their titles,
             ``vgm_ids`` their set ids.
         machine_cabinets: Scanned machine cabinets (machine wraplist).
@@ -79,6 +83,7 @@ class SoftwareState:
     all_dat: object = None
     played: object = None
     vidman: object = None
+    media_other: int = 0
     vgms: object = None
     vgm_titles: dict = field(default_factory=dict)
     vgm_ids: dict = field(default_factory=dict)

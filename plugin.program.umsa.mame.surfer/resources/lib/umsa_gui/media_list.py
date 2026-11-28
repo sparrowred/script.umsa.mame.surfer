@@ -12,10 +12,18 @@ from random import choice
 
 import xbmc
 from umsa_core import ShutdownRequested
+from umsa_core.artwork import categorize_art_type
 from umsa_core.background_call import CallCancelled
 from umsa_core.dat_parser import find_recommended
+from umsa_core.exodos_artwork import SOURCE as EXODOS_SOURCE
 from umsa_core.game_labels import split_gamename
 from umsa_core.game_repository import parse_recommended_games
+from umsa_core.media_files import (
+    MEDIA_KINDS,
+    art_file_name,
+    media_kind,
+    youtube_video_id,
+)
 from umsa_core.vgm_favorites import favorite_tracks
 from umsa_core.vgm_header import track_member, vgm_track_lengths
 
@@ -23,6 +31,7 @@ from . import error_notify, optional_plugins, progress_call, youtube
 from . import gamelist as gamelist_workflows
 from . import strings as S
 from .constants import (
+    ENTRY_MEDIA_FILE,
     ENTRY_SEARCH,
     ENTRY_VGM_TRACK,
     KIND_MEDIA,
@@ -50,6 +59,61 @@ class MediaCtx:
     gamelist: object = None
 
 
+def _file_label(set_info, art):
+    """Return the list label of a media row.
+
+    eXoDOS rows have many files per set, so they show the file name and its
+    type; other sources show the game and its software list.
+    """
+
+    if art.get('source') == EXODOS_SOURCE:
+        name = os.path.basename(art_file_name(art))
+        return f"{os.path.splitext(name)[0]} ({os.path.splitext(name)[1][1:].upper()})"
+    return f"{set_info['gamename']} ({set_info['swl_name']})"
+
+
+def _add_media_files(ctx, video, manual, music, extras):
+    """Append the media rows of every shown set to their groups.
+
+    Only files Kodi can open are listed; the others stay in the database.
+    """
+
+    groups = {'video': video, 'manual': manual, 'audio': music, 'extra': extras}
+    for machine in ctx.software.info:
+        for set_info in machine:
+            for art in set_info.get('media', ()):
+                if media_kind(art_file_name(art)) not in MEDIA_KINDS:
+                    continue
+                groups[categorize_art_type(art['type'])].append(
+                    {'name': _file_label(set_info, art),
+                     'id': f"{ENTRY_MEDIA_FILE}::{art['art_id']}",
+                     'year': '', 'maker': ''})
+
+
+def exodos_youtube_id(services, actset):
+    """Return the YouTube id of the LaunchBox ``VideoUrl`` of ``actset``, or ``None``.
+
+    A read error is logged and gives ``None``.
+    """
+
+    try:
+        game = services.ggdb.dats.get_exodos_game(actset['id'])
+    except Exception as error:  # noqa: BLE001 - the media list must still be shown
+        xbmc.log(f"UMSA gui: eXoDOS video url could not be read: {error}", xbmc.LOGWARNING)
+        return None
+    return youtube_video_id(game.get('video_url')) if game else None
+
+
+def _exodos_youtube_entry(ctx):
+    """Return the YouTube entry of the LaunchBox ``VideoUrl`` of the set, or ``None``."""
+
+    video_id = exodos_youtube_id(ctx.services, ctx.software.actset)
+    if video_id is None:
+        return None
+    return {'name': ctx.software.actset['gamename'], 'id': f"yt::{video_id}",
+            'year': '', 'maker': ''}
+
+
 def choose_media(ctx):
     """Dialog to choose media for playing."""
 
@@ -57,6 +121,7 @@ def choose_media(ctx):
     video = [{'name': tr(S.MEDIA_VIDEOS), 'id': '0', 'year': '', 'maker': ''}]
     manual = [{'name': tr(S.MEDIA_MANUALS), 'id': '0', 'year': '', 'maker': ''}]
     vgm = [{'name': tr(S.MEDIA_MUSIC), 'id': '0', 'year': '', 'maker': ''}]
+    extras = [{'name': tr(S.MEDIA_EXTRAS), 'id': '0', 'year': '', 'maker': ''}]
 
     xbmc.log(f"UMSA gui: choose media - {ctx.software.vgms}", xbmc.LOGDEBUG)
     if ctx.software.vgms:
@@ -68,24 +133,7 @@ def choose_media(ctx):
         for title, vgmitem in titled:
             vgm.append({'name': title, 'id': "vgm::" + vgmitem, 'year': '', 'maker': ''})
     xbmc.log(f"UMSA gui: choose media - vgmlist {vgm}", xbmc.LOGDEBUG)
-    for j in ctx.software.info:
-        for i in j:
-            if 'video' in i:
-                video.append(
-                    {'name': f"{i['gamename']} ({i['swl_name']})",
-                     'id': i['video'],
-                     'year': '',
-                     'maker': ''
-                     }
-                    )
-            if 'manual' in i:
-                manual.append(
-                    {'name': f"{i['gamename']} ({i['swl_name']})",
-                     'id': i['manual'],
-                     'year': '',
-                     'maker': ''
-                     }
-                    )
+    _add_media_files(ctx, video, manual, vgm, extras)
     media = ctx.services.ggdb.status.get_further_media(ctx.software.actset['id'])
     if not optional_plugins.youtube_available():
         yt_list = []
@@ -110,6 +158,10 @@ def choose_media(ctx):
         marp_list = [{'name': tr(S.MEDIA_REPLAYS_SEARCH),
                       'id': MARP_SEARCH_ID, 'year': '', 'maker': ''}]
 
+    exodos_video = _exodos_youtube_entry(ctx)
+    if exodos_video and yt_list:
+        yt_list.insert(1, exodos_video)
+
     pos = 0
     if len(video) > 1:
         media_list.extend(video)
@@ -119,6 +171,9 @@ def choose_media(ctx):
         pos = 1
     if len(vgm) > 1:
         media_list.extend(vgm)
+        pos = 1
+    if len(extras) > 1:
+        media_list.extend(extras)
         pos = 1
     media_list.extend(yt_list)
     media_list.extend(marp_list)

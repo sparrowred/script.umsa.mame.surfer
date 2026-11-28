@@ -19,14 +19,15 @@ def art_types_for_mode(mode):
     return list(ART_TYPES_BY_MODE.get(mode, []))
 
 
-def resolve_art_path(art, roots):
+def resolve_art_path(art, roots, archive_cache=None):
     """Resolve an artwork path with the shared Core resolver.
 
     ``art`` carries the ``art_set`` fields (source, root_key,
-    relative_path, archive_member).
+    relative_path, archive_member). With an ``archive_cache`` members of
+    archives Kodi cannot read are extracted into it (file I/O).
     """
 
-    return resolve_artwork_path(art, art, roots)
+    return resolve_artwork_path(art, art, roots, archive_cache)
 
 
 def machine_picture(use_set, ggdb, roots, media_folder):

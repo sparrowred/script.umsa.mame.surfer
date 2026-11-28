@@ -168,7 +168,7 @@ class ArtworkRepository:
     def get_art_types(self, excluded: Iterable[str] | None = None) -> list:
         """Return the distinct artwork types without ``excluded`` (default: media)."""
         if excluded is None:
-            excluded = ("videosnaps", "manuals", "soundtrack", "ips")
+            excluded = ("videosnaps", "manuals", "soundtrack", "extras", "ips")
         excluded_set = set(excluded)
         cursor = self._conn.cursor()
         try:

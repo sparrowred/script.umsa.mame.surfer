@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import os
+import zipfile
 from typing import Any
 from urllib.parse import quote
+
+from .archive_cache import ArchiveCache, kodi_reads_zip
+from .logging import log
 
 
 def check_image_aspect(set_info: dict) -> str:
@@ -35,11 +39,13 @@ LEFT_IMAGELIST = (
 RIGHT_IMAGELIST = (
     'cabinets', 'cpanel', 'flyers', 'marquees', 'media',
     'cabdevs', 'pcb', 'artpreview', 'covers',
-    'projectmess_covers'
+    'projectmess_covers', 'covers - back', 'box', 'fanart'
 )
 
-# Excludes videosnaps, manuals, soundtrack and ips.
+# Excludes the media types and ips.
 IMAGE_ART_TYPES = LEFT_IMAGELIST + RIGHT_IMAGELIST
+
+MEDIA_ART_TYPES = ('videosnaps', 'manuals', 'soundtrack', 'extras')
 
 
 def find_local_snapshots(snapshot_dir: str, set_info: dict) -> list[str]:
@@ -60,7 +66,11 @@ def find_local_snapshots(snapshot_dir: str, set_info: dict) -> list[str]:
 
 
 def categorize_art_type(art_type: str) -> str:
-    """Return the layout slot: ``right``, ``left``, ``video``, ``manual``, ``unknown``."""
+    """Return the layout slot of an artwork type.
+
+    The slot is ``right``, ``left``, ``video``, ``manual``, ``audio``
+    (soundtrack), ``extra`` or ``unknown``.
+    """
 
     if art_type in RIGHT_IMAGELIST:
         return 'right'
@@ -70,6 +80,10 @@ def categorize_art_type(art_type: str) -> str:
         return 'video'
     if art_type == 'manuals':
         return 'manual'
+    if art_type == 'soundtrack':
+        return 'audio'
+    if art_type == 'extras':
+        return 'extra'
     return 'unknown'
 
 
@@ -135,32 +149,86 @@ def _safe_relative(relative_path: str) -> bool:
     return '..' not in parts
 
 
-def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
-                         source_roots: dict[str, str]) -> str:
-    """Return the full path of an artwork row, or ``''`` if it cannot be resolved.
+def _source_root(art: dict[str, Any], source_roots: dict[str, str]) -> str:
+    """Return the configured root of the source of ``art``.
 
-    A ZIP member gives a Kodi ``zip://`` path (not extracted). The row's
-    ``root_key`` must match the configured root of its source; a
-    ``relative_path`` that is absolute or contains ``..`` gives ``''``.
-
-    Args:
-        art: Artwork row (``source``, ``root_key``, ``type``, ``extension``,
-            ``relative_path``, ``archive_member``).
-        set_info: Set info with ``swl_name`` and ``name``.
-        source_roots: ``{source name: configured root directory}``.
+    ``''`` when the source has no root or the row's ``root_key`` belongs to
+    another folder.
     """
 
     source = art.get('source')
-    if not source:
-        return _build_legacy_path(art, set_info, source_roots)
-
-    current_root = source_roots.get(source) if source_roots else None
+    current_root = source_roots.get(source) if source and source_roots else None
     if not current_root:
         return ''
 
     art_root_key = art.get('root_key', '')
     current_root_key = _cached_root_key(current_root)
     if art_root_key and current_root_key and art_root_key != current_root_key:
+        return ''
+    return current_root
+
+
+def archive_location(art: dict[str, Any],
+                     source_roots: dict[str, str]) -> tuple[str, str] | None:
+    """Return ``(archive path, member)`` of an artwork row stored in an archive.
+
+    ``None`` for a row without ``source``, ``relative_path`` and
+    ``archive_member``, for a root that does not match (see
+    :func:`resolve_artwork_path`) and for an absolute path or a ``..`` in the
+    relative path or the member.
+    """
+
+    member = art.get('archive_member')
+    relative_path = art.get('relative_path')
+    if not art.get('source') or not member or not relative_path:
+        return None
+    root = _source_root(art, source_roots)
+    if not root:
+        return None
+    if not _safe_relative(relative_path) or not _safe_relative(member):
+        return None
+    return os.path.join(root, relative_path), member
+
+
+def _extract_member(archive_cache: ArchiveCache, archive_full: str, member: str) -> str:
+    """Return the extracted file of an archive member, ``''`` when it fails."""
+
+    if not _safe_relative(member):
+        return ''
+    try:
+        return archive_cache.extract(archive_full, member)
+    except (OSError, KeyError, zipfile.BadZipFile) as error:
+        log(f"UMSA artwork: cannot extract {member} from {archive_full}: {error}",
+            level='warning')
+        return ''
+
+
+def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
+                         source_roots: dict[str, str],
+                         archive_cache: ArchiveCache | None = None) -> str:
+    """Return the full path of an artwork row, or ``''`` if it cannot be resolved.
+
+    A ZIP member gives a Kodi ``zip://`` path, unless an ``archive_cache`` is
+    given and Kodi cannot read the archive (ZIP64): then the member is
+    extracted into the cache and its file path is returned (``''`` when that
+    fails). With a cache the call may do file I/O. The row's ``root_key`` must
+    match the configured root of its source; a ``relative_path`` that is
+    absolute or contains ``..`` gives ``''``.
+
+    Args:
+        art: Artwork row (``source``, ``root_key``, ``type``, ``extension``,
+            ``relative_path``, ``archive_member``).
+        set_info: Set info with ``swl_name`` and ``name``.
+        source_roots: ``{source name: configured root directory}``.
+        archive_cache: Cache for members of archives Kodi cannot read.
+    """
+
+    source = art.get('source')
+    if not source:
+        return _build_legacy_path(art, set_info, source_roots)
+
+    current_root = _source_root(art, source_roots)
+    if not current_root:
         return ''
 
     archive_member = art.get('archive_member')
@@ -172,6 +240,8 @@ def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
     if archive_member:
         if relative_path:
             archive_full = os.path.join(current_root, relative_path)
+            if archive_cache is not None and not kodi_reads_zip(archive_full):
+                return _extract_member(archive_cache, archive_full, archive_member)
             # Kodi archive path: the URL-encoded archive path is the host part,
             # /tmp/x/a.zip -> zip://%2ftmp%2fx%2fa.zip/member.mp4
             encoded_archive = quote(archive_full, safe='')

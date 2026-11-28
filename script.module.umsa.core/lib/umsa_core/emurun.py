@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import sqlite3
 from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
+
+from .logging import log
 
 
 @dataclass
@@ -38,6 +41,9 @@ class EmuRun:
         hide_console: Start without a console window (Windows).
         chd_directory_symlink: ``(path, st_dev, st_ino)`` of the CHD folder
             link this launch created; only this launch removes it.
+        exodos_app_path: ``ApplicationPath`` of the eXoDOS game from the
+            stored mapping (``/`` separators, relative to the eXoDOS root);
+            empty without a mapping.
     """
 
     launch_id: str = ''
@@ -63,16 +69,20 @@ class EmuRun:
     env: dict | None = None
     hide_console: bool = False
     chd_directory_symlink: tuple | None = None
+    exodos_app_path: str = ''
 
 
-def new_emurun(actset, games, emulation_start, working_dir, launch_id=None) -> EmuRun:
+def new_emurun(
+        actset, games, emulation_start, working_dir, launch_id=None, dats=None) -> EmuRun:
     """Return the run state of a launch of the selected set ``actset``.
 
     ``games`` is the game repository (``DBMod.games``); without one the
-    clone name and the disks stay empty.
+    clone name and the disks stay empty. ``dats`` (``DBMod.dats``) supplies the
+    eXoDOS script of an eXoDOS set; a missing mapping or a read error leaves
+    ``exodos_app_path`` empty.
     """
 
-    return EmuRun(
+    emurun = EmuRun(
         launch_id=launch_id or uuid4().hex[:8],
         emulation_start=emulation_start,
         working_dir=working_dir,
@@ -84,3 +94,9 @@ def new_emurun(actset, games, emulation_start, working_dir, launch_id=None) -> E
         set_clone=games.get_set_name(actset.get('clone')) if games else None,
         disks=games.get_disks(actset.get('swl_name'), actset.get('name')) if games else [],
     )
+    if actset.get('swl_name') == 'exodos' and dats is not None:
+        try:
+            emurun.exodos_app_path = (dats.get_exodos_game(actset['id']) or {}).get('app_path') or ''
+        except sqlite3.Error as error:
+            log(f'UMSA emurun: eXoDOS mapping not readable, using the folder listing: {error}', level='warning')
+    return emurun

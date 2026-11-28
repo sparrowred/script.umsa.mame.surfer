@@ -1,6 +1,9 @@
 """Find the ROM zips and CHDs of a set in the MAME rompath or the non-MAME folders."""
 
 import os
+import posixpath
+
+from .logging import log
 
 NONMAME = ('exodos', 'gb64_quik', 'gb64_cart', 'gb64_cass', 'gb64_flop', 'whdload_games', 'whdload_demos')
 EXTENSIONS = {
@@ -92,6 +95,32 @@ def find_roms(emurun, rom_paths):
     return zips[0] if swl_name != 'mame' and zips else None
 
 
+def _exodos_script(dospath, app_path):
+    """Return the name of the game script in the eXoDOS folder ``dospath``.
+
+    The script of ``app_path`` (stored mapping) wins, matched exactly or
+    case-insensitively. Without a mapping or a match the first sorted ``.bat``
+    that is neither an installer nor an exception script is taken. ``''`` when
+    the folder is missing or has no script.
+    """
+
+    if not os.path.isdir(dospath):
+        return ''
+    dosfiles = sorted(os.listdir(dospath))
+    wanted = posixpath.basename(app_path or '')
+    if wanted:
+        if wanted in dosfiles:
+            return wanted
+        matches = [name for name in dosfiles if name.lower() == wanted.lower()]
+        if len(matches) == 1:
+            return matches[0]
+        log(f'UMSA rom_finder: eXoDOS script {wanted!r} not found in {dospath}, using the first script', level='debug')
+    for name in dosfiles:
+        if '.bat' in name and not any(x in name for x in ('install', 'exception')):
+            return name
+    return ''
+
+
 def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
     """Set ``emurun.zips`` (and for eXoDOS ``emu_exe``) for a non-MAME set.
 
@@ -111,12 +140,7 @@ def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
         dosext = '.bat'
         dospath = os.path.join(nonmame_paths.get('exodos', ''), 'eXo/eXoDOS/!dos/', set_name)
         if os.path.isdir(dospath):
-            dosfiles = sorted(os.listdir(dospath))
-            shellname = ''
-            for i in dosfiles:
-                if dosext in i and not any(x in i for x in ('install', 'exception')):
-                    shellname = i
-                    break
+            shellname = _exodos_script(dospath, emurun.exodos_app_path)
             if exodos_shell == 'alt':
                 emurun.emu_exe = os.path.join(dospath, 'Extras/Alternate Launcher' + dosext)
             elif exodos_shell == 'shell':

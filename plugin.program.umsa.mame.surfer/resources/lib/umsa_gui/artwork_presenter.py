@@ -18,8 +18,9 @@ from umsa_core import (
     resolve_artwork_path,
 )
 from umsa_core.dat_parser import DAT_HISTORY, INFO_WIP_LABELS, split_info_text
+from umsa_core.media_files import MEDIA_KINDS, art_file_name, media_kind
 
-from . import error_notify, menu
+from . import error_notify, media_list, menu, optional_plugins
 from . import strings as S
 from .constants import (
     ACTION_CONTEXT,
@@ -41,6 +42,9 @@ from .constants import (
 )
 from .paths import SKIN_MEDIA_FOLDER
 from .strings import tr
+
+# layout slots of the rows that go into the media menu
+MEDIA_CATEGORIES = ('video', 'manual', 'audio', 'extra')
 
 _TEXTLIST_RANK = {name: rank for rank, name in enumerate(TEXTLIST_ORDER)}
 
@@ -161,12 +165,16 @@ def create_artworklist(ctx):
     }
     vid = 0
     man = 0
+    other = 0
 
     for machine in ctx.software.info:
         for set_info in machine:
 
             set_info['right_pics'] = []
             set_info['left_pics'] = []
+            set_info['media'] = []
+            set_info.pop('video', None)
+            set_info.pop('manual', None)
 
             if set_info['last_played']:
                 ctx.software.played['count'] += set_info['last_played']['play_count']
@@ -179,7 +187,9 @@ def create_artworklist(ctx):
             for art in ctx.software.all_art[set_info['id']]:
 
                 source_roots = ctx.settings.artwork_source_roots()
-                filename = resolve_artwork_path(art, set_info, source_roots)
+                filename = resolve_artwork_path(
+                    art, set_info, source_roots,
+                    archive_cache=ctx.services.archive_cache)
 
                 art_category = categorize_art_type(art['type'])
                 if art_category == 'right':
@@ -194,16 +204,28 @@ def create_artworklist(ctx):
                     set_info['left_pics'].append(
                         create_gui_element_from_snap(set_info, filename, art)
                     )
-                elif art_category == 'video':
-                    set_info['video'] = filename[:-4] + '.' + art['extension']
-                    vid += 1
-                elif art_category == 'manual':
-                    set_info['manual'] = filename[:-4] + '.' + art['extension']
-                    man += 1
+                elif art_category in MEDIA_CATEGORIES:
+                    set_info['media'].append(art)
+                    shown = media_kind(art_file_name(art)) in MEDIA_KINDS
+                    if art_category == 'video':
+                        # the automatic video on selection plays the first one
+                        set_info.setdefault(
+                            'video', filename[:-4] + '.' + art['extension'])
+                        vid += shown
+                    elif art_category == 'manual':
+                        man += shown
+                    else:
+                        other += shown
                 else:
                     xbmc.log(f"UMSA gui: create_artworklist: cant identify artwork type = {art}")
 
     ctx.software.vidman = (vid, man)
+    # the media list shows the LaunchBox video only through the YouTube plugin
+    actset = ctx.software.actset or {}
+    if (actset.get('swl_name') == 'exodos' and optional_plugins.youtube_available()
+            and media_list.exodos_youtube_id(ctx.services, actset)):
+        other += 1
+    ctx.software.media_other = other
     minutes = divmod(ctx.software.played['played'], 60)[0]
     hours, minutes = divmod(minutes, 60)
     ctx.software.played['played'] = f'{hours}:{minutes:02d}'

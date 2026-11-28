@@ -1,0 +1,255 @@
+"""eXoDOS image phase: the ``Images/MS-DOS`` tree, unpacked or inside the metadata zip.
+
+One scan unit per image category. Region sub-folders need no handling: the
+category is the first path component, the name is the basename.
+"""
+
+from __future__ import annotations
+
+import os
+import posixpath
+from collections import Counter
+
+from .exodos_artwork import SOURCE, PhaseResult, UnitWriter
+from .exodos_names import (
+    BOX_FRONT_CATEGORY,
+    IMAGE_EXTENSIONS,
+    IMAGE_TYPES,
+    TITLE_CATEGORY,
+)
+from .exodos_sources import (
+    STATE_CANCELLED,
+    STATE_COMPLETE,
+    STATE_INCOMPLETE,
+    file_crc32,
+    image_inventory,
+)
+from .logging import log
+
+
+def _category(item):
+    """Return the category (first path component) of an inventory file, or ``None``.
+
+    A file directly in the image root has no category.
+    """
+
+    parts = item.relative.split("/")
+    return parts[0] if len(parts) > 1 else None
+
+
+def _is_image(item) -> bool:
+    """Return whether the file has an image extension."""
+
+    return posixpath.splitext(item.relative)[1].lower() in IMAGE_EXTENSIONS
+
+
+def _observed_categories(inventory) -> set:
+    """Return the mapped categories that exist, empty folders included.
+
+    An empty category is still an observed unit, so its stale rows are cleared
+    by the normal replacement.
+    """
+
+    observed = set()
+    for directory in inventory.dirs:
+        category = directory.split("/")[0]
+        if category in IMAGE_TYPES:
+            observed.add(category)
+    for item in inventory.files:
+        if _is_image(item) and _category(item) in IMAGE_TYPES:
+            observed.add(_category(item))
+    return observed
+
+
+def _identity(item, root):
+    """Return ``(crc32, size)`` of an image: from the zip directory or the file."""
+
+    if item.crc is not None:
+        return item.crc, item.size
+    return file_crc32(os.path.join(root, item.stored_path)), item.size
+
+
+def _title_identities(inventory, root, result, report, is_cancelled):
+    """Return the identities of every title screenshot, or ``None`` when stopped.
+
+    ``None`` means cancelled (``result.aborted``) or unreadable (``result.errors``);
+    nothing may be replaced then.
+    """
+
+    titles = [
+        item for item in inventory.files
+        if _is_image(item) and _category(item) == TITLE_CATEGORY]
+    report(None, "check title screenshots...")
+    identities = set()
+    for count, item in enumerate(titles, 1):
+        if is_cancelled():
+            result.aborted = True
+            result.state = STATE_CANCELLED
+            return None
+        try:
+            identities.add(_identity(item, root))
+        except OSError as exc:
+            result.errors += 1
+            log(f"UMSA exodos images: cannot read title screenshot "
+                f"'{item.stored_path}': {exc}", level="error")
+            return None
+        report(int(count / len(titles) * 100), None)
+    return identities
+
+
+def _name_of(item) -> str:
+    """Return the image name without the trailing ``-<number>`` and extension."""
+
+    stem = posixpath.splitext(posixpath.basename(item.relative))[0]
+    name, separator, _number = stem.rpartition("-")
+    return name if separator else stem
+
+
+def _log_lines(counter) -> list:
+    """Return ``"<name> (<files>)"`` lines of a counter, sorted by name."""
+
+    return [f"{name} ({files})" for name, files in sorted(counter.items())]
+
+
+class _RowCollector:
+    """Group the image rows per category and count what is not stored.
+
+    A Box - Front identical to a title screenshot is dropped. A category whose
+    identity cannot be read is recorded as failed and leaves no rows.
+    """
+
+    def __init__(self, observed, titles, index, root, root_key, writer):
+        self.rows = {category: [] for category in observed}
+        self.failed = set()
+        self.unmatched = Counter()
+        self.ambiguous = Counter()
+        self.other_extensions = Counter()
+        self._titles = titles
+        self._index = index
+        self._root = root
+        self._root_key = root_key
+        self._writer = writer
+
+    def add(self, item, skipped) -> None:
+        """Add the row of one inventory file; count it in ``skipped`` when unmapped."""
+
+        category = _category(item)
+        if not _is_image(item):
+            self.other_extensions[
+                posixpath.splitext(item.relative)[1].lower() or "(none)"] += 1
+            return
+        if category is None or category in self.failed:
+            return
+        if category not in IMAGE_TYPES:
+            skipped[category] += 1
+            return
+        stem = posixpath.splitext(posixpath.basename(item.relative))[0]
+        set_id, reason = self._index.set_for_image(stem)
+        if set_id is None:
+            counter = self.ambiguous if reason == "ambiguous" else self.unmatched
+            counter[_name_of(item)] += 1
+            return
+        try:
+            if category == BOX_FRONT_CATEGORY and (
+                    _identity(item, self._root) in self._titles):
+                return
+        except OSError as exc:
+            self.failed.add(category)
+            self.rows.pop(category, None)
+            self._writer.record_error(category, exc)
+            return
+        extension = posixpath.splitext(item.relative)[1].lower()[1:]
+        self.rows[category].append(
+            (set_id, SOURCE, self._root_key, category, IMAGE_TYPES[category],
+             extension, item.stored_path, item.member))
+
+    def log_ignored(self) -> None:
+        """Log the count of files with other extensions."""
+
+        if self.other_extensions:
+            log("UMSA exodos images: ignored files with other extensions: "
+                + ", ".join(f"{name} {count}" for name, count
+                            in sorted(self.other_extensions.items())),
+                level="debug")
+
+
+def _replace_units(rows, writer, result, is_cancelled) -> bool:
+    """Replace one unit per category; return ``False`` when cancelled in between."""
+
+    for category in sorted(rows):
+        if is_cancelled():
+            result.aborted = True
+            result.state = STATE_CANCELLED
+            return False
+        writer.replace(category, rows[category])
+    return True
+
+
+def scan_images(root, index, art_repo, root_key, report, is_cancelled):
+    """Index the eXoDOS images and replace one scan unit per image category.
+
+    The source is the unpacked ``Images/MS-DOS`` or, without it, the same tree
+    inside ``Content/XODOSMetadata.zip``. An inventory that was not read in
+    full replaces and cleans up nothing; a cancel stops without publishing a
+    partial unit. Box - Front images with the identity (CRC32 and size) of a
+    title screenshot are dropped.
+
+    Args:
+        root: The eXoDOS folder.
+        index: The :class:`~umsa_core.exodos_names.ExodosIndex`.
+        art_repo: The artwork repository.
+        root_key: Root key of ``root``.
+        report: ``report(percent, what)`` progress callback.
+        is_cancelled: Predicate that returns ``True`` to stop.
+
+    Returns:
+        The :class:`~umsa_core.exodos_artwork.PhaseResult`.
+    """
+
+    result = PhaseResult()
+    report(None, "scan all exodos art...")
+    inventory = image_inventory(root, is_cancelled)
+    result.label = inventory.label
+    if inventory.state == STATE_CANCELLED:
+        result.aborted = True
+        result.state = STATE_CANCELLED
+        return result
+    if inventory.state != STATE_COMPLETE:
+        result.state = inventory.state
+        if inventory.state == STATE_INCOMPLETE:
+            result.errors += 1
+            log("UMSA exodos images: incomplete image inventory, keeping "
+                "existing image artwork", level="error")
+        else:
+            log(f"UMSA exodos images: {inventory.label} is "
+                f"{inventory.state}, skipping image scan", level="debug")
+        return result
+
+    observed = _observed_categories(inventory)
+    titles = _title_identities(inventory, root, result, report, is_cancelled)
+    if titles is None:
+        return result
+
+    writer = UnitWriter(art_repo, root_key, result)
+    collector = _RowCollector(observed, titles, index, root, root_key, writer)
+    total = len(inventory.files)
+    for count, item in enumerate(inventory.files, 1):
+        if is_cancelled():
+            result.aborted = True
+            result.state = STATE_CANCELLED
+            return result
+        collector.add(item, result.skipped)
+        report(int(count / total * 100), None)
+    result.unmatched = _log_lines(collector.unmatched)
+    result.ambiguous = _log_lines(collector.ambiguous)
+    collector.log_ignored()
+
+    if not _replace_units(collector.rows, writer, result, is_cancelled):
+        return result
+    if result.errors == 0:
+        if is_cancelled():
+            result.aborted = True
+            result.state = STATE_CANCELLED
+        else:
+            writer.cleanup(observed, lambda unit: unit in IMAGE_TYPES)
+    return result

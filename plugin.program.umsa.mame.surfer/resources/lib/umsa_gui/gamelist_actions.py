@@ -18,9 +18,11 @@ from umsa_core import (
     log,
     parse_vgm_header,
 )
+from umsa_core.artwork import archive_location, resolve_artwork_path
 from umsa_core.background_call import CallCancelled
 from umsa_core.emulation import format_vgm_title
 from umsa_core.game_labels import split_gamename
+from umsa_core.media_files import art_file_name, media_kind, read_text
 from umsa_core.support import marp_search
 from umsa_core.vgm_header import track_member
 
@@ -47,6 +49,7 @@ from .constants import (
     ACTION_START_KODI,
     ACTION_START_MAME,
     ENTRY_ACTION,
+    ENTRY_MEDIA_FILE,
     ENTRY_SEARCH,
     ENTRY_SERIES,
     ENTRY_VGM_TRACK,
@@ -88,9 +91,6 @@ SELECT_QUERIES = {
     M_YEAR: 'get_by_year',
     M_PLAYERS: 'get_by_players',
 }
-
-# File extensions (lower case) of a media entry that Kodi plays as a video
-VIDEO_EXTENSIONS = ('.mp4', '.mkv', '.avi', '.webm', '.mov')
 
 
 @dataclass
@@ -213,15 +213,8 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
             _report(ctx, S.VGM_FAILED, f'VGM {set_name}:{list_id}', error)
     elif kind == KIND_MEDIA:
         extension = os.path.splitext(list_id)[1].lower()
-        if extension in VIDEO_EXTENSIONS:
-            try:
-                list_item = xbmcgui.ListItem(select_label)
-                ctx.services.player.play(list_id, listitem=list_item, windowed=True)
-                ctx.software.already_playing = False
-            except Exception as error:  # noqa: BLE001 - reported to the user
-                _report(ctx, S.MEDIA_VIDEO_FAILED, f'video {list_id!r}', error)
-        elif extension == '.pdf':
-            open_manual(ctx, list_id)
+        if what == ENTRY_MEDIA_FILE:
+            open_media_file(ctx, int(list_id), select_label)
         elif extension == '.zip':
             emulator_setup.marp_replayer(ctx.emulator, dl_file=list_id, set_name=what)
         elif what == "vgm":
@@ -329,6 +322,106 @@ def _play_vgm_track(ctx, set_name, track):
     # Core turns the title into "<title> -MM:ss (<dB> dB)"
     title = format_vgm_title(member, ctx.software.actset['gamename'])
     ctx.services.emulation.play_vgm(f'{set_name}:{track:03d}', info=title, plan=plan)
+
+
+def _find_media_row(ctx, art_id):
+    """Return ``(art row, set info)`` of ``art_id`` among the shown sets.
+
+    Raises:
+        LookupError: No shown set has that row.
+    """
+
+    for rows in (ctx.software.all_art or {}).values():
+        for art in rows:
+            if art['art_id'] != art_id:
+                continue
+            for machine in ctx.software.info:
+                for set_info in machine:
+                    if set_info['id'] == art['id']:
+                        return art, set_info
+    raise LookupError(f"media row {art_id}")
+
+
+def _local_file(ctx, location, archive_member):
+    """Return the path of a media file; a member is extracted into the cache first.
+
+    Raises:
+        OSError, KeyError, zipfile.BadZipFile: The member cannot be extracted.
+        CallCancelled: The user cancelled the extraction.
+    """
+
+    if not archive_member:
+        return location
+    archive, member = location
+    return progress_call.call_with_progress(
+        ctx.services, S.CHOOSE_MEDIA, S.LOADING,
+        lambda: ctx.services.archive_cache.extract(archive, member))
+
+
+def _show_media_text(ctx, art, set_info, label):
+    """Show a text or HTML file or member in the Kodi text viewer."""
+
+    roots = ctx.settings.artwork_source_roots()
+    location = archive_location(art, roots) if art.get('archive_member') else None
+    if location is not None:
+        text = read_text(archive=location[0], member=location[1])
+    else:
+        text = read_text(path=resolve_artwork_path(art, set_info, roots))
+    ctx.services.dialog.textviewer(label, text)
+
+
+def _open_media(ctx, art, set_info, label):
+    """Open the file of a media row according to its kind.
+
+    Raises:
+        LookupError: The file of the row cannot be located.
+        OSError, KeyError, zipfile.BadZipFile: The file cannot be read.
+    """
+
+    kind = media_kind(art_file_name(art))
+    if kind == 'text':
+        _show_media_text(ctx, art, set_info, label)
+        return
+    roots = ctx.settings.artwork_source_roots()
+    if kind == 'image':
+        path = resolve_artwork_path(
+            art, set_info, roots, archive_cache=ctx.services.archive_cache)
+        if not path:
+            raise LookupError(f"image of media row {art['art_id']}")
+        xbmc.executebuiltin(f'ShowPicture({path})')
+        return
+    if art.get('archive_member'):
+        location = archive_location(art, roots)
+        if location is None:
+            raise LookupError(f"archive of media row {art['art_id']}")
+    else:
+        location = resolve_artwork_path(art, set_info, roots)
+        if not location:
+            raise LookupError(f"file of media row {art['art_id']}")
+    path = _local_file(ctx, location, art.get('archive_member'))
+    if kind == 'pdf':
+        open_manual(ctx, path)
+        return
+    ctx.services.player.play(path, listitem=xbmcgui.ListItem(label), windowed=True)
+    ctx.software.already_playing = False
+
+
+def open_media_file(ctx, art_id, label):
+    """Open the media row ``art_id`` (text viewer, PDF viewer, picture, player).
+
+    A failure is reported with one notification; a cancelled extraction stays
+    silent.
+    """
+
+    try:
+        art, set_info = _find_media_row(ctx, art_id)
+        _open_media(ctx, art, set_info, label)
+    except CallCancelled:
+        log('UMSA gui: media file extraction cancelled', level='debug')
+    except ShutdownRequested:
+        log('UMSA gui: media file extraction stopped by Kodi shutdown')
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        _report(ctx, S.MEDIA_FILE_FAILED, f'media file {art_id}', error)
 
 
 def open_manual(ctx, path):

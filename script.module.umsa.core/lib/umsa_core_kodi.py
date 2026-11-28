@@ -5,12 +5,14 @@ The only module of the Core add-on that imports Kodi.
 
 import dataclasses
 import os
+from typing import Optional
 
 import xbmc
 import xbmcaddon
 import xbmcgui
 import xbmcvfs
 from umsa_core import CoreDataPaths, SharedSettings
+from umsa_core.archive_cache import ArchiveCache
 from umsa_core.window_properties import (
     EMULATOR_RUNNING_PROPERTY,
     FRONTEND_RUNNING_PROPERTY,
@@ -32,6 +34,9 @@ FRONTEND_CLOSE_METHOD = "UMSA.Frontend.Close"
 
 # Used for extracted ROMs/CHDs when the rom_temp_dir setting is empty.
 DEFAULT_ROM_TEMP_DIR = "special://temp/umsa"
+
+# Folder of the archive cache (images, manuals and videos extracted from archives).
+MEDIA_CACHE_DIR = "special://temp/umsa_media/"
 
 
 def _recompute_screensaver_inhibition() -> None:
@@ -129,6 +134,19 @@ def get_core_settings() -> SharedSettings:
         settings = dataclasses.replace(
             settings, rom_temp_dir=xbmcvfs.translatePath(DEFAULT_ROM_TEMP_DIR))
     return settings
+
+
+def get_archive_cache(settings: Optional[SharedSettings] = None) -> ArchiveCache:
+    """Return the archive cache in Kodi's temp folder.
+
+    The size limit is the setting ``media_cache_mb``; ``settings`` defaults to
+    :func:`get_core_settings`. The caller closes the cache (``close()``).
+    """
+
+    if settings is None:
+        settings = get_core_settings()
+    return ArchiveCache(
+        xbmcvfs.translatePath(MEDIA_CACHE_DIR), settings.media_cache_mb * 2**20)
 
 
 def open_core_settings() -> None:

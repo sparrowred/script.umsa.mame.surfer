@@ -155,6 +155,10 @@ msgctxt "#30126"
 msgid "ROM cache"
 msgstr ""
 
+msgctxt "#30127"
+msgid "Media cache size (MB)"
+msgstr ""
+
 msgctxt "#30130"
 msgid "Clean up status database"
 msgstr ""
@@ -277,6 +281,10 @@ msgstr ""
 
 msgctxt "#30226"
 msgid "Copy the ROMs and CHDs of every started game into the ROM temp folder and start from there (other emulators and Kodi RetroPlayer, not MAME). Off: only archives an emulator cannot read are extracted there."
+msgstr ""
+
+msgctxt "#30227"
+msgid "Images, manuals and videos stored in archives are extracted into Kodi's temp folder when needed. Above this size the oldest files are deleted."
 msgstr ""
 
 msgctxt "#30230"

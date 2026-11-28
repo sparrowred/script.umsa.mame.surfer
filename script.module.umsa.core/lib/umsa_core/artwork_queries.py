@@ -40,6 +40,7 @@ class ArtworkQueries:
         # (source, root_key) pairs the random selection may pick from;
         # None = no root filter.
         self._root_filter = None
+        self._archive_cache = None
 
     def _execute(self, statement, params=()):
         return self._get_connection().execute(statement, params)
@@ -60,6 +61,15 @@ class ArtworkQueries:
         self._root_filter = tuple(sorted(
             (source, root_key_for_path(path))
             for source, path in source_roots.items() if path))
+
+    def set_archive_cache(self, cache):
+        """Set the :class:`~umsa_core.archive_cache.ArchiveCache` of the path lookups.
+
+        Paths of archive members Kodi cannot read are then extracted by the
+        lookups (file I/O). ``None`` removes the cache.
+        """
+
+        self._archive_cache = cache
 
     def _root_clause(self):
         """Return the SQL condition and parameters of the root restriction, or None.
@@ -169,7 +179,7 @@ class ArtworkQueries:
             )
             if leftpic:
                 left_path = resolve_artwork_path(
-                    leftpic, end_result, self._art_source_roots())
+                    leftpic, end_result, self._art_source_roots(), self._archive_cache)
                 if left_path:
                     end_result.update({'left_pic': left_path})
 
@@ -289,7 +299,8 @@ class ArtworkQueries:
         art_path = ''
         if snap_info:
             art = dict(snap_info)
-            art_path = resolve_artwork_path(art, art, source_roots or {})
+            art_path = resolve_artwork_path(
+                art, art, source_roots or {}, self._archive_cache)
 
         return [art_path, ', '.join(all_machines)]
 
@@ -419,7 +430,8 @@ class ArtworkQueries:
             return ''
         for art in family.get(set_id, []):
             path = resolve_artwork_path(
-                art, {"name": art["set_name"], "swl_name": swl_name}, source_roots or {})
+                art, {"name": art["set_name"], "swl_name": swl_name}, source_roots or {},
+                self._archive_cache)
             if path:
                 return path
         return ''

@@ -147,7 +147,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
 
     ctx.emulation.emurun = new_emurun(
         ctx.actset, ctx.ggdb.games if ctx.ggdb else None, ctx.emulation_start,
-        ctx.mame_dir, launch_id)
+        ctx.mame_dir, launch_id, dats=ctx.ggdb.dats if ctx.ggdb else None)
     log(
         f'UMSA gui: launch={launch_id} selected emulator='
         f'{emu_infos.get("name", "")!r} exe={emu_infos.get("exe", "")!r} '

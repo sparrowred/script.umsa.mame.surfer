@@ -31,6 +31,7 @@ from umsa_core_kodi import (
     VGM_SENDER,
     clear_stale_screensaver_state,
     clear_vgm_info,
+    get_archive_cache,
     get_core_data_paths,
     get_core_settings,
     get_core_vgmplay_script,
@@ -222,6 +223,22 @@ def _close_database(window):
     set_frontend_running(False)
 
 
+def _close_archive_cache(window):
+    """Close the archives the media cache holds open.
+
+    Python runs inside the Kodi process: an archive left open would stay
+    locked (Windows) or keep a replaced file on disk until Kodi exits.
+    """
+
+    cache = window.services.archive_cache
+    if cache is None:
+        return
+    try:
+        cache.close()
+    except OSError as exc:
+        xbmc.log(f"UMSA gui: exit: could not close the media cache: {exc}", xbmc.LOGERROR)
+
+
 class UMSA(xbmcgui.WindowXMLDialog):
     """Main window of the add-on: owns the state blocks and dispatches the Kodi callbacks to the workflow modules."""
 
@@ -407,6 +424,7 @@ class UMSA(xbmcgui.WindowXMLDialog):
             self.services.ggdb = DBMod(
                 SETTINGS_FOLDER, self.settings.nonmame,
                 self.filters.filter_lists, self.settings.pref_country)
+            self.services.ggdb.art_queries.set_archive_cache(self.services.archive_cache)
             # a umsa.db without software (broken download) is fetched again,
             # once, before the default filter is created from it
             if not self.services.ggdb.games.has_software():
@@ -610,18 +628,23 @@ class UMSA(xbmcgui.WindowXMLDialog):
         )
 
         self.settings.apply(core_settings, emu_settings)
-        self._apply_settings_to_services()
+        self._apply_settings_to_services(core_settings)
 
-    def _apply_settings_to_services(self):
+    def _apply_settings_to_services(self, core_settings):
         """Hand re-read settings to the objects that copied them in onInit.
 
         On the first call (from onInit) neither object exists yet; after the
         settings dialog the changes take effect without a restart. The
         aspect ratio is the exception: onInit scales the left image controls
-        once, so it still needs a restart.
+        once, so it still needs a restart. The archive cache is replaced, so
+        a changed size applies as well.
         """
 
         settings = self.settings
+        old_cache = self.services.archive_cache
+        self.services.archive_cache = get_archive_cache(core_settings)
+        if old_cache is not None:
+            old_cache.close()
         emulation = self.services.emulation
         if emulation is not None:
             emulation.apply_settings(
@@ -634,6 +657,7 @@ class UMSA(xbmcgui.WindowXMLDialog):
         if ggdb is not None:
             ggdb.nonmame = settings.nonmame
             ggdb.pref_country = settings.pref_country
+            ggdb.art_queries.set_archive_cache(self.services.archive_cache)
 
     # --- emulators ------------------------------------------------------
 
@@ -840,6 +864,7 @@ def main():
         except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
             xbmc.log(f"UMSA gui: cleanup after the window closed failed: {exc}",
                      xbmc.LOGERROR)
+        _close_archive_cache(gui)
         # also covers windows closed without exit() (e.g. failed first start);
         # a scan that still runs clears the flag when it closed the databases
         if not gui._close_db_after_scan:

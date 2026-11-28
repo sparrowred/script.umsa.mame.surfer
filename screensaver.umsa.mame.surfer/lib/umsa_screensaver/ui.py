@@ -6,6 +6,7 @@ work is delegated to the focused modules next to them.
 
 from __future__ import annotations
 
+import zipfile
 from collections import deque
 from os import path
 from time import monotonic
@@ -14,6 +15,7 @@ import xbmc
 import xbmcaddon
 import xbmcgui
 import xbmcvfs
+from umsa_core.artwork import archive_location
 from umsa_core.window_properties import VGM_ACTION_STOP
 from umsa_core_kodi import (
     get_core_settings,
@@ -152,7 +154,6 @@ class Saver(xbmcgui.WindowXMLDialog):
         self.opening = False
         self._dynamic_controls = []
         self._wall_created = False
-        self._active_temp_video = None
         self._video_playlist_urls = []
         self.video_teardown = False
         self._playback_owned = False
@@ -388,10 +389,11 @@ class Saver(xbmcgui.WindowXMLDialog):
         return self.parent.umsa.ggdb.art_queries.get_set_artwork(art['id'], art_type, source_roots)
 
     def resolve_art_path(self, art, source_roots):
-        return artwork_selector.resolve_art_path(art, source_roots)
+        return artwork_selector.resolve_art_path(
+            art, source_roots, self.parent.umsa.archive_cache)
 
-    def _extract_exodos_video(self, art, source_roots):
-        """Extract an eXoDOS videosnap from its ZIP archive to the temp directory.
+    def _extract_archive_video(self, art, source_roots):
+        """Extract an eXoDOS videosnap from its ZIP archive into the archive cache.
 
         Returns:
             The extracted path, or ``None`` when extraction failed or the
@@ -400,40 +402,19 @@ class Saver(xbmcgui.WindowXMLDialog):
 
         if not temp_video.is_archive_videosnap(art):
             return None
-        return temp_video.extract_exodos_video(
-            art, source_roots, xbmcvfs, xbmc)
-
-    def cleanup_temp_videos(self):
-        """Remove the files of the screensaver temp directory, but keep the directory.
-
-        Incomplete files of a failed extraction are removed as well.
-        """
-
-        temp_video.cleanup_temp_dir(xbmcvfs, xbmc)
-
-    def note_playing_video(self, playing_file):
-        """Remember the extracted video that is playing.
-
-        Only files of the temp directory are tracked: the screensaver may
-        delete those when the video ends.
-        """
-
-        if playing_file and temp_video.is_in_temp_dir(playing_file, xbmcvfs):
-            self._active_temp_video = playing_file
-        else:
-            self._active_temp_video = None
-
-    def release_playing_video(self):
-        """Delete the extracted file of the video that just ended.
-
-        Files still queued for playback are not touched.
-        """
-
-        file_path = self._active_temp_video
-        self._active_temp_video = None
-        if not file_path:
-            return
-        temp_video.delete_temp_file(file_path, xbmcvfs, xbmc)
+        location = archive_location(art, source_roots)
+        if location is None:
+            xbmc.log(
+                f"UMSA SSaver: invalid archive location of video {art.get('archive_member')}",
+                xbmc.LOGERROR)
+            return None
+        try:
+            return self.parent.umsa.archive_cache.extract(*location)
+        except (OSError, KeyError, zipfile.BadZipFile) as error:
+            xbmc.log(
+                f"UMSA SSaver: failed to extract {location[1]} from {location[0]}: {error}",
+                xbmc.LOGERROR)
+            return None
 
     def add_video_to_playlist(self):
         """Add a random video to the playlist.
@@ -457,7 +438,7 @@ class Saver(xbmcgui.WindowXMLDialog):
             # An archive video is extracted instead of played from a zip:// URL; when
             # the extraction fails the candidate is rejected, not played from the archive.
             if temp_video.is_archive_videosnap(rand_vid):
-                filename = self._extract_exodos_video(rand_vid, source_roots)
+                filename = self._extract_archive_video(rand_vid, source_roots)
                 if filename is None:
                     xbmc.log(
                         f"UMSA SSaver: required extraction failed for eXoDOS video "
@@ -547,7 +528,7 @@ class Saver(xbmcgui.WindowXMLDialog):
         self._video_volume.restore()
 
     def shutdown_video_mode(self):
-        """Stop the video playback and remove the temporary files.
+        """Stop the video playback and restore the sound.
 
         The Kodi video playlist is not cleared: the user's entries stay.
         Repeated calls are safe.
@@ -560,7 +541,6 @@ class Saver(xbmcgui.WindowXMLDialog):
         self.stop_video_playback()
         self._playback_owned = False
         self.restore_video_sound()
-        self.cleanup_temp_videos()
 
     def reset_render_state(self):
         """Drop the artwork and the controls of the previous mode."""
@@ -658,7 +638,6 @@ class Saver(xbmcgui.WindowXMLDialog):
 
         self.video_teardown = False
         self._playback_owned = False
-        self._active_temp_video = None
         self._video_playlist_urls = []
         self.running = MODE_NONE
         self.art_types = None
@@ -749,8 +728,7 @@ class Saver(xbmcgui.WindowXMLDialog):
         """Finish the run-out video mode and return the waiting mode.
 
         Called at the end of the last queued video. Stops a video the user
-        started with "next", restores the sound and removes the extracted
-        videos.
+        started with "next" and restores the sound.
         """
 
         next_mode = self._pending_mode
@@ -758,7 +736,6 @@ class Saver(xbmcgui.WindowXMLDialog):
         self.stop_video_playback()
         self._playback_owned = False
         self.restore_video_sound()
-        self.cleanup_temp_videos()
         self._video_started = None
         return next_mode
 

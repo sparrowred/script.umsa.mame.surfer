@@ -87,6 +87,23 @@ def create_dat_tables(db_cursor: sqlite3.Cursor) -> None:
         )
         """
     )
+    # Mapping of the eXoDOS import: one row per matched set.
+    db_cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS exodos_game(
+            set_id        INTEGER PRIMARY KEY,
+            short_name    TEXT NOT NULL,
+            title         TEXT NOT NULL,
+            game_id       TEXT,
+            app_path      TEXT NOT NULL,
+            zip_name      TEXT NOT NULL,
+            manual_path   TEXT,
+            music_path    TEXT,
+            video_url     TEXT,
+            wikipedia_url TEXT
+        )
+        """
+    )
     _backfill_origin(db_cursor)
 
 
@@ -123,6 +140,39 @@ def _backfill_origin(db_cursor: sqlite3.Cursor) -> None:
         "UPDATE dat SET origin = ? WHERE origin IS NULL",
         (ORIGIN_MAME_SUPPORT,),
     )
+
+
+def _replace_origin_rows(cursor: sqlite3.Cursor, origin: str, entries) -> int:
+    """Delete the rows of ``origin`` and insert ``entries``; return the number inserted.
+
+    Runs on the cursor of the caller's savepoint.
+    """
+
+    cursor.execute(
+        "DELETE FROM dat_set WHERE dat_id IN "
+        "(SELECT id FROM dat WHERE origin = ?)",
+        (origin,),
+    )
+    cursor.execute("DELETE FROM dat WHERE origin = ?", (origin,))
+
+    published = 0
+    for entry in entries:
+        cursor.execute(
+            "INSERT INTO dat(file, entry, origin, driver) "
+            "VALUES (?, ?, ?, ?)",
+            (entry.file, entry.entry, origin,
+             getattr(entry, "driver", None)),
+        )
+        new_id = cursor.lastrowid
+        if new_id is None:
+            raise RuntimeError("dat insert did not return a row id")
+        for set_id in getattr(entry, "set_ids", ()):
+            cursor.execute(
+                "INSERT INTO dat_set(id, dat_id) VALUES (?, ?)",
+                (set_id, new_id),
+            )
+        published += 1
+    return published
 
 
 class DatRepository:
@@ -399,33 +449,69 @@ class DatRepository:
                 "refusing to replace an origin with an empty record collection"
             )
 
-        published = 0
         with write_savepoint(self._conn, "umsa_dat_replace_origin") as cursor:
-            cursor.execute(
-                "DELETE FROM dat_set WHERE dat_id IN "
-                "(SELECT id FROM dat WHERE origin = ?)",
-                (origin,),
-            )
-            cursor.execute("DELETE FROM dat WHERE origin = ?", (origin,))
+            return _replace_origin_rows(cursor, origin, entries)
 
-            for entry in entries:
-                set_ids = getattr(entry, "set_ids", ())
+    def replace_exodos(self, games, source: dict) -> int:
+        """Replace the eXoDOS rows, the game mapping and the source row; return the games stored.
+
+        ``games`` are objects like :class:`umsa_core.exodos_parser.ExodosGame`;
+        ``source`` holds the ``dat_source`` columns except ``origin``. The dat
+        rows of origin ``exodos``, ``exodos_game`` and the ``dat_source`` row
+        change in one savepoint; on failure every old row stays.
+
+        Raises:
+            ValueError: If ``games`` is empty, so an unmatched scan never wipes
+                the data.
+        """
+
+        entries = list(games)
+        if not entries:
+            raise ValueError(
+                "refusing to replace the eXoDOS data with an empty game list"
+            )
+
+        with write_savepoint(self._conn, "umsa_dat_replace_exodos") as cursor:
+            published = _replace_origin_rows(cursor, ORIGIN_EXODOS, entries)
+            cursor.execute("DELETE FROM exodos_game")
+            for game in entries:
                 cursor.execute(
-                    "INSERT INTO dat(file, entry, origin, driver) "
-                    "VALUES (?, ?, ?, ?)",
-                    (entry.file, entry.entry, origin,
-                     getattr(entry, "driver", None)),
+                    "INSERT INTO exodos_game(set_id, short_name, title, "
+                    "game_id, app_path, zip_name, manual_path, music_path, "
+                    "video_url, wikipedia_url) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    (game.set_id, game.short_name, game.title, game.game_id,
+                     game.app_path, game.zip_name, game.manual_path,
+                     game.music_path, game.video_url, game.wikipedia_url),
                 )
-                new_id = cursor.lastrowid
-                if new_id is None:
-                    raise RuntimeError("dat insert did not return a row id")
-                for set_id in set_ids:
-                    cursor.execute(
-                        "INSERT INTO dat_set(id, dat_id) VALUES (?, ?)",
-                        (set_id, new_id),
-                    )
-                published += 1
+            cursor.execute(
+                "DELETE FROM dat_source WHERE origin = ?", (ORIGIN_EXODOS,))
+            cursor.execute(
+                "INSERT INTO dat_source(origin, file, version, date, entries, "
+                "unmatched_entries, unmatched_sets, unmatched_drivers, "
+                "scanned_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (ORIGIN_EXODOS, source['file'], source.get('version'),
+                 source.get('date'), source.get('entries', 0),
+                 source.get('unmatched_entries', 0),
+                 source.get('unmatched_sets', 0),
+                 source.get('unmatched_drivers', 0),
+                 source.get('scanned_at')),
+            )
         return published
+
+    def get_exodos_game(self, set_id: int) -> dict | None:
+        """Return the ``exodos_game`` row of a set as a dict, or ``None``."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT * FROM {self._qt('exodos_game')} WHERE set_id = ?",
+                (set_id,),
+            )
+            row = cursor.fetchone()
+            return dict(row) if row is not None else None
+        finally:
+            cursor.close()
 
     def publish_staged(self, origin: str, sources=None) -> int:
         """Replace the rows of ``origin`` with the staged data; return the count.
