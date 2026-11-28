@@ -1,6 +1,6 @@
 """MARP and YouTube search (network) and MARP downloads.
 
-Idea: http://replay.marpirc.net/txt/scores3.htm lists all MAME arcade sets
+Idea: https://replay.marpirc.net/txt/scores3.htm lists all MAME arcade sets
 with replays, also scores and players (only the first 3).
 """
 
@@ -9,11 +9,12 @@ from html import unescape
 from io import BytesIO
 from re import findall
 from urllib.parse import urlencode
-from urllib.request import urlopen
 from zipfile import ZipFile
 
-MARP_URL = "http://replay.marpirc.net"
-YT_URL = "http://www.youtube.com"
+from .http_fetch import open_url
+
+MARP_URL = "https://replay.marpirc.net"
+YT_URL = "https://www.youtube.com"
 
 
 def marp_search(short_name='', long_name='', version=''):
@@ -87,7 +88,7 @@ def marp_search(short_name='', long_name='', version=''):
         "sort" : "short",
         "mode" : "search"
     }
-    with urlopen(
+    with open_url(
         f'{MARP_URL}/index.cgi',
         data=urlencode(parg).encode('utf-8'), timeout=10) as req:
         # Matches: user_set_score_version.zip, version.
@@ -96,7 +97,7 @@ def marp_search(short_name='', long_name='', version=''):
             req.read().decode('utf-8', errors='ignore'))
 
     parg['no_table'] = "on"
-    with urlopen(
+    with open_url(
         f'{MARP_URL}/index.cgi',
         data=urlencode(parg).encode('utf-8'), timeout=10) as req:
         # Matches: cadashs (Cadash (Spain, version 1)) #1st : 116155 Jarl (100%)
@@ -143,7 +144,7 @@ def marp_download(zip_url, path):
 
     inp_name = os.path.split(zip_url)[1].replace('.zip', '.inp')
     if not os.path.isfile(os.path.join(path, inp_name)):
-        with urlopen(f"{MARP_URL}{zip_url}", timeout=30) as response:
+        with open_url(f"{MARP_URL}{zip_url}", timeout=30) as response:
             archive_data = response.read()
         extracted = False
         with BytesIO(archive_data) as buffer, ZipFile(buffer) as zip_obj:
@@ -165,7 +166,7 @@ def youtube_search(gamename, machine):
     """
 
     query_string = urlencode({"search_query": f"{gamename} {machine}"})
-    with urlopen(f"{YT_URL}/results?{query_string}", timeout=30) as url_open:
+    with open_url(f"{YT_URL}/results?{query_string}", timeout=30) as url_open:
         html_content = unescape(url_open.read().decode('utf-8', errors='ignore'))
     return findall(r'{"videoId":"(.{11})".*?"text":"(.*?)"', html_content)
 

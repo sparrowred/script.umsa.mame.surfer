@@ -2,9 +2,12 @@
 
 Only the ``umsa.db`` member is extracted to a temporary file, checked, given
 its indexes and moved into place with ``os.replace``; a failed download never
-touches the existing ``umsa.db`` or any other file of the profile.
+touches the existing ``umsa.db`` or any other file of the profile. When the
+server publishes ``umsa_db.zip.sha256``, the archive is verified against it
+before it is opened.
 """
 
+import hashlib
 import os
 import shutil
 import sqlite3
@@ -12,11 +15,14 @@ import tempfile
 import zipfile
 from io import BytesIO
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.error import HTTPError
 
 from . import umsa_db_indexes
+from .http_fetch import open_url
+from .logging import log
 
-UMSA_DB_URL = "http://umsa.info/umsa_db.zip"
+UMSA_DB_URL = "https://umsa.info/umsa_db.zip"
+UMSA_DB_SHA256_URL = UMSA_DB_URL + ".sha256"
 UMSA_DB_NAME = "umsa.db"
 CHUNK_SIZE = 102400
 
@@ -43,7 +49,7 @@ def _download(progress, title):
     """
 
     data = bytearray()
-    with urlopen(UMSA_DB_URL, timeout=10) as response:
+    with open_url(UMSA_DB_URL, timeout=10) as response:
         size = _content_length(response)
         while True:
             chunk = response.read(CHUNK_SIZE)
@@ -58,6 +64,49 @@ def _download(progress, title):
     if not data:
         raise UmsaDbDownloadError("download returned no data")
     return data
+
+
+def _expected_sha256():
+    """Return the published SHA-256 (lower case hex) of the archive, or ``None``.
+
+    A missing file (404) or a network error means no check. The file holds
+    the ``sha256sum`` format or the bare hash.
+
+    Raises:
+        UmsaDbDownloadError: If the answer does not start with a hash.
+    """
+
+    try:
+        with open_url(UMSA_DB_SHA256_URL, timeout=10) as response:
+            body = response.read(4096)
+    except HTTPError as error:
+        if error.code == 404:
+            log("UMSA db: no checksum published", level="debug")
+        else:
+            log(f"UMSA db: checksum not available ({error})", level="warning")
+        return None
+    except OSError as error:
+        log(f"UMSA db: checksum not available ({error})", level="warning")
+        return None
+    if isinstance(body, bytes):
+        body = body.decode('utf-8', errors='replace')
+    tokens = body.split()
+    token = tokens[0].lower() if tokens else ""
+    if len(token) != 64 or any(c not in "0123456789abcdef" for c in token):
+        raise UmsaDbDownloadError("checksum file does not hold a SHA-256 hash")
+    return token
+
+
+def _verify_checksum(data):
+    """Raise when ``data`` differs from the published SHA-256 (if there is one)."""
+
+    expected = _expected_sha256()
+    if expected is None:
+        return
+    actual = hashlib.sha256(data).hexdigest()
+    if actual != expected:
+        raise UmsaDbDownloadError(
+            f"checksum mismatch: expected {expected}, got {actual}")
 
 
 def _extract_db(data, target):
@@ -118,7 +167,8 @@ def download_and_update_umsa_db(data_dir, progress, title='Updating UMSA databas
 
     ``progress`` is called as ``progress(percent, title, message)``; ``message``
     is ``None`` for the plain percentage updates during download (only sent
-    when the server announces a ``Content-Length``). Steps: download, unzip
+    when the server announces a ``Content-Length``). Steps: download, verify the
+    SHA-256 of the archive when the server publishes one, unzip
     ``umsa.db`` into a ``.part`` file, integrity check, build the missing
     indexes (``progress`` is called before every index, so it can cancel the
     build by raising), ``os.replace`` onto ``umsa.db``.
@@ -128,7 +178,8 @@ def download_and_update_umsa_db(data_dir, progress, title='Updating UMSA databas
     raised by ``progress`` propagate as they are.
 
     Raises:
-        UmsaDbDownloadError: When the download is incomplete, the archive is
+        UmsaDbDownloadError: When the download is incomplete, the checksum
+            file is not a hash or the archive differs from it, the archive is
             broken or lacks ``umsa.db``, the integrity check fails or
             building the indexes fails (an index whose table or column is
             missing is only skipped).
@@ -138,6 +189,7 @@ def download_and_update_umsa_db(data_dir, progress, title='Updating UMSA databas
     data_dir.mkdir(parents=True, exist_ok=True)
 
     data = _download(progress, title)
+    _verify_checksum(data)
 
     progress(99, title, 'unzip file...')
     fd, tmp_name = tempfile.mkstemp(
