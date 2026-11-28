@@ -612,6 +612,7 @@ class UMSA(xbmcgui.WindowXMLDialog):
                 ctx.filter_ui, action_id, 'active'),
             FILTER_CONTENT_LIST_INACTIVE: lambda: filter_ui.on_filter_content_action(
                 ctx.filter_ui, action_id, 'inactive'),
+            FILTER_OPTIONS: lambda: filter_ui.on_filter_options_action(ctx.filter_ui, action_id),
         }.get(self.selected_control_id)
         if handler is not None:
             handler()

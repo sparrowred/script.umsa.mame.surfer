@@ -313,7 +313,40 @@ def on_filter_category_action(ctx, action_id):
 
 
 def on_filter_content_action(ctx, action_id, which_content):
-    """Handle a key on the ``'active'`` or ``'inactive'`` list: OK moves the entry over."""
+    """Handle a key on the ``'active'`` or ``'inactive'`` list.
+
+    OK moves the entry over, left focuses the next filled list to the left
+    (inactive → active), else the categories.
+    """
 
     if action_id in ACTION_ENTER:
         filter_content(ctx, which_content)
+    elif action_id in ACTION_MOVEMENT_LEFT:
+        lists = (FILTER_CONTENT_LIST_ACTIVE,) if which_content == 'inactive' else ()
+        _focus_filled_list_or_categories(ctx, lists)
+
+
+def on_filter_options_action(ctx, action_id):
+    """Handle a key on the filter options.
+
+    Left focuses the next filled list to the left: inactive, active, else the
+    categories.
+    """
+
+    if action_id in ACTION_MOVEMENT_LEFT:
+        _focus_filled_list_or_categories(
+            ctx, (FILTER_CONTENT_LIST_INACTIVE, FILTER_CONTENT_LIST_ACTIVE))
+
+
+def _focus_filled_list_or_categories(ctx, control_ids):
+    """Focus the first of ``control_ids`` with entries, else the categories."""
+
+    # not a skin <onleft>: Kodi moves the focus before onAction runs, so the
+    # handler of the new control would see the same key again and the
+    # categories would close the dialog
+    for control_id in control_ids:
+        control = ctx.view.getControl(control_id)
+        if control.size():
+            ctx.view.setFocus(control)
+            return
+    ctx.view.setFocus(ctx.view.getControl(FILTER_CATEGORY_LIST))
