@@ -1,6 +1,6 @@
 """Cache of archive members extracted into a size-limited folder.
 
-Kodi cannot read every ZIP (no ZIP64) and cannot play or open some members.
+Kodi before 22 cannot read ZIP64 archives, and no Kodi plays or opens every member.
 :class:`ArchiveCache` extracts such members on demand and reuses them;
 :func:`kodi_reads_zip` tells whether Kodi's ``zip://`` can read an archive.
 """
@@ -46,15 +46,24 @@ class ArchiveCache:
 
     The folder may be shared by several processes (frontend and screensaver);
     files are published with an atomic rename and a failed delete is ignored.
+    ``kodi_reads_zip64`` tells callers whether the running Kodi reads ZIP64
+    archives through ``zip://`` (Kodi 22 and later).
     """
 
-    def __init__(self, cache_dir, max_bytes, keep_recent_s=600, clock=time.time) -> None:
+    def __init__(self, cache_dir, max_bytes, keep_recent_s=600, clock=time.time,
+                 kodi_reads_zip64=False) -> None:
         self._cache_dir = cache_dir
         self._max_bytes = max_bytes
         self._keep_recent_s = keep_recent_s
         self._clock = clock
+        self._kodi_reads_zip64 = kodi_reads_zip64
         self._lock = threading.Lock()
         self._archives: OrderedDict = OrderedDict()
+
+    @property
+    def kodi_reads_zip64(self) -> bool:
+        """Whether the running Kodi reads ZIP64 archives through ``zip://``."""
+        return self._kodi_reads_zip64
 
     def extract(self, archive_path, member) -> str:
         """Return the path of ``member`` extracted from ``archive_path``.
@@ -179,20 +188,21 @@ def _remove_quietly(path) -> bool:
     return True
 
 
-def kodi_reads_zip(archive_path) -> bool:
+def kodi_reads_zip(archive_path, zip64_ok=False) -> bool:
     """Return whether Kodi's ``zip://`` can read the ZIP archive.
 
-    Kodi 20 reads only the 32-bit fields of the end-of-central-directory
-    record and gives up on a ZIP64 archive. ``False`` for a ZIP64 archive and
+    Kodi before 22 reads only the 32-bit fields of the end-of-central-directory
+    record and gives up on a ZIP64 archive; pass ``zip64_ok=True`` for a Kodi
+    that reads ZIP64. ``False`` for a ZIP64 archive (unless ``zip64_ok``) and
     for a file without such a record or that cannot be read. The result is
-    remembered per path, size and modification time.
+    remembered per path, size, modification time and ``zip64_ok``.
     """
 
     try:
         stat = os.stat(archive_path)
     except OSError:
         return False
-    key = (archive_path, stat.st_size, stat.st_mtime_ns)
+    key = (archive_path, stat.st_size, stat.st_mtime_ns, zip64_ok)
     result = _kodi_reads_memo.get(key)
     if result is None:
         try:
@@ -201,15 +211,20 @@ def kodi_reads_zip(archive_path) -> bool:
                 tail = handle.read(_TAIL_BYTES)
         except OSError:
             return False
-        result = _tail_readable_by_kodi(tail)
+        result = _tail_readable_by_kodi(tail, zip64_ok)
         if len(_kodi_reads_memo) >= _MAX_MEMO:
             _kodi_reads_memo.clear()
         _kodi_reads_memo[key] = result
     return result
 
 
-def _tail_readable_by_kodi(tail: bytes) -> bool:
-    """Return whether the last bytes of a ZIP describe an archive without ZIP64."""
+def _tail_readable_by_kodi(tail: bytes, zip64_ok: bool) -> bool:
+    """Return whether the last bytes of a ZIP describe an archive Kodi reads.
+
+    A ZIP64 locator before the end-of-central-directory record makes the
+    archive readable only with ``zip64_ok``; 32-bit placeholder fields without
+    that locator are a damaged archive.
+    """
 
     index = tail.rfind(_EOCD_SIGNATURE)
     if index < 0 or len(tail) < index + _EOCD_SIZE:
@@ -217,7 +232,7 @@ def _tail_readable_by_kodi(tail: bytes) -> bool:
     if index >= _ZIP64_LOCATOR_SIZE and (
             tail[index - _ZIP64_LOCATOR_SIZE:index - _ZIP64_LOCATOR_SIZE + 4]
             == _ZIP64_LOCATOR_SIGNATURE):
-        return False
+        return zip64_ok
     _sig, _disk, _cd_disk, entries_disk, entries_total, cd_size, cd_offset, _comment = (
         struct.unpack("<4sHHHHIIH", tail[index:index + _EOCD_SIZE]))
     if 0xFFFF in (entries_disk, entries_total):

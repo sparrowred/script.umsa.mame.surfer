@@ -209,7 +209,7 @@ def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
     """Return the full path of an artwork row, or ``''`` if it cannot be resolved.
 
     A ZIP member gives a Kodi ``zip://`` path, unless an ``archive_cache`` is
-    given and Kodi cannot read the archive (ZIP64): then the member is
+    given and Kodi cannot read the archive (ZIP64 before Kodi 22): then the member is
     extracted into the cache and its file path is returned (``''`` when that
     fails). With a cache the call may do file I/O. The row's ``root_key`` must
     match the configured root of its source; a ``relative_path`` that is
@@ -240,7 +240,8 @@ def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
     if archive_member:
         if relative_path:
             archive_full = os.path.join(current_root, relative_path)
-            if archive_cache is not None and not kodi_reads_zip(archive_full):
+            if archive_cache is not None and not kodi_reads_zip(
+                    archive_full, archive_cache.kodi_reads_zip64):
                 return _extract_member(archive_cache, archive_full, archive_member)
             # Kodi archive path: the URL-encoded archive path is the host part,
             # /tmp/x/a.zip -> zip://%2ftmp%2fx%2fa.zip/member.mp4

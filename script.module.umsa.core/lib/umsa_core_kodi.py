@@ -38,6 +38,9 @@ DEFAULT_ROM_TEMP_DIR = "special://temp/umsa"
 # Folder of the archive cache (images, manuals and videos extracted from archives).
 MEDIA_CACHE_DIR = "special://temp/umsa_media/"
 
+# Kodi's ZipManager reads ZIP64 archives since 22 (Piers).
+FIRST_KODI_WITH_ZIP64 = 22
+
 
 def _recompute_screensaver_inhibition() -> None:
     """Inhibit Kodi's screensaver while an emulator or a manual UMSA screensaver runs.
@@ -140,13 +143,28 @@ def get_archive_cache(settings: Optional[SharedSettings] = None) -> ArchiveCache
     """Return the archive cache in Kodi's temp folder.
 
     The size limit is the setting ``media_cache_mb``; ``settings`` defaults to
-    :func:`get_core_settings`. The caller closes the cache (``close()``).
+    :func:`get_core_settings`. The cache knows whether this Kodi reads ZIP64
+    archives. The caller closes the cache (``close()``).
     """
 
     if settings is None:
         settings = get_core_settings()
     return ArchiveCache(
-        xbmcvfs.translatePath(MEDIA_CACHE_DIR), settings.media_cache_mb * 2**20)
+        xbmcvfs.translatePath(MEDIA_CACHE_DIR), settings.media_cache_mb * 2**20,
+        kodi_reads_zip64=kodi_major_version() >= FIRST_KODI_WITH_ZIP64)
+
+
+def kodi_major_version() -> int:
+    """Return the major version of the running Kodi, ``0`` when it is unknown."""
+
+    # System.BuildVersion looks like "21.2 (21.2.0) Git:..." or "22.0-RC2 (...)".
+    label = xbmc.getInfoLabel("System.BuildVersion")
+    digits = ""
+    for char in label.strip():
+        if not char.isdigit():
+            break
+        digits += char
+    return int(digits) if digits else 0
 
 
 def open_core_settings() -> None:
