@@ -1,9 +1,10 @@
-"""Default filter that is created once, on the first start.
+"""Default filter that is created on the first start and can be reset.
 
 ``default_filter.json`` lists excluded names per category (names stay valid
 across umsa.db versions). Softwarelists of collections without a configured
-folder are left out too. The marker ``default_filter_seeded`` in
-``status_meta`` keeps a filter the user deleted from coming back.
+folder are left out too. ``default`` cannot be deleted by the user, so a
+missing one is recreated; the marker ``default_filter_seeded`` in
+``status_meta`` is still set on the first run.
 """
 
 import json
@@ -83,28 +84,28 @@ def resolve_default_filter(connection, spec, nonmame=None):
     return filter_lists
 
 
-def ensure_default_filter(history, connection, nonmame):
-    """Create the default filter once (first start); never raises.
+def ensure_default_filter(history, connection, nonmame, reset=False):
+    """Create the default filter when it is missing; never raises.
 
     ``history`` is the history repository of ``status.db``, ``connection``
     the ``umsa.db`` connection and ``nonmame`` the configured folders of the
-    other collections. Returns ``True`` when the filter was written now; an
-    existing ``default`` filter is kept.
+    other collections. With ``reset`` the filter is always rewritten from the
+    spec. Returns ``True`` when the filter was written now; an existing
+    ``default`` filter is otherwise kept.
     """
 
     try:
         repository = history
-        if repository.get_meta(DEFAULT_FILTER_SEEDED_KEY):
-            return False
         created = False
-        if DEFAULT_FILTER_NAME not in repository.list_filter_names():
+        if reset or DEFAULT_FILTER_NAME not in repository.list_filter_names():
             # Collections without a folder in the settings start inactive.
             filter_lists = resolve_default_filter(
                 connection, load_default_filter_spec(), nonmame)
             repository.save_filter_selections(DEFAULT_FILTER_NAME, filter_lists)
             created = True
             log("UMSA database: default filter created", level='info')
-        repository.set_meta(DEFAULT_FILTER_SEEDED_KEY, "1")
+        if not repository.get_meta(DEFAULT_FILTER_SEEDED_KEY):
+            repository.set_meta(DEFAULT_FILTER_SEEDED_KEY, "1")
     except Exception as error:  # noqa: BLE001 - the start must go on
         log(f"UMSA database: could not create default filter: {error}",
             level='error')

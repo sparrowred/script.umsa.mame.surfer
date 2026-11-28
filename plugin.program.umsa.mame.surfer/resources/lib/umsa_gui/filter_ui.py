@@ -1,19 +1,24 @@
 """Filter user interface of the UMSA frontend.
 
 The filter lists are partitioned by the Core helper ``build_filter_lists``;
-this module only drives the dialogs and the skin controls.
+this module only drives the dialogs and the skin controls. The category list
+also holds the saved filters: OK loads one, the context key renames or
+deletes it, and a changed selection is saved when the dialog closes.
 """
 
+import sqlite3
 from dataclasses import dataclass
 
 import xbmc
 import xbmcgui
 from umsa_core import FILTER_CATEGORIES
+from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.gamelist_filter import apply_filter_option as filter_option_ids
 from umsa_core.gamelist_filter import build_filter_lists
 
 from . import strings as S
 from .constants import (
+    ACTION_CONTEXT,
     ACTION_ENTER,
     ACTION_LIST_SCROLL,
     ACTION_MOVEMENT_LEFT,
@@ -21,23 +26,25 @@ from .constants import (
     FILTER_CATEGORY_LIST,
     FILTER_CONTENT_LIST_ACTIVE,
     FILTER_CONTENT_LIST_INACTIVE,
-    FILTER_KEY_LOAD,
-    FILTER_KEY_SAVE,
+    FILTER_ITEM_PREFIX,
+    FILTER_KEY_MORE,
+    FILTER_KEY_NEW,
     FILTER_LABEL,
     FILTER_LABEL2,
     LABEL_STATUS,
 )
+from .error_notify import notify_error
 from .strings import tr
 
-# category shown after loading or saving a filter
+# category shown after loading or creating a filter
 FILTER_START_CATEGORY = "Softwarelists"
 
-# entries of Core's FILTER_CATEGORIES that are no category: their key
-FILTER_ENTRY_KEYS = {
-    "Load Filter": FILTER_KEY_LOAD,
-    "Save Filter": FILTER_KEY_SAVE,
-}
+# saved filters shown directly in the category list; "more..." opens the rest
+FILTER_LIST_MAX_SAVED = 8
 
+# context menu entries
+_MENU_RENAME = 0
+_MENU_DELETE = 1
 
 # text of the filter category list entries, by key
 CATEGORY_LABELS = {
@@ -46,8 +53,8 @@ CATEGORY_LABELS = {
     "Machine Categories": S.FILTER_CAT_MACHINE_CATEGORIES,
     "Players": S.FILTER_CAT_PLAYERS,
     "Years": S.FILTER_CAT_YEARS,
-    FILTER_KEY_LOAD: S.FILTER_LOAD,
-    FILTER_KEY_SAVE: S.FILTER_SAVE,
+    FILTER_KEY_NEW: S.FILTER_NEW,
+    FILTER_KEY_MORE: S.FILTER_MORE,
 }
 
 
@@ -66,20 +73,69 @@ def category_label(key):
     return tr(string_id) if string_id else key
 
 
-def category_list_items():
+def category_list_items(filter_names=()):
     """Return the entries of the filter category list.
 
     label2 holds the key the handlers dispatch on: the category name as it
-    is stored in status.db, ``FILTER_KEY_LOAD`` / ``FILTER_KEY_SAVE`` for the
-    two actions and nothing for the separator.
+    is stored in status.db, ``FILTER_ITEM_PREFIX`` + name for a saved filter
+    (the first ``FILTER_LIST_MAX_SAVED`` of ``filter_names``),
+    ``FILTER_KEY_NEW`` / ``FILTER_KEY_MORE`` for the two actions and nothing
+    for the separator.
     """
 
     items = []
     for name in FILTER_CATEGORIES:
-        key = name if name in FILTER_CATEGORY_KEYS else FILTER_ENTRY_KEYS.get(name, '')
+        key = name if name in FILTER_CATEGORY_KEYS else ''
         # the separator has no key and shows as it is
         items.append(xbmcgui.ListItem(category_label(key) if key else name, key))
+    for name in filter_names[:FILTER_LIST_MAX_SAVED]:
+        items.append(xbmcgui.ListItem(name, FILTER_ITEM_PREFIX + name))
+    items.append(xbmcgui.ListItem(category_label(FILTER_KEY_NEW), FILTER_KEY_NEW))
+    if len(filter_names) > FILTER_LIST_MAX_SAVED:
+        items.append(xbmcgui.ListItem(category_label(FILTER_KEY_MORE), FILTER_KEY_MORE))
     return items
+
+
+def refresh_category_list(ctx, select_key=None):
+    """Rebuild the category list from the saved filters (newest use first).
+
+    Selects the entry with the key ``select_key``, else the previous position.
+    """
+
+    control = ctx.view.getControl(FILTER_CATEGORY_LIST)
+    position = control.getSelectedPosition()
+    items = category_list_items(ctx.services.ggdb.history.list_filter_names())
+    control.reset()
+    control.addItems(items)
+    if select_key is not None:
+        for index, item in enumerate(items):
+            if item.getLabel2() == select_key:
+                position = index
+                break
+    control.selectItem(max(0, min(position, len(items) - 1)))
+
+
+def remember_saved(ctx):
+    """Take the shown selection as the stored one (after a load or a save)."""
+
+    ctx.filters.saved_lists = {
+        key: list(ids) for key, ids in ctx.filters.filter_lists.items()}
+
+
+def _is_dirty(ctx):
+    """Return whether the shown selection differs from the stored one.
+
+    The order of the ids does not matter. Without a stored selection nothing
+    counts as changed.
+    """
+
+    saved = ctx.filters.saved_lists
+    if saved is None:
+        return False
+    current = ctx.filters.filter_lists
+    return any(
+        set(current.get(key, ())) != set(saved.get(key, ()))
+        for key in {*current, *saved})
 
 
 def empty_filter_lists():
@@ -88,64 +144,225 @@ def empty_filter_lists():
     return {key: [] for key in FILTER_CATEGORY_KEYS}
 
 
+def update_filter_status(ctx):
+    """Apply the shown selection and show the count of filtered items."""
+
+    ctx.view.getControl(LABEL_STATUS).setLabel(
+        tr(S.FILTERED_ITEMS, ctx.services.ggdb.gamelist.define_filter(ctx.filters.filter_lists))
+    )
+
+
 def close_filterlist(ctx, no_update=None):
-    """Close the filter list window."""
+    """Close the filter list window and save a changed selection."""
 
     xbmc.log("UMSA gui: close_filterlist")
+    if _autosave(ctx):
+        refresh_category_list(ctx)
     if not no_update:
-        ctx.view.getControl(LABEL_STATUS).setLabel(
-            tr(S.FILTERED_ITEMS, ctx.services.ggdb.gamelist.define_filter(ctx.filters.filter_lists))
-        )
+        update_filter_status(ctx)
     ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
 
 
+def _notify_failed(ctx, error):
+    """End a failed filter write in one notification."""
+
+    xbmc.log(f"UMSA gui: filter: database write failed: {error}", xbmc.LOGERROR)
+    notify_error(
+        ctx.services.dialog, S.FILTER_NAME, ctx.filters.act_filter, error=error)
+
+
+def _autosave(ctx):
+    """Save the shown selection under the active filter when it changed.
+
+    Returns ``True`` when it was written; a failed write is notified.
+    """
+
+    if not _is_dirty(ctx):
+        return False
+    try:
+        _store(ctx, ctx.filters.act_filter)
+    except sqlite3.Error as error:
+        _notify_failed(ctx, error)
+        return False
+    return True
+
+
+def _store(ctx, name):
+    """Save the shown selection as filter ``name``, mark it used and remember it."""
+
+    history = ctx.services.ggdb.history
+    history.save_filter_selections(name, ctx.filters.filter_lists)
+    history.mark_filter_used(name)
+    remember_saved(ctx)
+
+
+def _activate(ctx, name):
+    """Show ``name`` as the active filter."""
+
+    ctx.filters.act_filter = name
+    ctx.view.getControl(FILTER_LABEL2).setLabel(tr(S.FILTER_NAME, name))
+
+
+def _load_filter(ctx, name, autosave=True):
+    """Load the saved filter ``name`` and make it the active one.
+
+    A changed active filter is saved first (``autosave``), otherwise its
+    changes would be lost.
+    """
+
+    if autosave:
+        _autosave(ctx)
+        if _is_dirty(ctx):
+            return
+    history = ctx.services.ggdb.history
+    try:
+        ctx.filters.filter_lists = history.load_filter_selections(name)
+        history.mark_filter_used(name)
+    except sqlite3.Error as error:
+        _notify_failed(ctx, error)
+        return
+    remember_saved(ctx)
+    _activate(ctx, name)
+    update_filter_status(ctx)
+    show_start_category(ctx)
+    refresh_category_list(ctx)
+
+
+def _new_filter(ctx):
+    """Ask for a name and save the shown selection as a new active filter."""
+
+    name = _ask_name()
+    if name is None:
+        return
+    history = ctx.services.ggdb.history
+    if name in history.list_filter_names():
+        _notify(ctx, name, S.FILTER_EXISTS)
+        return
+    try:
+        _store(ctx, name)
+    except sqlite3.Error as error:
+        _notify_failed(ctx, error)
+        return
+    _activate(ctx, name)
+    refresh_category_list(ctx, FILTER_ITEM_PREFIX + name)
+
+
+def _more_filters(ctx):
+    """Let the user pick one of all saved filters and load it."""
+
+    names = ctx.services.ggdb.history.list_filter_names()
+    chosen = ctx.services.dialog.select(tr(S.FILTER_LOAD), names)
+    if chosen != -1:
+        _load_filter(ctx, names[chosen])
+
+
+def _ask_name(default=''):
+    """Return the name typed on the keyboard, or ``None`` when cancelled or empty."""
+
+    keyboard = xbmc.Keyboard(default, tr(S.FILTER_NAME_PROMPT), 0)
+    keyboard.doModal()
+    if not keyboard.isConfirmed():
+        return None
+    return keyboard.getText().strip() or None
+
+
+def _notify(ctx, name, message_id):
+    ctx.services.dialog.notification(
+        tr(S.FILTER_NAME, name), tr(message_id), xbmcgui.NOTIFICATION_WARNING, 4000)
+
+
 def filter_category(ctx):
-    """Open the selected filter category or load or save a filter."""
+    """Open the selected filter category, load a saved filter or run an action."""
 
     item = ctx.view.getControl(FILTER_CATEGORY_LIST).getSelectedItem()
     if item is None:
         return
     cat = item.getLabel2()
 
-    if cat in (FILTER_KEY_LOAD, FILTER_KEY_SAVE):
-        files = ctx.services.ggdb.history.list_filter_names()
-
-        if cat == FILTER_KEY_LOAD:
-            ret = ctx.services.dialog.select(tr(S.FILTER_LOAD), files)
-            if ret == -1:
-                return
-            ctx.filters.filter_lists = ctx.services.ggdb.history.load_filter_selections(files[ret])
-            ctx.view.getControl(LABEL_STATUS).setLabel(
-                tr(S.FILTERED_ITEMS, ctx.services.ggdb.gamelist.define_filter(ctx.filters.filter_lists))
-            )
-            ctx.filters.act_filter = files[ret]
-            ctx.view.getControl(FILTER_LABEL2).setLabel(tr(S.FILTER_NAME, ctx.filters.act_filter))
-            show_start_category(ctx)
-
-        else:
-            # the entry after the saved filters creates a new one
-            ret = ctx.services.dialog.select(
-                tr(S.FILTER_SAVE), [*files, tr(S.FILTER_CREATE_NEW)])
-            if ret == -1:
-                return
-            if ret == len(files):
-                keyboard = xbmc.Keyboard('', tr(S.FILTER_NAME_PROMPT), 0)
-                keyboard.doModal()
-                if keyboard.isConfirmed():
-                    filter_filename = keyboard.getText()
-                else:
-                    return
-            else:
-                filter_filename = files[ret]
-
-            ctx.services.ggdb.history.save_filter_selections(filter_filename, ctx.filters.filter_lists)
-            ctx.filters.act_filter = filter_filename
-            ctx.view.getControl(FILTER_LABEL2).setLabel(tr(S.FILTER_NAME, ctx.filters.act_filter))
-            show_start_category(ctx)
+    if cat.startswith(FILTER_ITEM_PREFIX):
+        _load_filter(ctx, cat[len(FILTER_ITEM_PREFIX):])
+    elif cat == FILTER_KEY_NEW:
+        _new_filter(ctx)
+    elif cat == FILTER_KEY_MORE:
+        _more_filters(ctx)
 
     # or load the content lists of the chosen category and move into them
     elif cat in FILTER_CATEGORY_KEYS:
         set_filter_content(ctx, cat)
+
+
+def filter_context_menu(ctx):
+    """Offer rename and delete for the selected saved filter."""
+
+    item = ctx.view.getControl(FILTER_CATEGORY_LIST).getSelectedItem()
+    if item is None or not item.getLabel2().startswith(FILTER_ITEM_PREFIX):
+        return
+    name = item.getLabel2()[len(FILTER_ITEM_PREFIX):]
+    chosen = ctx.services.dialog.contextmenu([tr(S.FILTER_RENAME), tr(S.FILTER_DELETE)])
+    if chosen == _MENU_RENAME:
+        _rename_filter(ctx, name)
+    elif chosen == _MENU_DELETE:
+        _delete_filter(ctx, name)
+
+
+def _rename_filter(ctx, name):
+    """Rename the saved filter ``name``; ``default`` keeps its name."""
+
+    if name == DEFAULT_FILTER_NAME:
+        _notify(ctx, name, S.FILTER_DEFAULT_PROTECTED)
+        return
+    new_name = _ask_name(name)
+    if new_name is None or new_name == name:
+        return
+    try:
+        ctx.services.ggdb.history.rename_filter(name, new_name)
+    except ValueError:
+        _notify(ctx, new_name, S.FILTER_EXISTS)
+        return
+    except sqlite3.Error as error:
+        _notify_failed(ctx, error)
+        return
+    if ctx.filters.act_filter == name:
+        _activate(ctx, new_name)
+    refresh_category_list(ctx, FILTER_ITEM_PREFIX + new_name)
+
+
+def _delete_filter(ctx, name):
+    """Delete the saved filter ``name``; ``default`` can only be reset."""
+
+    dialog = ctx.services.dialog
+    if name == DEFAULT_FILTER_NAME:
+        if dialog.yesno(tr(S.FILTER_NAME, name), tr(S.FILTER_RESET_DEFAULT_CONFIRM)):
+            _reset_default(ctx)
+        return
+    if not dialog.yesno(tr(S.FILTER_NAME, name), tr(S.FILTER_DELETE_CONFIRM, name)):
+        return
+    history = ctx.services.ggdb.history
+    try:
+        history.delete_filter(name)
+    except sqlite3.Error as error:
+        _notify_failed(ctx, error)
+        return
+    if ctx.filters.act_filter == name:
+        # its unsaved changes go with it: no auto-save of the deleted filter
+        _load_filter(ctx, history.last_used_filter() or DEFAULT_FILTER_NAME,
+                     autosave=False)
+    else:
+        refresh_category_list(ctx)
+
+
+def _reset_default(ctx):
+    """Rewrite ``default`` from its original definition; apply it when active."""
+
+    ggdb = ctx.services.ggdb
+    # ensure_default_filter never raises: it reports a failed write as False
+    if not ggdb.ensure_default_filter(reset=True):
+        _notify_failed(ctx, sqlite3.Error())
+        return
+    if ctx.filters.act_filter == DEFAULT_FILTER_NAME:
+        _load_filter(ctx, DEFAULT_FILTER_NAME, autosave=False)
+    else:
+        refresh_category_list(ctx)
 
 
 def show_start_category(ctx):
@@ -161,7 +378,7 @@ def show_category_content(ctx, force=False):
     """Fill the active/inactive lists for the selected filter category.
 
     The focus stays in the category list. Entries that are no category
-    (separator, Load/Save Filter) leave the lists as they are. Without
+    (separator, saved filters, actions) leave the lists as they are. Without
     ``force`` an already shown category is not reloaded, so callbacks that
     queued up while a key was held cost nothing.
     """
@@ -199,6 +416,7 @@ def filter_content(ctx, which_content):
         ctx.filters.filter_lists[filter_category_name].append(filter_content_id)
 
     set_filter_content(ctx, filter_category_name, update=which_content)
+    update_filter_status(ctx)
 
 
 def set_filter_content(ctx, cat, update=None, focus_lists=True):
@@ -290,6 +508,7 @@ def apply_filter_option(ctx, option):
         option, ctx.filters.filter_lists.get(category, []),
         ctx.services.ggdb.games.get_all_dbentries(category))
     set_filter_content(ctx, category)
+    update_filter_status(ctx)
     target = (FILTER_CONTENT_LIST_ACTIVE if ctx.filters.filter_lists[category]
               else FILTER_CONTENT_LIST_INACTIVE)
     ctx.view.setFocus(ctx.view.getControl(target))
@@ -298,12 +517,15 @@ def apply_filter_option(ctx, option):
 def on_filter_category_action(ctx, action_id):
     """Handle a key on the filter categories.
 
-    OK opens the category, left closes the filter dialog, scrolling shows the
+    OK opens the category or loads the saved filter, the context key offers
+    rename and delete, left closes the filter dialog, scrolling shows the
     category.
     """
 
     if action_id in ACTION_ENTER:
         filter_category(ctx)
+    elif action_id in ACTION_CONTEXT:
+        filter_context_menu(ctx)
     elif action_id in ACTION_MOVEMENT_LEFT:
         # UMSA.onFocus applies the filter when the focus leaves the dialog;
         # close_filterlist here would apply it twice

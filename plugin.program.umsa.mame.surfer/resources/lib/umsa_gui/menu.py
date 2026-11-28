@@ -225,6 +225,7 @@ def _open_entry(ctx, entry):
         ctx.view.setFocus(ctx.view.getControl(FILTER_CATEGORY_LIST))
         # show the lists of the selected category right away
         filter_ui.show_category_content(ctx.filter_ui, force=True)
+        filter_ui.update_filter_status(ctx.filter_ui)
         return
     if entry == M_EXIT:
         ctx.exit()

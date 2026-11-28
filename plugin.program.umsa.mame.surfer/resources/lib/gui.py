@@ -362,9 +362,10 @@ class UMSA(xbmcgui.WindowXMLDialog):
             self.getControl(LEFT_IMAGE_HORI).setWidth(int(_4to3 / aspect * 1.77)) # 4:3
             self.getControl(LEFT_IMAGE_VERT).setWidth(int(_3to4 * 1.77 / aspect)) # 3:4
 
-        self.getControl(FILTER_CATEGORY_LIST).reset()
-        self.getControl(FILTER_CATEGORY_LIST).addItems(
-            filter_ui.category_list_items())
+        # the saved filters come from status.db: the first onInit fills the
+        # list in _init_once, a later one here
+        if self.services.ggdb is not None:
+            filter_ui.refresh_category_list(self.ctx.filter_ui)
         self.getControl(FILTER_OPTIONS).reset()
         self.getControl(FILTER_OPTIONS).addItems([
             xbmcgui.ListItem(tr(string_id), key)
@@ -461,9 +462,14 @@ class UMSA(xbmcgui.WindowXMLDialog):
         startup_import.run_startup_import(self.ctx.startup_import)
         # status.db has no default filter on the first start
         self.services.ggdb.ensure_default_filter()
+        # the start filter is the one used last
+        self.filters.act_filter = (
+            self.services.ggdb.history.last_used_filter() or DEFAULT_FILTER_NAME)
         self.filters.filter_lists = self.services.ggdb.history.load_filter_selections(
             self.filters.act_filter)
+        filter_ui.remember_saved(self.ctx.filter_ui)
         self.services.ggdb.gamelist.define_filter(self.filters.filter_lists)
+        filter_ui.refresh_category_list(self.ctx.filter_ui)
 
         self.history.last = self.services.ggdb.history.load_lastgames()
         # fill with random software if not 10

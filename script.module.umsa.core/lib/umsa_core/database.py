@@ -275,14 +275,16 @@ class DBMod:
     def software(self):
         return SoftwareDetails(self.games, self.status, self.dats, self.artwork)
 
-    def ensure_default_filter(self):
-        """Create the default filter once (first start); never raises.
+    def ensure_default_filter(self, reset=False):
+        """Create the default filter when missing; never raises.
 
-        Returns ``True`` when the filter was written now, see
+        With ``reset`` it is rewritten from the spec. Returns ``True`` when
+        the filter was written now, see
         :func:`umsa_core.default_filter.ensure_default_filter`.
         """
 
-        return ensure_default_filter(self.history, self.gdb, self.nonmame)
+        return ensure_default_filter(
+            self.history, self.gdb, self.nonmame, reset=reset)
 
     def run_legacy_import(self):
         return _run_legacy_import(self.sdb, self.db_paths)

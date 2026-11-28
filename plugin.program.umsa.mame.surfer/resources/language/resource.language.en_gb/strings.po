@@ -330,11 +330,11 @@ msgid "Load Filter"
 msgstr ""
 
 msgctxt "#32403"
-msgid "Save Filter"
+msgid "New filter..."
 msgstr ""
 
 msgctxt "#32404"
-msgid " or create a new filter"
+msgid "more..."
 msgstr ""
 
 msgctxt "#32405"
@@ -379,6 +379,22 @@ msgstr ""
 
 msgctxt "#32415"
 msgid "inactive"
+msgstr ""
+
+msgctxt "#32416"
+msgid "Rename"
+msgstr ""
+
+msgctxt "#32417"
+msgid "Delete"
+msgstr ""
+
+msgctxt "#32418"
+msgid "Delete filter {0}?"
+msgstr ""
+
+msgctxt "#32419"
+msgid "The default filter cannot be deleted. Reset it to its original state?"
 msgstr ""
 
 msgctxt "#32420"
@@ -591,6 +607,14 @@ msgstr ""
 
 msgctxt "#32472"
 msgid "Select MARP {0} replay:"
+msgstr ""
+
+msgctxt "#32473"
+msgid "A filter with this name already exists"
+msgstr ""
+
+msgctxt "#32474"
+msgid "The default filter cannot be renamed"
 msgstr ""
 
 msgctxt "#32480"

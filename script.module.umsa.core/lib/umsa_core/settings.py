@@ -33,7 +33,7 @@ COUNTRIES = ("USA", "Europe", "Japan")
 # Filter category names shown in the UI; must match the status.db filter mappings.
 FILTER_CATEGORIES = [
     "Softwarelists", "Game Categories", "Machine Categories", "Players",
-    "Years", "----------", "Load Filter", "Save Filter"
+    "Years", "----------"
 ]
 
 

@@ -132,6 +132,22 @@ def create_history_tables(cursor: sqlite3.Cursor) -> None:
     )
 
 
+def create_filter_usage_tables(cursor: sqlite3.Cursor) -> None:
+    """Declare ``filter_usage``, the "last used" counter of each saved filter.
+
+    ``last_used`` is a monotonic counter (``MAX(last_used) + 1``), not a time,
+    so the order stays stable when the clock jumps. 0 means never used.
+    """
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS filter_usage (
+            filter_name TEXT    PRIMARY KEY,
+            last_used   INTEGER NOT NULL DEFAULT 0
+        )
+        """
+    )
+
+
 class HistoryRepository:
     """History and filter persistence operations on a caller-owned connection."""
 
@@ -174,11 +190,17 @@ class HistoryRepository:
                 )
 
     def list_filter_names(self) -> list[str]:
-        """Return the names of the saved filters, sorted."""
+        """Return the names of the saved filters, most recently used first.
+
+        Filters with the same ``last_used`` (never used: 0) are sorted by name.
+        """
         cursor = self._conn.cursor()
         try:
             cursor.execute(
-                "SELECT DISTINCT filter_name FROM filter_selections ORDER BY filter_name"
+                "SELECT s.filter_name AS filter_name "
+                "FROM (SELECT DISTINCT filter_name FROM filter_selections) AS s "
+                "LEFT JOIN filter_usage AS u ON u.filter_name = s.filter_name "
+                "ORDER BY COALESCE(u.last_used, 0) DESC, s.filter_name ASC"
             )
             return [row["filter_name"] for row in cursor.fetchall()]
         finally:
@@ -219,6 +241,7 @@ class HistoryRepository:
 
         ``filter_lists`` is keyed by public category name; missing categories
         are stored empty. The filter keeps its name even when all are empty.
+        An existing ``last_used`` stays; a new filter starts unused (0).
         """
         with write_savepoint(self._conn, "umsa_history_write") as cursor:
             cursor.execute(
@@ -243,6 +266,87 @@ class HistoryRepository:
                         "VALUES (?, ?, ?, ?)",
                         (filter_name, internal_key, pos, str(value)),
                     )
+            cursor.execute(
+                "INSERT OR IGNORE INTO filter_usage (filter_name, last_used) "
+                "VALUES (?, 0)",
+                (filter_name,),
+            )
+
+    def mark_filter_used(self, filter_name: str) -> None:
+        """Make ``filter_name`` the most recently used filter."""
+        with write_savepoint(self._conn, "umsa_history_write") as cursor:
+            cursor.execute(
+                "INSERT OR IGNORE INTO filter_usage (filter_name, last_used) "
+                "VALUES (?, 0)",
+                (filter_name,),
+            )
+            cursor.execute(
+                "UPDATE filter_usage SET last_used = "
+                "(SELECT COALESCE(MAX(last_used), 0) + 1 FROM filter_usage) "
+                "WHERE filter_name = ?",
+                (filter_name,),
+            )
+
+    def rename_filter(self, old_name: str, new_name: str) -> None:
+        """Rename a saved filter in both tables, keeping its ``last_used``.
+
+        Raises:
+            ValueError: If ``new_name`` exists or ``old_name`` is missing.
+        """
+        with write_savepoint(self._conn, "umsa_history_write") as cursor:
+            cursor.execute(
+                "SELECT 1 FROM filter_selections WHERE filter_name = ? LIMIT 1",
+                (old_name,),
+            )
+            if cursor.fetchone() is None:
+                raise ValueError(f"filter {old_name!r} does not exist")
+            cursor.execute(
+                "SELECT 1 FROM filter_selections WHERE filter_name = ? LIMIT 1",
+                (new_name,),
+            )
+            if cursor.fetchone() is not None:
+                raise ValueError(f"filter {new_name!r} already exists")
+            cursor.execute(
+                "UPDATE filter_selections SET filter_name = ? WHERE filter_name = ?",
+                (new_name, old_name),
+            )
+            cursor.execute(
+                "DELETE FROM filter_usage WHERE filter_name = ?", (new_name,))
+            cursor.execute(
+                "UPDATE filter_usage SET filter_name = ? WHERE filter_name = ?",
+                (new_name, old_name),
+            )
+            cursor.execute(
+                "INSERT OR IGNORE INTO filter_usage (filter_name, last_used) "
+                "VALUES (?, 0)",
+                (new_name,),
+            )
+
+    def delete_filter(self, filter_name: str) -> None:
+        """Delete a saved filter from both tables (no protection of any name)."""
+        with write_savepoint(self._conn, "umsa_history_write") as cursor:
+            cursor.execute(
+                "DELETE FROM filter_selections WHERE filter_name = ?",
+                (filter_name,),
+            )
+            cursor.execute(
+                "DELETE FROM filter_usage WHERE filter_name = ?", (filter_name,))
+
+    def last_used_filter(self) -> str | None:
+        """Return the existing filter with the highest ``last_used`` above 0, else ``None``."""
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                "SELECT u.filter_name AS filter_name FROM filter_usage AS u "
+                "WHERE u.last_used > 0 AND EXISTS ("
+                "SELECT 1 FROM filter_selections AS s "
+                "WHERE s.filter_name = u.filter_name) "
+                "ORDER BY u.last_used DESC LIMIT 1"
+            )
+            row = cursor.fetchone()
+            return None if row is None else row["filter_name"]
+        finally:
+            cursor.close()
 
     def record_screensaver_display(
         self, set_id: Any, software_id: Any = None

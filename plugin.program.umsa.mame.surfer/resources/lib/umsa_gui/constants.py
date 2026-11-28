@@ -160,9 +160,11 @@ FILTER_OPTION_ALL = 'all'
 FILTER_OPTION_NONE = 'none'
 FILTER_OPTION_INVERT = 'invert'
 
-# keys of the filter category list entries that are no category (label2)
-FILTER_KEY_LOAD = 'load_filter'
-FILTER_KEY_SAVE = 'save_filter'
+# keys of the filter category list entries that are no category (label2):
+# a saved filter is FILTER_ITEM_PREFIX + its name
+FILTER_ITEM_PREFIX = 'filter::'
+FILTER_KEY_NEW = 'action::new_filter'
+FILTER_KEY_MORE = 'action::more_filters'
 
 M_MACHINE = 21
 M_ALLEMUS = 22

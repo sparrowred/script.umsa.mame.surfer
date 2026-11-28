@@ -132,7 +132,8 @@ class ScreensaverRuntime:
             self.archive_cache = get_archive_cache(self.core_settings)
             self.ggdb.art_queries.set_archive_cache(self.archive_cache)
             self.ggdb.ensure_default_filter()
-            self.ggdb.gamelist.define_filter(self.ggdb.history.load_filter_selections(DEFAULT_FILTER_NAME))
+            start_filter = self.ggdb.history.last_used_filter() or DEFAULT_FILTER_NAME
+            self.ggdb.gamelist.define_filter(self.ggdb.history.load_filter_selections(start_filter))
             self.ggdb.gamelist.set_filter_enabled(True)
             if request is not None and request["art_types"] is not None:
                 available_art_types = set(self.ggdb.artwork.get_art_types())
