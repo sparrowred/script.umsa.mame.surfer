@@ -1016,3 +1016,7 @@ msgstr ""
 msgctxt "#32591"
 msgid "Could not open the file"
 msgstr ""
+
+msgctxt "#32592"
+msgid "MAME not found - set its path in the settings"
+msgstr ""

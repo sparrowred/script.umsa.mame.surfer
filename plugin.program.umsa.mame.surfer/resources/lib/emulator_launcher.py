@@ -157,6 +157,17 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
         level='debug',
     )
 
+    exe = emu_infos.get('exe', '') or ''
+    if (exe in ('mame', 'marp')
+            and not (getattr(ctx.emulation, 'mame_exe', '') or '').strip()):
+        log(f'UMSA gui: launch={launch_id} MAME executable not configured and '
+            f'not found; set mame_exe in the Core settings', level='error')
+        _end_failed_launch(ctx)
+        error_notify.notify_error(
+            ctx.dialog, S.RUN_START_FAILED, emu_infos.get('name', ''),
+            reason_id=S.REASON_MAME_MISSING)
+        return
+
     emurun_disks = ctx.emulation.emurun.disks or []
     if emurun_disks and len(emurun_disks) > 1:
         select = []
@@ -190,8 +201,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
                     log(
                         f'UMSA gui: could not promote selected CHD: {error}',
                         level='warning')
-
-    exe = emu_infos.get('exe', '') or ''
 
     # A preparation failure is reported here and ends the launch.
     ready = False
