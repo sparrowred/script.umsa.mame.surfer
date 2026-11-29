@@ -5,6 +5,7 @@ them over to ``popup_gamelist``.
 """
 
 import os
+import sqlite3
 import traceback
 from dataclasses import dataclass
 from json import loads
@@ -21,18 +22,20 @@ from umsa_core.game_repository import parse_recommended_games
 from umsa_core.media_files import (
     MEDIA_KINDS,
     art_file_name,
+    is_sid,
     media_kind,
     youtube_video_id,
 )
 from umsa_core.vgm_favorites import favorite_tracks
 from umsa_core.vgm_header import track_member, vgm_track_lengths
 
-from . import error_notify, optional_plugins, progress_call, youtube
+from . import error_notify, optional_plugins, progress_call, sid_playback, youtube
 from . import gamelist as gamelist_workflows
 from . import strings as S
 from .constants import (
     ENTRY_MEDIA_FILE,
     ENTRY_SEARCH,
+    ENTRY_SID,
     ENTRY_VGM_TRACK,
     KIND_MEDIA,
     KIND_VGM_TRACKS,
@@ -72,16 +75,36 @@ def _file_label(set_info, art):
     return f"{set_info['gamename']} ({set_info['swl_name']})"
 
 
+def _sid_entry(ctx, art):
+    """Return the media list entry of a SID row, with its tune count when known."""
+
+    path = sid_playback.relative_sid_path(art)
+    stem = os.path.splitext(os.path.basename(path))[0]
+    try:
+        lengths = ctx.services.ggdb.dats.get_sid_tune(path)
+    except sqlite3.Error as error:
+        xbmc.log(f"UMSA gui: SID tunes could not be read: {error}", xbmc.LOGWARNING)
+        lengths = None
+    name = tr(S.SID_ENTRY, stem, len(lengths)) if lengths else tr(S.SID_ENTRY_PLAIN, stem)
+    return {'name': name, 'id': f"{ENTRY_SID}::{art['art_id']}", 'year': '', 'maker': ''}
+
+
 def _add_media_files(ctx, video, manual, music, extras):
     """Append the media rows of every shown set to their groups.
 
     Only files Kodi can open are listed; the others stay in the database.
+    SID files are listed only with the SID decoder add-on.
     """
 
     groups = {'video': video, 'manual': manual, 'audio': music, 'extra': extras}
+    sidplay = optional_plugins.sidplay_available()
     for machine in ctx.software.info:
         for set_info in machine:
             for art in set_info.get('media', ()):
+                if is_sid(art_file_name(art)):
+                    if sidplay:
+                        music.append(_sid_entry(ctx, art))
+                    continue
                 if media_kind(art_file_name(art)) not in MEDIA_KINDS:
                     continue
                 groups[categorize_art_type(art['type'])].append(

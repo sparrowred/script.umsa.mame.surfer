@@ -81,6 +81,25 @@ def create_vgm_favorite_tables(cursor: sqlite3.Cursor) -> None:
     )
 
 
+def create_sid_favorite_tables(cursor: sqlite3.Cursor) -> None:
+    """Create the ``sid_favorites`` table if it does not exist.
+
+    One row per favourite SID tune: the GameBase64 set, the SID path relative
+    to ``C64Music`` (as in dat.db ``sid_tune``) and the 1-based tune number.
+    """
+
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sid_favorites(
+            set_id         INT NOT NULL,
+            sid_path       TEXT NOT NULL,
+            tune           INT NOT NULL,
+            PRIMARY KEY (set_id, sid_path, tune)
+        )
+        """
+    )
+
+
 class StatusRepository:
     """Play-history and further-media operations on a caller-owned connection.
 
@@ -409,5 +428,58 @@ class StatusRepository:
         cursor = self._conn.cursor()
         try:
             return cursor.execute("SELECT COUNT(*) FROM vgm_favorites").fetchone()[0]
+        finally:
+            cursor.close()
+
+    def toggle_sid_favorite(self, set_id, sid_path, tune) -> bool:
+        """Remove a favourite SID tune, or save it when it is none.
+
+        Returns:
+            ``True`` if the tune is a favourite afterwards.
+        """
+
+        with write_savepoint(self._conn, "umsa_status_write") as cursor:
+            cursor.execute(
+                "DELETE FROM sid_favorites "
+                "WHERE set_id = ? AND sid_path = ? AND tune = ?",
+                (set_id, sid_path, tune),
+            )
+            if cursor.rowcount == 1:
+                return False
+            cursor.execute(
+                "INSERT INTO sid_favorites (set_id, sid_path, tune) VALUES (?, ?, ?)",
+                (set_id, sid_path, tune),
+            )
+            return True
+
+    def get_sid_favorite_tunes(self, set_id, sid_path) -> set:
+        """Return the favourite tune numbers of one SID file of a set."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                "SELECT tune FROM sid_favorites WHERE set_id = ? AND sid_path = ?",
+                (set_id, sid_path),
+            )
+            return {row[0] for row in cursor.fetchall()}
+        finally:
+            cursor.close()
+
+    def get_sid_favorites(self) -> list:
+        """Return the favourite SID tunes as rows ``set_id``, ``sid_path``, ``tune``."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute("SELECT set_id, sid_path, tune FROM sid_favorites")
+            return cursor.fetchall()
+        finally:
+            cursor.close()
+
+    def count_sid_favorites(self) -> int:
+        """Return the number of favourite SID tunes."""
+
+        cursor = self._conn.cursor()
+        try:
+            return cursor.execute("SELECT COUNT(*) FROM sid_favorites").fetchone()[0]
         finally:
             cursor.close()

@@ -15,6 +15,7 @@ VIDEO_EXTENSIONS = ('.mp4', '.mkv', '.avi', '.webm', '.mov')
 AUDIO_EXTENSIONS = ('.mp3', '.ogg', '.flac', '.wav', '.mp2')
 IMAGE_EXTENSIONS = ('.jpg', '.jpeg', '.png', '.gif', '.bmp', '.jfif')
 TEXT_EXTENSIONS = ('.txt', '.htm', '.html')
+SID_EXTENSIONS = ('.sid',)
 MEDIA_KINDS = ('video', 'audio', 'image', 'text', 'pdf')
 
 _HTML_EXTENSIONS = ('.htm', '.html')
@@ -47,6 +48,14 @@ def media_kind(name: str | None) -> str | None:
     if extension == '.pdf':
         return 'pdf'
     return None
+
+
+def is_sid(name: str | None) -> bool:
+    """Return whether a file name is a SID tune file (``.sid``, any case)."""
+
+    if not name:
+        return False
+    return os.path.splitext(name)[1].lower() in SID_EXTENSIONS
 
 
 def art_file_name(art: dict) -> str:

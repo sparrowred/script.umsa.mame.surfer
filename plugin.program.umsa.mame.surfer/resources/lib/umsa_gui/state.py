@@ -34,6 +34,7 @@ class Services:
         abort_wait: Abort-aware wait for long Core loops (``umsa_core.abort.Wait``).
         manual_viewer: ``ProcessRunner`` of the external PDF viewer.
         archive_cache: ``ArchiveCache`` for members of archives Kodi cannot read.
+        sid: ``SidSession``, the SID playback of the window.
     """
 
     ggdb: object = None
@@ -46,6 +47,7 @@ class Services:
     abort_wait: object = None
     manual_viewer: object = None
     archive_cache: object = None
+    sid: object = None
 
 
 @dataclass
@@ -123,6 +125,8 @@ class ListState:
         year_span: ± span of the shown year list.
         favorites_order: Sort order of the favourites list (``FAVORITE_ORDERS``).
         vgm_set: vgmplay set whose tracks the game list shows (``KIND_VGM_TRACKS``).
+        sid_tune: ``SidTune`` whose tunes the game list shows (``KIND_SID_TUNES``).
+        sid_start: Start tune (1-based) of the SID file in ``sid_tune``.
         main_focus: Control to return to when the game list is left.
     """
 
@@ -133,4 +137,6 @@ class ListState:
     year_span: int = 0
     favorites_order: str = FAVORITE_DEFAULT
     vgm_set: object = None
+    sid_tune: object = None
+    sid_start: int = 1
     main_focus: int = SOFTWARE_BUTTON

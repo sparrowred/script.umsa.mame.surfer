@@ -1021,6 +1021,26 @@ msgctxt "#32592"
 msgid "MAME not found - set its path in the settings"
 msgstr ""
 
+msgctxt "#32593"
+msgid "{0} (SID, {1} tunes)"
+msgstr ""
+
+msgctxt "#32594"
+msgid "{0} (SID)"
+msgstr ""
+
+msgctxt "#32595"
+msgid "SID tunes: {0}"
+msgstr ""
+
+msgctxt "#32596"
+msgid "Tune {0}"
+msgstr ""
+
+msgctxt "#32597"
+msgid "Tune {0} (start tune)"
+msgstr ""
+
 msgctxt "#32326"
 msgid "Use {0} from now on?"
 msgstr ""

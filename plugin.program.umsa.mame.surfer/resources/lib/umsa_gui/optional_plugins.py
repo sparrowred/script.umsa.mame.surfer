@@ -1,6 +1,6 @@
 """Optional Kodi plugin bridges.
 
-The PDF reader and the YouTube plugin are optional add-on dependencies: the
+The PDF reader, the YouTube plugin and the SID decoder are optional add-on dependencies: the
 frontend must start when they are missing.
 """
 
@@ -19,6 +19,7 @@ except Exception as error:  # noqa: BLE001 - a broken optional plugin must not s
     play_pdf = None
 
 YOUTUBE_ADDON_ID = "plugin.video.youtube"
+SIDPLAY_ADDON_ID = "audiodecoder.sidplay"
 YOUTUBE_PLAY_URL = f"plugin://{YOUTUBE_ADDON_ID}/play/?video_id={{}}"
 
 
@@ -30,3 +31,13 @@ def youtube_available():
 
     return bool(xbmc.getCondVisibility(
         f"System.HasAddon({YOUTUBE_ADDON_ID}) + System.AddonIsEnabled({YOUTUBE_ADDON_ID})"))
+
+
+def sidplay_available():
+    """Return ``True`` when the SID decoder add-on is installed and enabled.
+
+    Checked at call time, like :func:`youtube_available`.
+    """
+
+    return bool(xbmc.getCondVisibility(
+        f"System.HasAddon({SIDPLAY_ADDON_ID}) + System.AddonIsEnabled({SIDPLAY_ADDON_ID})"))

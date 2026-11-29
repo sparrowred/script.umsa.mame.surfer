@@ -35,6 +35,7 @@ class LaunchCtx:
         on_shutdown: Called once after a shutdown request ended the launch.
         detached: Set when Kodi shut down while the emulator ran; it keeps running.
         keep_video: A video that played before UMSA started is paused, not stopped.
+        stop_sid: Stops a playing SID (and clears its music info).
         refresh_played: Reads the play status of the set again and redraws
             the text list after a recorded run.
         offer_default: Called once after a finished run with the emulator, the
@@ -53,6 +54,7 @@ class LaunchCtx:
     keep_video: bool = False
 
     stop_screensaver: Callable[[], None] = lambda: None
+    stop_sid: Callable[[], None] = lambda: None
     get_screensaver_mode: Callable[[], str] = lambda: SCREENSAVER_MODE_NONE
     set_emulator_running: Callable[[bool], None] = lambda flag: None
     search_snaps: Callable[[dict], Any] = lambda actset: []
@@ -144,6 +146,11 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
                 f'UMSA gui: could not stop VGM before emulator launch: {error}',
                 level='warning')
         ctx.sleep(500)
+
+    try:
+        ctx.stop_sid()
+    except Exception as error:  # noqa: BLE001 - Kodi call; the launch goes on, logged
+        log(f'UMSA gui: could not stop the SID before emulator launch: {error}', level='warning')
 
     try:
         ctx.emu_dialog.create(

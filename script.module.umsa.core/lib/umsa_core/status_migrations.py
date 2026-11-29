@@ -14,11 +14,12 @@ from .history_repository import create_filter_usage_tables, create_history_table
 from .sqlite import write_savepoint
 from .status_repository import (
     create_favorite_tables,
+    create_sid_favorite_tables,
     create_status_tables,
     create_vgm_favorite_tables,
 )
 
-CURRENT_VERSION = 5
+CURRENT_VERSION = 6
 
 
 def _apply_version_1(connection: sqlite3.Connection) -> None:
@@ -82,6 +83,17 @@ def _apply_version_5(connection: sqlite3.Connection) -> None:
         cursor.close()
 
 
+def _apply_version_6(connection: sqlite3.Connection) -> None:
+    """Add the ``sid_favorites`` table."""
+
+    cursor = connection.cursor()
+    try:
+        create_sid_favorite_tables(cursor)
+        cursor.execute("PRAGMA user_version = 6")
+    finally:
+        cursor.close()
+
+
 def apply_migrations(connection: sqlite3.Connection) -> int:
     """Migrate ``status.db`` up to :data:`CURRENT_VERSION` and return the version.
 
@@ -116,6 +128,7 @@ def apply_migrations(connection: sqlite3.Connection) -> int:
         _apply_version_3,
         _apply_version_4,
         _apply_version_5,
+        _apply_version_6,
     )
     for step in steps[version:]:
         with write_savepoint(connection, "umsa_status_migration"):

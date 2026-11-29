@@ -19,7 +19,7 @@ from umsa_core import (
     resolve_artwork_path,
 )
 from umsa_core.dat_parser import DAT_HISTORY, INFO_WIP_LABELS, split_info_text
-from umsa_core.media_files import MEDIA_KINDS, art_file_name, media_kind
+from umsa_core.media_files import MEDIA_KINDS, art_file_name, is_sid, media_kind
 
 from . import error_notify, media_list, menu, optional_plugins
 from . import strings as S
@@ -165,6 +165,7 @@ def create_artworklist(ctx):
     vid = 0
     man = 0
     other = 0
+    sidplay = optional_plugins.sidplay_available()
 
     for machine in ctx.software.info:
         for set_info in machine:
@@ -202,7 +203,8 @@ def create_artworklist(ctx):
                     )
                 elif art_category in MEDIA_CATEGORIES:
                     set_info['media'].append(art)
-                    shown = media_kind(art_file_name(art)) in MEDIA_KINDS
+                    shown = (media_kind(art_file_name(art)) in MEDIA_KINDS
+                             or (sidplay and is_sid(art_file_name(art))))
                     if art_category == 'video':
                         # the automatic video on selection plays the first one;
                         # its row lets the cache modes copy it first

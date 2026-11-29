@@ -35,6 +35,7 @@ from . import (
     media_list,
     optional_plugins,
     progress_call,
+    sid_playback,
     software_selector,
     youtube,
 )
@@ -54,11 +55,14 @@ from .constants import (
     ENTRY_MEDIA_FILE,
     ENTRY_SEARCH,
     ENTRY_SERIES,
+    ENTRY_SID,
+    ENTRY_SID_TUNE,
     ENTRY_VGM_TRACK,
     GAME_LIST,
     KIND_MACHINES,
     KIND_MEDIA,
     KIND_SELECT,
+    KIND_SID_TUNES,
     KIND_VGM_TRACKS,
     LISTMODE_MENU,
     M_ALLEMUS,
@@ -106,6 +110,7 @@ class GamelistActionsCtx:
         gamelist: Context of the game list, which an entry leads to.
         artwork: Context of the artwork presenter, which an entry leads to.
         selector: Context of the software selector, which an entry leads to.
+        sid: Context of the SID playback, which a SID entry leads to.
     """
 
     view: object = None
@@ -119,6 +124,7 @@ class GamelistActionsCtx:
     gamelist: object = None
     artwork: object = None
     selector: object = None
+    sid: object = None
 
 
 def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch per list kind and click target
@@ -213,10 +219,14 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
             _play_vgm_track(ctx, set_name, int(list_id))
         except Exception as error:  # noqa: BLE001 - reported to the user
             _report(ctx, S.VGM_FAILED, f'VGM {set_name}:{list_id}', error)
+    elif kind == KIND_SID_TUNES and what == ENTRY_SID_TUNE:
+        sid_playback.play_sid_tune(ctx.sid, int(list_id))
     elif kind == KIND_MEDIA:
         extension = os.path.splitext(list_id)[1].lower()
         if what == ENTRY_MEDIA_FILE:
             open_media_file(ctx, int(list_id), select_label)
+        elif what == ENTRY_SID:
+            open_sid_file(ctx, int(list_id))
         elif extension == '.zip':
             emulator_setup.marp_replayer(ctx.emulator, dl_file=list_id, set_name=what)
         elif what == "vgm":
@@ -316,6 +326,9 @@ def _play_vgm_track(ctx, set_name, track):
         FileNotFoundError: The zip of the set is missing.
     """
 
+    if ctx.services.sid is not None and ctx.services.sid.active:
+        log("UMSA gui: VGM start refused, a SID plays", level='debug')
+        return
     vgm_zipfile = media_list.vgm_archive(ctx.services.emulation, set_name)
     xbmc.log(f"UMSA gui: get vgmfile - {vgm_zipfile}")
     member = track_member(vgm_zipfile, track)
@@ -436,6 +449,47 @@ def open_media_file(ctx, art_id, label):
         _report(ctx, S.MEDIA_FILE_FAILED, f'media file {art_id}', error)
 
 
+def _sid_file(ctx, art, set_info):
+    """Return the local path of the SID file of a media row.
+
+    With a media cache mode other than *needed* the file is copied first,
+    behind the progress dialog.
+
+    Raises:
+        LookupError: The file of the row cannot be located.
+        CallCancelled: The user cancelled the copy.
+    """
+
+    roots = ctx.settings.artwork_source_roots()
+    cache = ctx.services.archive_cache
+    if cache is not None and cache.mode != MEDIA_CACHE_NEEDED:
+        path = progress_call.call_with_progress(
+            ctx.services, S.CHOOSE_MEDIA, S.LOADING,
+            lambda: local_media_path(art, set_info, roots, cache))
+    else:
+        path = resolve_artwork_path(art, set_info, roots)
+    if not path:
+        raise LookupError(f"file of media row {art['art_id']}")
+    return path
+
+
+def open_sid_file(ctx, art_id):
+    """Open the SID media row ``art_id``: show the tune list of its file.
+
+    A failure is reported with one notification; a cancelled copy stays silent.
+    """
+
+    try:
+        art, set_info = _find_media_row(ctx, art_id)
+        sid_playback.open_sid(ctx.sid, art, set_info, _sid_file(ctx, art, set_info))
+    except CallCancelled:
+        log('UMSA gui: SID file copy cancelled', level='debug')
+    except ShutdownRequested:
+        log('UMSA gui: SID file copy stopped by Kodi shutdown')
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        _report(ctx, S.MEDIA_FILE_FAILED, f'SID file {art_id}', error)
+
+
 def open_manual(ctx, path):
     """Open a PDF manual.
 
@@ -495,6 +549,11 @@ def gamelist_context(ctx):
             media_list.toggle_vgm_track_favorite(ctx.gamelist.media, int(list_id))
         except Exception as error:  # noqa: BLE001 - reported to the user
             _report(ctx, S.FAVORITE_FAILED, f'VGM favourite {list_id}', error)
+    elif what == ENTRY_SID_TUNE:
+        try:
+            sid_playback.toggle_sid_tune_favorite(ctx.sid, int(list_id))
+        except Exception as error:  # noqa: BLE001 - reported to the user
+            _report(ctx, S.FAVORITE_FAILED, f'SID favourite {list_id}', error)
     elif what == "emu_conn":
         if ctx.services.dialog.yesno(
                 tr(S.EMU_TITLE, label), tr(S.EMU_WHAT_TO_DO),
@@ -541,7 +600,7 @@ def delete_favorite(ctx, set_id, label):
 def on_gamelist_action(ctx, action_id):
     """Handle a key on the game list.
 
-    OK runs the entry, left goes back (the VGM track list to the media list,
+    OK runs the entry, left goes back (the VGM track and SID tune lists to the media list,
     every other list to the list-mode submenu), the context key opens the
     context actions, scrolling shows the entry and reloads it once the list
     settled.
@@ -550,7 +609,7 @@ def on_gamelist_action(ctx, action_id):
     if action_id in ACTION_ENTER:
         gamelist_click(ctx)
     elif action_id in ACTION_MOVEMENT_LEFT:
-        if ctx.listing.gamelist_kind == KIND_VGM_TRACKS:
+        if ctx.listing.gamelist_kind in (KIND_VGM_TRACKS, KIND_SID_TUNES):
             media_list.choose_media(ctx.gamelist.media)
         else:
             ctx.view.setFocus(ctx.view.getControl(LISTMODE_MENU))

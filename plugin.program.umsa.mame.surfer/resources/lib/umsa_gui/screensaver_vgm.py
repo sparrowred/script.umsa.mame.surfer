@@ -174,13 +174,20 @@ def apply_music_info_setting(ctx):
     """
 
     emulation = ctx.services.emulation
-    vgm_playing = emulation is not None and (emulation.playvgm or emulation.playrandomvgm)
+    vgm_playing = ((emulation is not None and (emulation.playvgm or emulation.playrandomvgm))
+                   or _sid_plays(ctx))
     try:
         control = ctx.view.getControl(MUSIC_INFO)
         control.setVisibleCondition(
             _music_condition(ctx, 'True' if vgm_playing else 'Player.HasAudio'))
     except Exception as error:  # noqa: BLE001 - Kodi label that only shows music info
         xbmc.log(f"UMSA gui: could not apply the music info setting: {error}", xbmc.LOGDEBUG)
+
+
+def _sid_plays(ctx):
+    """Return whether the SID session of the window plays."""
+
+    return ctx.services.sid is not None and ctx.services.sid.active
 
 
 def hide_vgm_info(ctx):
@@ -224,9 +231,10 @@ def choose_random_vgm(ctx):
 
 
 def start_random_vgm(ctx, mode=VGM_MODE_ALL):
-    """Start the random VGM playback in ``mode``; False when something plays already."""
+    """Start the random VGM playback in ``mode``; False when a VGM or SID plays already."""
 
-    if ctx.services.emulation.playvgm or ctx.services.emulation.playrandomvgm:
+    if (ctx.services.emulation.playvgm or ctx.services.emulation.playrandomvgm
+            or _sid_plays(ctx)):
         return False
     show_vgm_info(ctx, tr(S.VGM_RANDOM_STARTING))
     # the check above is no lock: Emulation refuses a start that lost the race
@@ -238,9 +246,32 @@ def start_random_vgm(ctx, mode=VGM_MODE_ALL):
     return False
 
 
+def _handle_sid_action(ctx, action):
+    """Run a control action of the screensaver on the playing SID.
+
+    ``favorite`` does nothing (a single tune has no random playback) and a
+    random start is refused.
+    """
+
+    sid = ctx.services.sid
+    if action == VGM_ACTION_STOP:
+        sid.stop()
+        clear_vgm_info()
+    elif action == VGM_ACTION_NEXT:
+        sid.next()
+    elif action == VGM_ACTION_VOLUME_UP:
+        xbmc.executebuiltin('Action(VolumeUp)')
+    elif action == VGM_ACTION_VOLUME_DOWN:
+        xbmc.executebuiltin('Action(VolumeDown)')
+
+
 def handle_vgm_action(ctx, action):
     """Run a VGM control action requested by another add-on."""
 
+    if _sid_plays(ctx):
+        xbmc.log(f"UMSA gui: SID action from screensaver: {action}", xbmc.LOGDEBUG)
+        _handle_sid_action(ctx, action)
+        return
     if action == VGM_ACTION_START_RANDOM:
         # the screensaver asks for music ("." without a running VGM)
         if is_emulator_running():
