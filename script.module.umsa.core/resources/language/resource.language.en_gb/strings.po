@@ -180,7 +180,7 @@ msgid "Retry legacy import"
 msgstr ""
 
 msgctxt "#30200"
-msgid "The MAME program (mame or mame.exe). Required to start games."
+msgid "The MAME program (mame or mame.exe). Empty: UMSA looks for mame in the PATH; without MAME, games start in Kodi RetroPlayer."
 msgstr ""
 
 msgctxt "#30201"

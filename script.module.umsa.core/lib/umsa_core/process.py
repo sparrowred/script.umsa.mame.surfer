@@ -99,8 +99,9 @@ def launch_popen(command: ProcessCommand, cwd: WorkingDirectory | None,
     Every ``OSError`` of ``Popen`` becomes a ``ProcessLaunchError`` whose
     ``reason`` tells a missing working directory, a missing program and a
     missing permission apart. An empty program is reported as
-    ``LAUNCH_PROGRAM_MISSING`` without starting anything. ``hide_console``: on Windows no console window
-    for a console program (flags are OR-ed into ``creationflags``).
+    ``LAUNCH_PROGRAM_MISSING`` without starting anything. ``hide_console``:
+    on Windows no console window for a console program (flags are OR-ed
+    into ``creationflags``).
     """
 
     if cwd and not os.path.isdir(cwd):

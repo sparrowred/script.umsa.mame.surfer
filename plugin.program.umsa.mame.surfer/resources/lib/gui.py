@@ -20,6 +20,7 @@ from umsa_core import ShutdownRequested, set_log
 from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.emulation import Emulation
+from umsa_core.emulator_choice import MAME_EMULATOR, auto_emulator
 from umsa_core.scans import Scans
 from umsa_core.settings import EmulationPaths
 from umsa_core.window_properties import (
@@ -520,7 +521,10 @@ class UMSA(xbmcgui.WindowXML):
             return
 
         if control_id in (SOFTWARE_BUTTON, SET_LIST, SYSTEM_WRAPLIST):
-            self.run_emulator({'exe': "mame", 'name': "MAME"})
+            emulator = auto_emulator(bool(self.settings.mame_exe))
+            if emulator['exe'] != MAME_EMULATOR['exe']:
+                xbmc.log("UMSA gui: no MAME executable found, starting Kodi RetroPlayer")
+            self.run_emulator(emulator)
             return
 
         selected = self.getControl(control_id).getSelectedItem()

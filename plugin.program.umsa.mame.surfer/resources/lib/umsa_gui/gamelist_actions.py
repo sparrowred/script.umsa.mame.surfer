@@ -21,6 +21,7 @@ from umsa_core import (
 from umsa_core.artwork import archive_location, resolve_artwork_path
 from umsa_core.background_call import CallCancelled
 from umsa_core.emulation import format_vgm_title
+from umsa_core.emulator_choice import MAME_EMULATOR, RETROPLAYER_EMULATOR
 from umsa_core.game_labels import split_gamename
 from umsa_core.media_files import art_file_name, media_kind, read_text
 from umsa_core.support import marp_search
@@ -77,8 +78,8 @@ from .strings import tr
 
 # emulators started by the action rows of the machine list
 ACTION_EMULATORS = {
-    ACTION_START_MAME: {'name': "MAME", 'exe': "mame"},
-    ACTION_START_KODI: {'name': "Retroplayer", 'exe': "kodi"},
+    ACTION_START_MAME: MAME_EMULATOR,
+    ACTION_START_KODI: RETROPLAYER_EMULATOR,
     ACTION_START_EXODOS: {'name': "eXoDOS", 'exe': "exodos"},
     ACTION_START_EXODOS_ALT: {'name': "exoDOS Alternate", 'exe': "exodos_alt"},
 }

@@ -59,7 +59,7 @@ class FrontendSettings:
     def apply(self, core: SharedSettings, emu: EmulationPaths) -> None:
         """Take over the UMSA settings and the values derived from them."""
 
-        self.mame_exe = core.mame_exe
+        self.mame_exe = emu.mame_exe
         self.mameini = emu.mame_ini
         self.mame_dir = emu.mame_working_dir
         self.chdman_exe = emu.chdman_exe

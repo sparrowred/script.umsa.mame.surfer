@@ -47,7 +47,8 @@ Parts of the code have been developed with assistance from large language models
 
 ### Requirements
 
-- Installation of [MAME](https://mamedev.org) and [Kodi](https://kodi.tv) 20 (Nexus) or newer
+- Installation of [Kodi](https://kodi.tv) 20 (Nexus) or newer
+- [MAME](https://mamedev.org) is optional: UMSA uses the program set in the settings or finds `mame` in the PATH. Without MAME, games start in Kodi RetroPlayer (needs a libretro core installed in Kodi).
 - MAME support files for additional information, like [MAME History](https://www.arcade-history.com/index.php?page=download), [Mameinfo](https://mashinfo.github.io/mameinfo) and [Progetto-Snaps DAT](https://www.progettosnaps.net/support/) files
 - MAME artwork files, see [Progetto-Snaps](https://www.progettosnaps.net)  
   (the white and empty system boxes are filled with cabinets for example)

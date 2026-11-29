@@ -6,6 +6,7 @@ the getters and the file checks, so this module needs no Kodi.
 """
 
 import os
+import shutil
 from dataclasses import dataclass, fields
 
 from .artwork import cabinet_dir
@@ -172,6 +173,18 @@ def _is_macos(platform):
     return platform.lower().startswith(("darwin", "macos"))
 
 
+def resolve_mame_exe(mame_exe, *, platform, isfile=os.path.isfile,
+                     which=shutil.which):
+    """Return the MAME executable: configured and existing, else from the PATH, else ``''``."""
+
+    if mame_exe:
+        if isfile(mame_exe):
+            return mame_exe
+        log(f"UMSA settings: configured MAME {mame_exe} does not exist, searching the PATH",
+            level="warning")
+    return which("mame.exe" if _is_windows(platform) else "mame") or ""
+
+
 def resolve_mame_setup(mame_exe, mame_ini="", working_dir="", *,
                        platform, home, isfile=os.path.isfile):
     """Return ``(mame_ini, working_dir)`` MAME is started with.
@@ -224,8 +237,13 @@ def resolve_chdman(chdman_exe, mame_exe, *, platform, isfile=os.path.isfile):
 
 @dataclass
 class EmulationPaths:
-    """Effective emulator paths and the Batocera folder mapping."""
+    """Effective emulator paths and the Batocera folder mapping.
 
+    Attributes:
+        mame_exe: Resolved MAME executable, ``''`` when there is none.
+    """
+
+    mame_exe: str
     mame_ini: str
     mame_working_dir: str
     chdman_exe: str
@@ -235,17 +253,20 @@ class EmulationPaths:
 
     @classmethod
     def from_core(cls, core: SharedSettings, platform: str, home: str = "",
-                  isfile=os.path.isfile) -> "EmulationPaths":
+                  isfile=os.path.isfile, which=shutil.which) -> "EmulationPaths":
         """Resolve the MAME and chdman paths and read the Batocera mapping."""
 
+        mame_exe = resolve_mame_exe(
+            core.mame_exe, platform=platform, isfile=isfile, which=which)
         mame_ini, working_dir = resolve_mame_setup(
-            core.mame_exe, core.mame_ini, core.mame_working_dir,
+            mame_exe, core.mame_ini, core.mame_working_dir,
             platform=platform, home=home, isfile=isfile)
         return cls(
+            mame_exe=mame_exe,
             mame_ini=mame_ini,
             mame_working_dir=working_dir,
             chdman_exe=resolve_chdman(
-                core.chdman_exe, core.mame_exe, platform=platform, isfile=isfile),
+                core.chdman_exe, mame_exe, platform=platform, isfile=isfile),
             nonmame=core.nonmame,
             cab_path=cabinet_dir(core.artwork_roots()),
             batomame=load_batocera_mapping(),
