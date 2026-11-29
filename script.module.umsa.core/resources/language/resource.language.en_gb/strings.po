@@ -159,6 +159,10 @@ msgctxt "#30127"
 msgid "Media cache size (MB)"
 msgstr ""
 
+msgctxt "#30128"
+msgid "Use the media cache"
+msgstr ""
+
 msgctxt "#30130"
 msgid "Clean up status database"
 msgstr ""
@@ -284,7 +288,11 @@ msgid "Copy the ROMs and CHDs of every started game into the ROM temp folder and
 msgstr ""
 
 msgctxt "#30227"
-msgid "Images, manuals and videos stored in archives are extracted into Kodi's temp folder when needed. Above this size the oldest files are deleted."
+msgid "Size of the media cache in Kodi's temp folder. Above this size the oldest files are deleted."
+msgstr ""
+
+msgctxt "#30228"
+msgid "Only when needed: only archive members Kodi cannot read. Archives: every file inside an archive. Always: archive members and single files - for artwork on a slow network share. Images are copied in the background the first time they are shown; videos, manuals and extras before they open."
 msgstr ""
 
 msgctxt "#30230"
@@ -329,6 +337,18 @@ msgstr ""
 
 msgctxt "#30312"
 msgid "Japan"
+msgstr ""
+
+msgctxt "#30313"
+msgid "Only when needed"
+msgstr ""
+
+msgctxt "#30314"
+msgid "Archives"
+msgstr ""
+
+msgctxt "#30315"
+msgid "Always"
 msgstr ""
 
 msgctxt "#30400"

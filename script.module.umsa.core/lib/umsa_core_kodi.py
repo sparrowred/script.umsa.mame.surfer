@@ -142,7 +142,7 @@ def get_core_settings() -> SharedSettings:
 def get_archive_cache(settings: Optional[SharedSettings] = None) -> ArchiveCache:
     """Return the archive cache in Kodi's temp folder.
 
-    The size limit is the setting ``media_cache_mb``; ``settings`` defaults to
+    The size limit is the setting ``media_cache_mb``, the mode ``media_cache_mode``; ``settings`` defaults to
     :func:`get_core_settings`. The cache knows whether this Kodi reads ZIP64
     archives. The caller closes the cache (``close()``).
     """
@@ -151,7 +151,8 @@ def get_archive_cache(settings: Optional[SharedSettings] = None) -> ArchiveCache
         settings = get_core_settings()
     return ArchiveCache(
         xbmcvfs.translatePath(MEDIA_CACHE_DIR), settings.media_cache_mb * 2**20,
-        kodi_reads_zip64=kodi_major_version() >= FIRST_KODI_WITH_ZIP64)
+        kodi_reads_zip64=kodi_major_version() >= FIRST_KODI_WITH_ZIP64,
+        mode=settings.media_cache_mode)
 
 
 def kodi_major_version() -> int:

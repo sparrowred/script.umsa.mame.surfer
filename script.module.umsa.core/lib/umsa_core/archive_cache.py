@@ -1,7 +1,9 @@
-"""Cache of archive members extracted into a size-limited folder.
+"""Cache of archive members and single files copied into a size-limited folder.
 
 Kodi before 22 cannot read ZIP64 archives, and no Kodi plays or opens every member.
-:class:`ArchiveCache` extracts such members on demand and reuses them;
+:class:`ArchiveCache` extracts such members on demand and reuses them; depending
+on its mode it also serves readable members and single files from the cache
+(artwork on a slow network share), copying them in the background or on demand.
 :func:`kodi_reads_zip` tells whether Kodi's ``zip://`` can read an archive.
 """
 
@@ -15,11 +17,27 @@ import threading
 import time
 import uuid
 import zipfile
-from collections import OrderedDict
+from collections import OrderedDict, deque
 
 from .logging import log
 
 PART_SUFFIX = ".part"
+
+# Values of the setting ``media_cache_mode``.
+MEDIA_CACHE_NEEDED = 0
+MEDIA_CACHE_ARCHIVES = 1
+MEDIA_CACHE_ALWAYS = 2
+MEDIA_CACHE_MODES = (MEDIA_CACHE_NEEDED, MEDIA_CACHE_ARCHIVES, MEDIA_CACHE_ALWAYS)
+
+# The stat of a source file (or that it is missing) is remembered this long, so
+# showing a software again does not stat a network share again.
+STAT_MEMO_SECONDS = 600
+
+# Pending background copies; further requests are dropped.
+WARM_QUEUE_MAX = 200
+
+# close() waits at most this long for the background worker.
+CLOSE_JOIN_SECONDS = 0.5
 
 # A .part file older than this is the leftover of a killed extraction.
 STALE_PART_SECONDS = 3600
@@ -37,33 +55,51 @@ _ZIP64_LOCATOR_SIZE = 20
 
 _MAX_OPEN_ARCHIVES = 2
 _MAX_MEMO = 64
+_MAX_STAT_MEMO = 512
 
 _kodi_reads_memo: dict[tuple, bool] = {}
 
 
 class ArchiveCache:
-    """Extract archive members into a size-limited folder and reuse them.
+    """Copy archive members and single files into a size-limited folder and reuse them.
 
     The folder may be shared by several processes (frontend and screensaver);
     files are published with an atomic rename and a failed delete is ignored.
     ``kodi_reads_zip64`` tells callers whether the running Kodi reads ZIP64
-    archives through ``zip://`` (Kodi 22 and later).
+    archives through ``zip://`` (Kodi 22 and later); ``mode`` is one of the
+    ``MEDIA_CACHE_*`` values and tells the artwork resolver what to serve from
+    the cache.
     """
 
     def __init__(self, cache_dir, max_bytes, keep_recent_s=600, clock=time.time,
-                 kodi_reads_zip64=False) -> None:
+                 kodi_reads_zip64=False, mode=MEDIA_CACHE_NEEDED) -> None:
         self._cache_dir = cache_dir
         self._max_bytes = max_bytes
         self._keep_recent_s = keep_recent_s
         self._clock = clock
         self._kodi_reads_zip64 = kodi_reads_zip64
+        self._mode = mode
         self._lock = threading.Lock()
         self._archives: OrderedDict = OrderedDict()
+        self._stat_lock = threading.Lock()
+        self._stat_memo: dict[str, tuple] = {}
+        self._warm_cond = threading.Condition()
+        self._pending: deque = deque()
+        self._queued: set = set()
+        self._worker: threading.Thread | None = None
+        # open archives of the background worker, touched only by its thread
+        self._worker_archives: OrderedDict = OrderedDict()
+        self._stopped = False
 
     @property
     def kodi_reads_zip64(self) -> bool:
         """Whether the running Kodi reads ZIP64 archives through ``zip://``."""
         return self._kodi_reads_zip64
+
+    @property
+    def mode(self) -> int:
+        """The ``MEDIA_CACHE_*`` mode."""
+        return self._mode
 
     def extract(self, archive_path, member) -> str:
         """Return the path of ``member`` extracted from ``archive_path``.
@@ -78,36 +114,86 @@ class ArchiveCache:
             zipfile.BadZipFile: The archive is damaged.
         """
 
-        stat = os.stat(archive_path)
-        key = (os.path.realpath(archive_path), stat.st_size, stat.st_mtime_ns)
-        digest = hashlib.sha1(
-            f"{key[0]}\0{key[1]}\0{key[2]}\0{member}".encode("utf-8", errors="replace")
-        ).hexdigest()[:32]
-        target = os.path.join(self._cache_dir, digest + os.path.splitext(member)[1].lower())
+        return self._extract(archive_path, member, background=False)
 
-        if os.path.isfile(target):
-            now = self._clock()
-            try:
-                os.utime(target, (now, now))
-            except OSError as error:
-                log(f"UMSA archive cache: cannot touch {target}: {error}", level="debug")
+    def _extract(self, archive_path, member, background) -> str:
+        """Extract ``member``; the background worker uses archive handles of its own.
+
+        So an extraction for the user never waits for a background copy.
+        """
+
+        key = _key_of(archive_path, os.stat(archive_path))
+        target = self._target(key, member)
+        if self._reuse(target):
             return target
 
-        os.makedirs(self._cache_dir, exist_ok=True)
-        part = f"{target}.{os.getpid()}.{uuid.uuid4().hex[:8]}{PART_SUFFIX}"
-        done = False
-        try:
+        def write(part):
+            if background:
+                archive = _open_archive(self._worker_archives, archive_path, key)
+                _copy_member(archive, member, part)
+                return
             with self._lock:
-                archive = self._open_archive(archive_path, key)
-                with archive.open(member) as source, open(part, "wb") as destination:
-                    shutil.copyfileobj(source, destination)
-            os.replace(part, target)
-            done = True
-        finally:
-            if not done:
-                _remove_quietly(part)
-        self.prune()
+                archive = _open_archive(self._archives, archive_path, key)
+                _copy_member(archive, member, part)
+
+        self._fill(target, write)
         return target
+
+    def copy_file(self, path) -> str:
+        """Return the path of the cached copy of the single file ``path``.
+
+        Named like :meth:`extract` (path, size and modification time), so a
+        changed file is copied again.
+
+        Raises:
+            OSError: The file or the cache folder cannot be used.
+        """
+
+        key = _key_of(path, os.stat(path))
+        target = self._target(key, "", path)
+        if self._reuse(target):
+            return target
+        self._fill(target, lambda part: shutil.copyfile(path, part))
+        return target
+
+    def cached(self, path, member=None) -> str | None:
+        """Return the cached copy of a file or member, ``None`` if there is none.
+
+        Never copies. The cached copy is touched like in :meth:`extract`. The
+        stat of ``path`` is remembered for ``STAT_MEMO_SECONDS``.
+        """
+
+        key = self._source_key(path)
+        if key is None:
+            return None
+        target = self._target(key, member or "", member or path)
+        return target if self._reuse(target) else None
+
+    def warm(self, path, member=None) -> None:
+        """Queue a background copy of a file or member; never raises, never blocks.
+
+        One daemon worker per cache copies in the order of the calls. A request
+        for something already pending is ignored, and so is one that finds the
+        queue full, the cache closed or a source that is missing (the stat is
+        remembered, see :meth:`cached`).
+        """
+
+        if self._source_key(path) is None:
+            return
+        item = (path, member)
+        with self._warm_cond:
+            if self._stopped or item in self._queued:
+                return
+            if len(self._pending) >= WARM_QUEUE_MAX:
+                log(f"UMSA archive cache: warm queue full, dropped {path}", level="debug")
+                return
+            self._queued.add(item)
+            self._pending.append(item)
+            if self._worker is None:
+                self._worker = threading.Thread(
+                    target=self._warm_loop, name="umsa-cache-warm", daemon=True)
+                self._worker.start()
+            self._warm_cond.notify()
 
     def prune(self) -> int:
         """Delete old files until the folder is within the size limit.
@@ -154,26 +240,156 @@ class ArchiveCache:
         return removed
 
     def close(self) -> None:
-        """Close the open archive handles."""
+        """Stop the background worker and close the open archive handles.
 
-        with self._lock:
-            for archive in self._archives.values():
-                archive.close()
-            self._archives.clear()
+        Does not wait for a copy in progress: it finishes on its daemon thread
+        and leaves at most a ``.part`` file that :meth:`prune` removes later.
+        """
 
-    def _open_archive(self, archive_path, key):
-        """Return the open ``ZipFile`` of an archive; the caller holds the lock."""
+        with self._warm_cond:
+            self._stopped = True
+            self._pending.clear()
+            self._queued.clear()
+            worker = self._worker
+            self._warm_cond.notify_all()
+        if worker is not None and worker is not threading.current_thread():
+            worker.join(CLOSE_JOIN_SECONDS)
+        if not self._lock.acquire(timeout=CLOSE_JOIN_SECONDS):
+            log("UMSA archive cache: extraction in progress, archives stay open",
+                level="debug")
+            return
+        try:
+            _close_all(self._archives)
+        finally:
+            self._lock.release()
 
-        archive = self._archives.get(key)
-        if archive is not None:
-            self._archives.move_to_end(key)
-            return archive
-        archive = zipfile.ZipFile(archive_path, "r")
-        self._archives[key] = archive
-        while len(self._archives) > _MAX_OPEN_ARCHIVES:
-            _key, oldest = self._archives.popitem(last=False)
-            oldest.close()
+    def _target(self, key, member, name=None) -> str:
+        """Return the cache path of a source ``key`` and ``member`` ('' for a file).
+
+        The extension comes from ``name`` (default ``member``).
+        """
+
+        digest = hashlib.sha1(
+            f"{key[0]}\0{key[1]}\0{key[2]}\0{member}".encode("utf-8", errors="replace")
+        ).hexdigest()[:32]
+        extension = os.path.splitext(member if name is None else name)[1].lower()
+        return os.path.join(self._cache_dir, digest + extension)
+
+    def _reuse(self, target) -> bool:
+        """Return whether ``target`` exists; refresh its modification time."""
+
+        if not os.path.isfile(target):
+            return False
+        now = self._clock()
+        try:
+            os.utime(target, (now, now))
+        except OSError as error:
+            log(f"UMSA archive cache: cannot touch {target}: {error}", level="debug")
+        return True
+
+    def _fill(self, target, write) -> None:
+        """Create ``target`` through ``write(part)``, publish it atomically, then prune."""
+
+        os.makedirs(self._cache_dir, exist_ok=True)
+        part = f"{target}.{os.getpid()}.{uuid.uuid4().hex[:8]}{PART_SUFFIX}"
+        done = False
+        try:
+            write(part)
+            os.replace(part, target)
+            done = True
+        finally:
+            if not done:
+                _remove_quietly(part)
+        self.prune()
+
+    def _source_key(self, path):
+        """Return ``(abspath, size, mtime_ns)`` of ``path``, ``None`` if it cannot be read.
+
+        Both results are remembered for ``STAT_MEMO_SECONDS``.
+        """
+
+        now = time.monotonic()
+        with self._stat_lock:
+            entry = self._stat_memo.get(path)
+            if entry is not None and now - entry[0] < STAT_MEMO_SECONDS:
+                return entry[1]
+        try:
+            key = _key_of(path, os.stat(path))
+        except OSError:
+            key = None
+        with self._stat_lock:
+            if len(self._stat_memo) >= _MAX_STAT_MEMO:
+                self._stat_memo.clear()
+            self._stat_memo[path] = (now, key)
+        return key
+
+    def _warm_loop(self) -> None:
+        """Copy the queued items one by one until the cache is closed."""
+
+        while True:
+            with self._warm_cond:
+                while not self._pending and not self._stopped:
+                    self._warm_cond.wait()
+                if self._stopped:
+                    _close_all(self._worker_archives)
+                    return
+                item = self._pending.popleft()
+            path, member = item
+            try:
+                if member is None:
+                    self.copy_file(path)
+                else:
+                    self._extract(path, member, background=True)
+            except Exception as error:  # noqa: BLE001 - a background copy must never kill the worker
+                log(f"UMSA archive cache: background copy of {path} failed: {error}",
+                    level="debug")
+            finally:
+                with self._warm_cond:
+                    self._queued.discard(item)
+
+
+
+def _key_of(path, stat) -> tuple:
+    """Return the cache key of a source: absolute path, size and mtime.
+
+    ``abspath``, not ``realpath``: ``realpath`` runs one ``lstat`` per path
+    component, a network round trip each on a share.
+    """
+
+    return (os.path.abspath(path), stat.st_size, stat.st_mtime_ns)
+
+
+def _open_archive(archives, archive_path, key):
+    """Return the open ``ZipFile`` of an archive from the LRU ``archives``.
+
+    The caller makes sure only one thread uses ``archives`` at a time.
+    """
+
+    archive = archives.get(key)
+    if archive is not None:
+        archives.move_to_end(key)
         return archive
+    archive = zipfile.ZipFile(archive_path, "r")
+    archives[key] = archive
+    while len(archives) > _MAX_OPEN_ARCHIVES:
+        _key, oldest = archives.popitem(last=False)
+        oldest.close()
+    return archive
+
+
+def _copy_member(archive, member, part) -> None:
+    """Write ``member`` of the open ``archive`` to the file ``part``."""
+
+    with archive.open(member) as source, open(part, "wb") as destination:
+        shutil.copyfileobj(source, destination)
+
+
+def _close_all(archives) -> None:
+    """Close and forget every archive of the LRU ``archives``."""
+
+    for archive in archives.values():
+        archive.close()
+    archives.clear()
 
 
 def _remove_quietly(path) -> bool:

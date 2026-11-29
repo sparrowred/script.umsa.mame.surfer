@@ -9,6 +9,12 @@ import os
 import shutil
 from dataclasses import dataclass, fields
 
+from .archive_cache import (  # noqa: F401 - the MEDIA_CACHE_* constants are part of this module's API
+    MEDIA_CACHE_ALWAYS,
+    MEDIA_CACHE_ARCHIVES,
+    MEDIA_CACHE_MODES,
+    MEDIA_CACHE_NEEDED,
+)
 from .artwork import cabinet_dir
 from .logging import log
 from .paths import load_batocera_mapping
@@ -67,6 +73,7 @@ class SharedSettings:
     vgm_show_machine_list: bool = False
     vgm_max_duration: int = 180
     vgm_intro_duration: int = 0
+    media_cache_mode: int = MEDIA_CACHE_NEEDED
     media_cache_mb: int = 1024
     # Frontend
     pref_country: str = "USA"
@@ -108,6 +115,8 @@ class SharedSettings:
             values["vgm_max_duration"] = defaults.vgm_max_duration
         if not 0 <= values["vgm_intro_duration"] <= 30:
             values["vgm_intro_duration"] = defaults.vgm_intro_duration
+        if values["media_cache_mode"] not in MEDIA_CACHE_MODES:
+            values["media_cache_mode"] = defaults.media_cache_mode
         if not 100 <= values["media_cache_mb"] <= 20000:
             values["media_cache_mb"] = defaults.media_cache_mb
         if values["pref_country"] not in COUNTRIES:

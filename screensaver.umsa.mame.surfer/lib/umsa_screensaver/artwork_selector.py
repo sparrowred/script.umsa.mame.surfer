@@ -5,7 +5,7 @@ artwork row. No Kodi controls are touched.
 """
 
 from umsa_core import check_image_aspect, get_machine_artwork_path, resolve_artwork_path
-from umsa_core.artwork import cabinet_dir, machine_set_name
+from umsa_core.artwork import cabinet_dir, local_media_path, machine_set_name
 
 from .constants import ART_TYPES_BY_MODE
 
@@ -28,6 +28,15 @@ def resolve_art_path(art, roots, archive_cache=None):
     """
 
     return resolve_artwork_path(art, art, roots, archive_cache)
+
+
+def local_video_path(art, roots, archive_cache):
+    """Return a local path of a video row, copied into the media cache if its mode asks for it.
+
+    Blocks while the copy runs; ``''`` when the video cannot be resolved or copied.
+    """
+
+    return local_media_path(art, art, roots, archive_cache)
 
 
 def machine_picture(use_set, ggdb, roots, media_folder):

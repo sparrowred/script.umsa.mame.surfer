@@ -8,7 +8,13 @@ import zipfile
 from typing import Any
 from urllib.parse import quote
 
-from .archive_cache import ArchiveCache, kodi_reads_zip
+from .archive_cache import (
+    MEDIA_CACHE_ALWAYS,
+    MEDIA_CACHE_ARCHIVES,
+    MEDIA_CACHE_NEEDED,
+    ArchiveCache,
+    kodi_reads_zip,
+)
 from .logging import log
 
 
@@ -215,6 +221,12 @@ def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
     match the configured root of its source; a ``relative_path`` that is
     absolute or contains ``..`` gives ``''``.
 
+    The cache mode decides what else comes from the cache. A copy that exists
+    is returned; otherwise the call queues a background copy (``warm``) and
+    returns the original at once, so the next call is served from the cache:
+    ``MEDIA_CACHE_ARCHIVES`` does this for members Kodi reads, ``MEDIA_CACHE_ALWAYS``
+    also for single files.
+
     Args:
         art: Artwork row (``source``, ``root_key``, ``type``, ``extension``,
             ``relative_path``, ``archive_member``).
@@ -243,6 +255,12 @@ def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
             if archive_cache is not None and not kodi_reads_zip(
                     archive_full, archive_cache.kodi_reads_zip64):
                 return _extract_member(archive_cache, archive_full, archive_member)
+            if (archive_cache is not None and archive_cache.mode >= MEDIA_CACHE_ARCHIVES
+                    and _safe_relative(archive_member)):
+                local = archive_cache.cached(archive_full, archive_member)
+                if local:
+                    return local
+                archive_cache.warm(archive_full, archive_member)
             # Kodi archive path: the URL-encoded archive path is the host part,
             # /tmp/x/a.zip -> zip://%2ftmp%2fx%2fa.zip/member.mp4
             encoded_archive = quote(archive_full, safe='')
@@ -250,7 +268,7 @@ def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
         return ''
 
     if relative_path:
-        return os.path.join(current_root, relative_path)
+        return _lazy_cached_file(archive_cache, os.path.join(current_root, relative_path))
 
     # Without a relative path the location follows the progettosnaps layout.
     art_type = art.get('type', '')
@@ -271,7 +289,49 @@ def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
             current_root, art_type, set_info.get('swl_name', ''),
             f"{set_info['name']}.{extension}"
         )
-    return filename
+    return _lazy_cached_file(archive_cache, filename)
+
+
+def _lazy_cached_file(archive_cache: ArchiveCache | None, path: str) -> str:
+    """Return the cached copy of a single file, else queue the copy and return ``path``.
+
+    Only in mode ``MEDIA_CACHE_ALWAYS``; otherwise ``path`` unchanged.
+    """
+
+    if archive_cache is None or archive_cache.mode != MEDIA_CACHE_ALWAYS:
+        return path
+    local = archive_cache.cached(path)
+    if local:
+        return local
+    archive_cache.warm(path)
+    return path
+
+
+def local_media_path(art: dict[str, Any], set_info: dict[str, Any],
+                     source_roots: dict[str, str], archive_cache: ArchiveCache) -> str:
+    """Return a local path of the artwork row, copying it into the cache first if the mode asks for it.
+
+    Meant for what is opened or played (videos, manuals, extras). Mode
+    ``MEDIA_CACHE_NEEDED`` gives what :func:`resolve_artwork_path` gives; with
+    ``MEDIA_CACHE_ARCHIVES`` every archive member is extracted into the cache,
+    with ``MEDIA_CACHE_ALWAYS`` single files are copied too. Returns ``''``
+    when the row cannot be resolved or the copy fails. The call may take long:
+    run it in a worker or behind a progress dialog.
+    """
+
+    if archive_cache.mode == MEDIA_CACHE_NEEDED:
+        return resolve_artwork_path(art, set_info, source_roots, archive_cache)
+    location = archive_location(art, source_roots)
+    if location is not None:
+        return _extract_member(archive_cache, location[0], location[1])
+    path = resolve_artwork_path(art, set_info, source_roots)
+    if not path or archive_cache.mode != MEDIA_CACHE_ALWAYS:
+        return path
+    try:
+        return archive_cache.copy_file(path)
+    except OSError as error:
+        log(f"UMSA artwork: cannot copy {path}: {error}", level='warning')
+        return ''
 
 
 def _build_legacy_path(art: dict[str, Any], set_info: dict[str, Any],

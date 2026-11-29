@@ -392,6 +392,14 @@ class Saver(xbmcgui.WindowXMLDialog):
         return artwork_selector.resolve_art_path(
             art, source_roots, self.parent.umsa.archive_cache)
 
+    def local_video_path(self, art, source_roots):
+        """Return the path of a video to queue; the media cache mode may copy it first."""
+
+        cache = self.parent.umsa.archive_cache
+        if cache is None:
+            return self.resolve_art_path(art, source_roots)
+        return artwork_selector.local_video_path(art, source_roots, cache)
+
     def _extract_archive_video(self, art, source_roots):
         """Extract an eXoDOS videosnap from its ZIP archive into the archive cache.
 
@@ -435,8 +443,9 @@ class Saver(xbmcgui.WindowXMLDialog):
                 xbmc.log("UMSA SSaver: did not find any videos", xbmc.LOGWARNING)
                 return False
 
-            # An archive video is extracted instead of played from a zip:// URL; when
-            # the extraction fails the candidate is rejected, not played from the archive.
+            # An eXoDOS archive video is always extracted, never played from a zip://
+            # URL (a playlist cannot play one); when the extraction fails the candidate
+            # is rejected. Other videos are copied when the media cache mode asks for it.
             if temp_video.is_archive_videosnap(rand_vid):
                 filename = self._extract_archive_video(rand_vid, source_roots)
                 if filename is None:
@@ -447,7 +456,7 @@ class Saver(xbmcgui.WindowXMLDialog):
                         xbmc.LOGWARNING)
                     continue
             else:
-                filename = self.resolve_art_path(rand_vid, source_roots)
+                filename = self.local_video_path(rand_vid, source_roots)
                 if not filename:
                     xbmc.log("UMSA SSaver: no playable video file found, trying next candidate", xbmc.LOGWARNING)
                     continue

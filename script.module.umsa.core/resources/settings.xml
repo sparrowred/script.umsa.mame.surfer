@@ -215,6 +215,20 @@
 						<heading>30119</heading>
 					</control>
 				</setting>
+				<setting id="media_cache_mode" type="integer" label="30128" help="30228">
+					<level>0</level>
+					<default>0</default>
+					<constraints>
+						<options>
+							<option label="30313">0</option>
+							<option label="30314">1</option>
+							<option label="30315">2</option>
+						</options>
+					</constraints>
+					<control type="list" format="integer">
+						<heading>30128</heading>
+					</control>
+				</setting>
 				<setting id="media_cache_mb" type="integer" label="30127" help="30227">
 					<level>0</level>
 					<default>1024</default>
