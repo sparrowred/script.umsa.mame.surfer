@@ -1,9 +1,10 @@
 """GameBase64 artwork phase: screenshots and covers into artwork.db.
 
-Two scan units, both replaced as a whole: ``Screenshots`` (the game's own
-snap and title screen, found through the NFO reference) and ``Extras/Cover``
-(covers matched by game name). A unit is replaced only for a completely read
-inventory, so an unreadable tree never looks like an empty one.
+Two scan units, both replaced as a whole: ``Screenshots`` (the game's own snap,
+its title screen and the numbered gameplay shots, found through the NFO
+reference) and ``Extras/Cover`` (covers matched by the file key of the name). A
+unit is replaced only for a completely read inventory, so an unreadable tree
+never looks like an empty one. The old-root cleanup is left to the caller.
 """
 
 from __future__ import annotations
@@ -15,18 +16,20 @@ from .gb64_names import (
     COVER_DIR,
     SCREENSHOT_DIR,
     SOURCE,
-    parse_cover_filename,
+    candidate_line,
+    is_back_cover,
     title_sibling,
 )
 from .gb64_sources import cover_inventory, screenshot_inventory
 from .logging import log
 from .scan_inventory import STATE_CANCELLED, STATE_COMPLETE
-from .scan_units import PhaseResult, UnitWriter, delete_other_roots
+from .scan_units import PhaseResult, UnitWriter
 
 LABEL = "UMSA gb64 artwork"
 SCREENSHOT_UNIT = SCREENSHOT_DIR
 COVER_UNIT = "/".join(COVER_DIR)
 _GAMES_UNIT = "Games"
+_COVER_LABEL = COVER_DIR[-1]
 
 
 @dataclass
@@ -42,6 +45,9 @@ class ArtworkResult(PhaseResult):
         covers_matched: Cover files stored for a set.
         covers_unmatched: Cover files without a set (``unmatched`` of the base
             class lists them).
+        covers_ambiguous: Cover files that fit several sets (``ambiguous`` of
+            the base class lists them; they are not stored).
+        extra_snaps: Numbered ``_2``, ``_3``, ... shots stored as ``snap``.
     """
 
     references: int = 0
@@ -51,6 +57,8 @@ class ArtworkResult(PhaseResult):
     cover_files: int = 0
     covers_matched: int = 0
     covers_unmatched: int = 0
+    covers_ambiguous: int = 0
+    extra_snaps: int = 0
 
 
 def _extension(path) -> str:
@@ -77,10 +85,31 @@ class _Screenshots:
         return (found, True) if found else (None, False)
 
 
+def _extra_snap_rows(set_id, path, lookup, mains, root_key) -> list:
+    """Return the ``snap`` rows of ``<stem>_2``, ``_3``, ... that follow a main screenshot.
+
+    The chain stops at the first missing number and before a file that is the
+    main screenshot of another game.
+    """
+
+    folder, base = posixpath.split(path)
+    stem, extension = posixpath.splitext(base)
+    rows: list = []
+    number = 2
+    while True:
+        name = f"{stem}_{number}{extension}"
+        found, _ignored = lookup.find(f"{folder}/{name}" if folder else name)
+        if found is None or found in mains:
+            return rows
+        rows.append((set_id, SOURCE, root_key, SCREENSHOT_UNIT, "snap",
+                     _extension(found), f"{SCREENSHOT_DIR}/{found}", None))
+        number += 1
+
+
 def _screenshot_rows(games, names, lookup, root_key, result) -> list:
     """Return the snap and title rows of every game; count what was found."""
 
-    rows = []
+    found_paths = {}
     for set_id in sorted(games):
         reference = games[set_id].get("screenshot") or ""
         if not reference:
@@ -96,30 +125,43 @@ def _screenshot_rows(games, names, lookup, root_key, result) -> list:
             result.found_ci += 1
             log(f"UMSA gb64 artwork: screenshot of '{names.get(set_id)}' "
                 f"found as '{path}' for '{reference}'", level="debug")
+        found_paths[set_id] = path
+    mains = set(found_paths.values())
+    rows = []
+    for set_id, path in found_paths.items():
         rows.append((set_id, SOURCE, root_key, SCREENSHOT_UNIT, "snap",
                      _extension(path), f"{SCREENSHOT_DIR}/{path}", None))
         title, _ignored = lookup.find(title_sibling(path))
         if title is not None:
             rows.append((set_id, SOURCE, root_key, SCREENSHOT_UNIT, "titles",
                          _extension(title), f"{SCREENSHOT_DIR}/{title}", None))
+        extra = _extra_snap_rows(set_id, path, lookup, mains, root_key)
+        result.extra_snaps += len(extra)
+        rows.extend(extra)
     return rows
 
 
-def _cover_rows(inventory, by_gamename, root_key, result) -> list:
-    """Return the cover rows; count the files that match no set."""
+def _cover_rows(inventory, index, root_key, result) -> list:
+    """Return the cover rows; list the files that fit no set or several."""
 
     rows = []
     for item in inventory.files:
         result.cover_files += 1
-        parsed = parse_cover_filename(posixpath.basename(item.relative))
-        set_id = by_gamename.get(parsed[0]) if parsed else None
-        if parsed is None or set_id is None:
-            result.covers_unmatched += 1
-            result.unmatched.append(item.relative)
+        stem, extension = posixpath.splitext(posixpath.basename(item.relative))
+        set_id, problem = index.set_for_file(stem)
+        line = f"{_COVER_LABEL}/{item.relative}"
+        if set_id is None:
+            if problem == "ambiguous":
+                result.covers_ambiguous += 1
+                result.ambiguous.append(
+                    candidate_line(line, index.candidate_names(stem)))
+            else:
+                result.covers_unmatched += 1
+                result.unmatched.append(line)
             continue
-        _title, art_type, extension = parsed
-        rows.append((set_id, SOURCE, root_key, COVER_UNIT, art_type, extension,
-                     f"{COVER_UNIT}/{item.relative}", None))
+        art_type = "covers - back" if is_back_cover(stem) else "covers"
+        rows.append((set_id, SOURCE, root_key, COVER_UNIT, art_type,
+                     extension[1:], f"{COVER_UNIT}/{item.relative}", None))
         result.covers_matched += 1
     return rows
 
@@ -144,30 +186,20 @@ def _usable(inventory, result, what) -> bool:
     return False
 
 
-def _names_by_set(sets) -> tuple:
-    """Return ``({set id: name}, {gamename: first set id})`` of the umsa.db rows."""
-
-    names: dict = {}
-    by_gamename: dict = {}
-    for set_id, name, gamename in sets:
-        names[set_id] = name
-        by_gamename.setdefault(gamename, set_id)
-    return names, by_gamename
-
-
-def scan_gb64_artwork(root, games, sets, art_repo, root_key, report,
+def scan_gb64_artwork(root, games, index, art_repo, root_key, report,
                       is_cancelled) -> ArtworkResult:
     """Replace the ``Screenshots`` and ``Extras/Cover`` units of GameBase64.
 
     Each tree is listed once without a ``stat`` per file. A unit is replaced
     only when its inventory is complete; the stale per-archive units of
-    earlier scans and rows of other root keys are removed only after a
-    complete, error-free, non-cancelled phase.
+    earlier scans are removed only after a complete, error-free,
+    non-cancelled phase.
 
     Args:
         root: The GameBase64 folder.
         games: ``{set id: gb64_game row}`` after the metadata phase.
-        sets: ``(set id, set name, gamename)`` rows of the umsa.db sets.
+        index: The :class:`~umsa_core.gb64_names.Gb64Index` of the sets, with
+            the keys of ``games`` (``with_games``).
         art_repo: The artwork repository.
         root_key: Root key of ``root``.
         report: ``report(percent, what)`` progress callback.
@@ -177,7 +209,7 @@ def scan_gb64_artwork(root, games, sets, art_repo, root_key, report,
     result = ArtworkResult()
     writer = UnitWriter(
         art_repo, root_key, result, source=SOURCE, label=LABEL)
-    names, by_gamename = _names_by_set(sets)
+    names = index.name_of
 
     shots = screenshot_inventory(
         root, is_cancelled,
@@ -199,7 +231,7 @@ def scan_gb64_artwork(root, games, sets, art_repo, root_key, report,
         writer.replace(SCREENSHOT_UNIT, rows)
     if covers_ok:
         writer.replace(COVER_UNIT, _cover_rows(
-            covers, by_gamename, root_key, result))
+            covers, index, root_key, result))
 
     if shots_ok and covers_ok and result.errors == 0:
         if is_cancelled():
@@ -209,6 +241,4 @@ def scan_gb64_artwork(root, games, sets, art_repo, root_key, report,
         writer.cleanup(
             (SCREENSHOT_UNIT, COVER_UNIT),
             lambda unit: unit.replace("\\", "/").split("/")[0] == _GAMES_UNIT)
-        if result.errors == 0:
-            delete_other_roots(art_repo, SOURCE, root_key, result, LABEL)
     return result

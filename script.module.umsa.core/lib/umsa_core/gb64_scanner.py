@@ -1,8 +1,9 @@
-"""GameBase64 scan: ``VERSION.NFO`` metadata into dat.db, then screenshots and covers into artwork.db.
+"""GameBase64 scan: ``VERSION.NFO`` metadata into dat.db, then screenshots, covers, Extras and SIDs.
 
 Steps run in a ``_ScanRun``: start checks, set names from umsa.db, one listing
 of ``Games``, the NFO of every archive that is not stored yet (batches of 250
-per transaction) and the artwork phase. A missing root, set mapping or
+per transaction), the artwork phase (screenshots, covers) and the media phase
+(Extras folders, SIDs). A missing root, set mapping or
 ``Games`` folder aborts before any change. ``gb64scan.log`` is written once the
 metadata phase started. Uses its own connections.
 """
@@ -19,12 +20,14 @@ from .artwork import root_key_for_path
 from .artwork_repository import ArtworkRepository, create_artwork_tables
 from .dat_repository import DatRepository, create_dat_tables
 from .gb64_artwork import scan_gb64_artwork
+from .gb64_media import MediaResult, SidReport, scan_gb64_media
 from .gb64_names import (
     DAT_FILE,  # noqa: F401 - the frontend imports it from here
     GAMES_DIR,
     MATCH_NAME,
     NFO_MEMBER,
     SCREENSHOT_DIR,
+    SOURCE,
     SWL_PREFIX,
     Gb64Index,
     normalize_ref,
@@ -36,6 +39,7 @@ from .logging import log
 from .scan_coordinator import ScanBusyError, ScanLockContext, scan_coordinator
 from .scan_inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, probe_root
 from .scan_log import ScanLog
+from .scan_units import delete_other_roots
 from .sqlite import connect_sqlite, connect_sqlite_readonly
 
 # Archives written per transaction: one commit per archive costs three fsyncs
@@ -67,6 +71,14 @@ def _new_summary(busy=False):
         'screenshots_missing': 0,
         'screenshots_invalid': 0,
         'covers_unmatched': 0,
+        'snaps_extra': 0,
+        'extras_rows': 0,
+        'extras_ambiguous': 0,
+        'extras_unmatched': 0,
+        'sids': 0,
+        'sids_missing': 0,
+        'sids_without_length': 0,
+        'sids_unassigned': 0,
         'log': None,
     }
 
@@ -110,8 +122,11 @@ class GB64Scanner:
             ``sets_without_archive``, ``nfo_read``, ``nfo_unchanged``,
             ``nfo_errors``, ``artwork_units``, ``artwork_rows``,
             ``artwork_errors``, ``artwork_aborted``, ``screenshots_missing``,
-            ``screenshots_invalid``, ``covers_unmatched`` and ``log`` (path of
-            ``gb64scan.log`` or ``None``).
+            ``screenshots_invalid``, ``covers_unmatched``, ``snaps_extra``,
+            ``extras_rows``, ``extras_ambiguous``, ``extras_unmatched``,
+            ``sids``, ``sids_missing``, ``sids_without_length``,
+            ``sids_unassigned`` and ``log`` (path of ``gb64scan.log`` or
+            ``None``).
         """
 
         try:
@@ -149,6 +164,8 @@ class _ScanRun:
         self._metadata_started = False
         self._predicate_failed = False
         self._artwork = None
+        self._media = None
+        self._sid = None
         self._dat_conn = None
         self._dat_repo = None
         self._art_repo = None
@@ -478,20 +495,62 @@ class _ScanRun:
 
     # -- artwork ---------------------------------------------------------
 
-    def _scan_artwork(self):
-        """Index screenshots and covers; the metadata stays whatever the outcome."""
+    def _run_phases(self):
+        """Run the artwork phase, then the media phase unless the first one was stopped."""
 
-        summary = self.summary
         root_key = root_key_for_path(self._root)
 
         def stop():
             return self._stop_requested("in the artwork phase")
 
+        games = self._dat_repo.get_gb64_games()
+        index = self._index.with_games(games)
+        self._artwork = scan_gb64_artwork(
+            self._root, games, index, self._art_repo, root_key,
+            self._report, stop)
+        if self._artwork.aborted or stop():
+            self.summary['artwork_aborted'] = True
+            return
+        self._media, self._sid = scan_gb64_media(
+            self._root, index, games, self._art_repo, self._dat_repo,
+            root_key, self._report, stop)
+        if not self._media.aborted and (
+                self._artwork.errors + self._media.errors == 0):
+            delete_other_roots(
+                self._art_repo, SOURCE, root_key, self._media,
+                "UMSA gb64 media")
+
+    def _record(self, phase):
+        """Add the numbers of a finished phase to the summary."""
+
+        summary = self.summary
+        summary['artwork_units'] += phase.units
+        summary['artwork_rows'] += phase.rows
+        summary['artwork_errors'] += phase.errors
+        summary['errors'] += phase.errors
+        summary['artwork_aborted'] = summary['artwork_aborted'] or phase.aborted
+
+    def _record_media(self):
+        """Copy the media and SID numbers into the summary."""
+
+        summary = self.summary
+        media, sid = self._media, self._sid
+        summary['snaps_extra'] = self._artwork.extra_snaps
+        summary['extras_ambiguous'] = len(media.ambiguous)
+        summary['extras_unmatched'] = len(media.unmatched)
+        summary['extras_rows'] = sum(
+            media.skipped[f"{folder}: rows"] for folder in media.folders)
+        summary['sids'] = sid.found
+        summary['sids_missing'] = len(sid.missing)
+        summary['sids_without_length'] = sid.without_length
+        summary['sids_unassigned'] = sid.unassigned
+
+    def _scan_artwork(self):
+        """Index screenshots, covers, Extras and SIDs; the metadata stays whatever the outcome."""
+
+        summary = self.summary
         try:
-            games = self._dat_repo.get_gb64_games()
-            self._artwork = scan_gb64_artwork(
-                self._root, games, self._set_rows, self._art_repo, root_key,
-                self._report, stop)
+            self._run_phases()
         except Exception as exc:  # noqa: BLE001 - artwork phase failure is logged and counted; the metadata stays
             log(f"UMSA gb64 scan: artwork phase failed: {exc}", level='error')
             summary['artwork_aborted'] = True
@@ -499,19 +558,71 @@ class _ScanRun:
             summary['errors'] += 1
         phase = self._artwork
         if phase is not None:
-            summary['artwork_units'] = phase.units
-            summary['artwork_rows'] = phase.rows
-            summary['artwork_errors'] += phase.errors
-            summary['errors'] += phase.errors
-            summary['artwork_aborted'] = phase.aborted
+            self._record(phase)
             summary['screenshots_missing'] = len(phase.missing)
             summary['covers_unmatched'] = phase.covers_unmatched
+        if self._media is not None:
+            self._record(self._media)
+            self._record_media()
         if self._predicate_failed:
             summary['artwork_aborted'] = True
             summary['artwork_errors'] += 1
             summary['errors'] += 1
 
     # -- finish ----------------------------------------------------------
+
+    def _log_artwork(self, scan_log, art):
+        """Write the screenshot, cover and artwork lines."""
+
+        scan_log.line(
+            f"Screenshots: references {art.references}, found {art.found}, "
+            f"found case-insensitive {art.found_ci}, missing "
+            f"{len(art.missing)}, invalid "
+            f"{self.summary['screenshots_invalid']}, extra snaps "
+            f"{art.extra_snaps}")
+        scan_log.line(
+            f"Covers: files {art.cover_files}, matched {art.covers_matched}, "
+            f"ambiguous {art.covers_ambiguous}, unmatched "
+            f"{art.covers_unmatched}")
+        scan_log.line(
+            f"Artwork: units {art.units}, rows {art.rows}, "
+            f"errors {art.errors}")
+
+    @staticmethod
+    def _log_media(scan_log, media: MediaResult, sid: SidReport):
+        """Write the Extras folder lines, the SID lines and the HVSC line."""
+
+        for folder in media.folders:
+            prefix = f"{folder}/"
+            skipped = ", ".join(
+                f"{key.split('skipped ', 1)[1]} {count}"
+                for key, count in sorted(media.skipped.items())
+                if key.startswith(f"{folder}: skipped "))
+            scan_log.line(
+                f"Extras/{folder}: files {media.skipped[folder + ': files']}, "
+                f"rows {media.skipped[folder + ': rows']}, ambiguous "
+                f"{sum(1 for line in media.ambiguous if line.startswith(prefix))}"
+                f", unmatched "
+                f"{sum(1 for line in media.unmatched if line.startswith(prefix))}"
+                f", skipped by extension: {skipped or 'none'}")
+        scan_log.line("Skipped Extras folders: "
+                      + (", ".join(media.skipped_folders) or "none"))
+        scan_log.line("Unknown Extras folders: "
+                      + (", ".join(media.unknown_folders) or "none"))
+        scan_log.line(
+            f"SIDs: referenced {sid.referenced}, found {sid.found}, missing "
+            f"{len(sid.missing)}, without song length {sid.without_length}; "
+            f"Songlengths: {sid.songlengths or 'none'} ({sid.total})")
+        if sid.songlengths:
+            tops = ", ".join(
+                f"{top} {count}"
+                for top, count in sorted(sid.unassigned_by_top.items()))
+            scan_log.line(
+                f"HVSC SIDs not assigned to a game: {sid.unassigned} of "
+                f"{sid.total} ({tops})")
+        else:
+            scan_log.line("HVSC SIDs not assigned to a game: unknown "
+                          "(no song length file)")
 
     def _finish(self):
         """Write ``gb64scan.log`` and one summary line."""
@@ -535,19 +646,15 @@ class _ScanRun:
             f"NFO: read {summary['nfo_read']}, unchanged "
             f"{summary['nfo_unchanged']}, errors {summary['nfo_errors']}")
         art = self._artwork
+        media = self._media
         if art is None:
             scan_log.line("Artwork: not scanned")
         else:
-            scan_log.line(
-                f"Screenshots: references {art.references}, found {art.found}, "
-                f"found case-insensitive {art.found_ci}, missing "
-                f"{len(art.missing)}, invalid {summary['screenshots_invalid']}")
-            scan_log.line(
-                f"Covers: files {art.cover_files}, matched "
-                f"{art.covers_matched}, unmatched {art.covers_unmatched}")
-            scan_log.line(
-                f"Artwork: units {art.units}, rows {art.rows}, "
-                f"errors {art.errors}")
+            self._log_artwork(scan_log, art)
+        if media is None:
+            scan_log.line("Media: not scanned")
+        else:
+            self._log_media(scan_log, media, self._sid)
         for heading, lines in (
                 ('archives matched by Unique-ID (set -> archive)',
                  self._by_uid_lines),
@@ -557,8 +664,19 @@ class _ScanRun:
                 ('missing screenshots (set: reference)',
                  art.missing if art else []),
                 ('invalid references', self._invalid_refs),
-                ('cover files without a set', art.unmatched if art else []),
-                ('failed units', art.failed_units if art else [])):
+                ('ambiguous files (folder/file: candidates)',
+                 (art.ambiguous if art else [])
+                 + (media.ambiguous if media else [])),
+                ('files without a game',
+                 (art.unmatched if art else [])
+                 + (media.unmatched if media else [])),
+                ('missing SIDs (set: reference)',
+                 self._sid.missing if media else []),
+                ('HVSC GAMES SIDs without a game',
+                 self._sid.unassigned_games if media else []),
+                ('failed units',
+                 (art.failed_units if art else [])
+                 + (media.failed_units if media else []))):
             if lines:
                 scan_log.section(heading, lines)
         if scan_log.write():

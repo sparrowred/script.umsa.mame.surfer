@@ -10,8 +10,17 @@ from __future__ import annotations
 import os
 from zipfile import ZipFile
 
-from .gb64_names import COVER_DIR, GAMES_DIR, NFO_MEMBER, SCREENSHOT_DIR
+from .gb64_names import (
+    C64MUSIC_DIR,
+    COVER_DIR,
+    EXTRAS_DIR,
+    GAMES_DIR,
+    NFO_MEMBER,
+    SCREENSHOT_DIR,
+    SONGLENGTHS,
+)
 from .scan_inventory import Inventory, walk_inventory
+from .sid_tunes import SongLengths, parse_songlengths
 
 NFO_TAIL_BYTES = 8192
 _LABEL = "UMSA gb64 sources"
@@ -51,6 +60,54 @@ def cover_inventory(root, is_cancelled, progress=None) -> Inventory:
     """Return every file below ``Extras/Cover``."""
 
     return _inventory(root, COVER_DIR, is_cancelled, progress)
+
+
+def extras_inventory(root, folder, is_cancelled, progress=None) -> Inventory:
+    """Return every file below ``Extras/<folder>``, without a ``stat``."""
+
+    return _inventory(root, (EXTRAS_DIR, folder), is_cancelled, progress)
+
+
+def zip_members(path) -> list:
+    """Return the member names of a zip (one central-directory read), directories left out.
+
+    Raises:
+        BadZipFile: If the archive is damaged. ``OSError`` passes through.
+    """
+
+    with ZipFile(path, "r") as archive:
+        return [info.filename for info in archive.infolist()
+                if not info.is_dir()]
+
+
+def list_names(folder) -> set | None:
+    """Return the names in one folder (names only, no ``stat``); ``None`` when it is missing.
+
+    Raises:
+        OSError: If the folder exists but cannot be read.
+    """
+
+    try:
+        with os.scandir(folder) as entries:
+            return {entry.name for entry in entries}
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+
+
+def read_songlengths(root, wanted) -> tuple[str, SongLengths] | None:
+    """Parse the first existing songlength file below ``C64Music``.
+
+    Returns ``(label, result)`` with the lengths of the ``wanted`` paths, or
+    ``None`` when there is no such file. ``OSError`` passes through.
+    """
+
+    for relative in SONGLENGTHS:
+        path = os.path.join(root, C64MUSIC_DIR, *relative.split("/"))
+        if not os.path.isfile(path):
+            continue
+        with open(path, encoding="latin-1") as stream:
+            return relative, parse_songlengths(stream, wanted)
+    return None
 
 
 class _TailFile:

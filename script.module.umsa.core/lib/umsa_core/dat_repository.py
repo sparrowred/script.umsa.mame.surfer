@@ -13,6 +13,7 @@ from collections.abc import Iterable
 from .dat_parser import DRIVER_WIP
 from .gb64_names import DAT_FILE
 from .scan_coordinator import scan_coordinator
+from .sid_tunes import format_lengths, split_lengths
 from .sqlite import require_row_connection, write_savepoint
 
 ORIGIN_MAME_SUPPORT = "mame_support"
@@ -119,6 +120,15 @@ def create_dat_tables(db_cursor: sqlite3.Cursor) -> None:
             screenshot  TEXT,
             sid         TEXT,
             intro_sid   TEXT
+        )
+        """
+    )
+    # HVSC song lengths of the SIDs the GameBase64 games reference.
+    db_cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS sid_tune(
+            path     TEXT PRIMARY KEY,
+            lengths  TEXT NOT NULL
         )
         """
     )
@@ -633,6 +643,33 @@ class DatRepository:
                  source.get('unmatched_drivers', 0),
                  source.get('scanned_at')),
             )
+
+    def replace_sid_tunes(self, lengths: dict) -> None:
+        """Replace every ``sid_tune`` row with ``{path: lengths}`` in one savepoint.
+
+        ``path`` is relative to ``C64Music`` with ``/`` separators; the lengths
+        are the seconds per subtune.
+        """
+
+        with write_savepoint(self._conn, "umsa_dat_sid_tunes") as cursor:
+            cursor.execute(f"DELETE FROM {self._qt('sid_tune')}")
+            cursor.executemany(
+                f"INSERT INTO {self._qt('sid_tune')}(path, lengths) VALUES (?, ?)",
+                [(path, format_lengths(values))
+                 for path, values in lengths.items()])
+
+    def get_sid_tune(self, path: str) -> tuple | None:
+        """Return the song lengths of a SID path, or ``None`` when it has no row."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT lengths FROM {self._qt('sid_tune')} WHERE path = ?",
+                (path,))
+            row = cursor.fetchone()
+            return split_lengths(row[0]) if row is not None else None
+        finally:
+            cursor.close()
 
     def publish_staged(self, origin: str, sources=None) -> int:
         """Replace the rows of ``origin`` with the staged data; return the count.

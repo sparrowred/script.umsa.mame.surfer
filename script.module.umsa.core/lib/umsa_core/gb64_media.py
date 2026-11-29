@@ -1,0 +1,422 @@
+"""GameBase64 media phase: the Extras folders and the SIDs the games reference.
+
+One scan unit per Extras folder (``Extras/<folder>``) and one for the SIDs
+(``C64Music``). A file is stored for a game only when its name fits exactly
+one game; a name that fits several is listed and never stored. The
+``C64Music`` tree is never walked: ``Songlengths`` is its index and only the
+folders of referenced SIDs are listed (names only).
+"""
+
+from __future__ import annotations
+
+import os
+import posixpath
+import sqlite3
+from collections import Counter
+from dataclasses import dataclass, field
+from zipfile import BadZipFile
+
+from .gb64_names import (
+    C64MUSIC_DIR,
+    COVER_DIR,
+    EXTRAS_DIR,
+    EXTRAS_TYPES,
+    SKIPPED_EXTRAS,
+    SOURCE,
+    candidate_line,
+    normalize_ref,
+)
+from .gb64_sources import (
+    extras_inventory,
+    list_names,
+    read_songlengths,
+    zip_members,
+)
+from .logging import log
+from .media_files import media_kind
+from .scan_inventory import STATE_CANCELLED, STATE_COMPLETE, STATE_MISSING
+from .scan_units import PhaseResult, UnitWriter
+
+LABEL = "UMSA gb64 media"
+SID_UNIT = C64MUSIC_DIR
+COVER_UNIT = "/".join(COVER_DIR)
+_EXTRAS_PREFIX = EXTRAS_DIR + "/"
+_GAMES = "GAMES"
+
+
+@dataclass
+class MediaResult(PhaseResult):
+    """A :class:`~umsa_core.scan_units.PhaseResult` with the Extras folders found.
+
+    The counters per Extras folder are in ``skipped`` as ``"<folder>: files"``,
+    ``"<folder>: rows"`` and ``"<folder>: skipped .<ext>"``.
+
+    Attributes:
+        skipped_folders: Extras folders that are named but not scanned.
+        unknown_folders: Extras folders that are in no list.
+        folders: The Extras folders that were scanned, in order.
+    """
+
+    skipped_folders: list = field(default_factory=list)
+    unknown_folders: list = field(default_factory=list)
+    folders: list = field(default_factory=list)
+
+
+@dataclass
+class SidReport:
+    """The numbers of the SID unit for the log.
+
+    Attributes:
+        referenced: Distinct ``(game, SID file)`` references of the NFOs.
+        found: References whose file exists.
+        missing: ``"<set>: <reference>"`` of every reference without a file.
+        without_length: Found SIDs that have no entry in the song lengths.
+        songlengths: Song length file that was read, ``''`` when there is none.
+        total: Entries of the song length file (all SIDs of the HVSC).
+        unassigned: Entries that no game references.
+        unassigned_by_top: ``unassigned`` per first path part.
+        unassigned_games: ``GAMES/...`` paths that no game references.
+    """
+
+    referenced: int = 0
+    found: int = 0
+    missing: list = field(default_factory=list)
+    without_length: int = 0
+    songlengths: str = ""
+    total: int = 0
+    unassigned: int = 0
+    unassigned_by_top: Counter = field(default_factory=Counter)
+    unassigned_games: list = field(default_factory=list)
+
+
+def _cancel(result) -> None:
+    """Mark the phase as cancelled."""
+
+    result.aborted = True
+    result.state = STATE_CANCELLED
+
+
+def _extension(name) -> str:
+    """Return the lower-case extension without the dot."""
+
+    return posixpath.splitext(name)[1].lower()[1:]
+
+
+def _skip(result, folder, name) -> None:
+    """Count a file or member that Kodi cannot show, per extension."""
+
+    result.skipped[f"{folder}: skipped .{_extension(name) or '(none)'}"] += 1
+
+
+def _zip_rows(zip_path, stored, base, result, folder) -> list:
+    """Return the rows of the displayable members of one Extras zip.
+
+    ``base`` is ``(set id, source, root key, unit, type)`` of every row.
+
+    Raises:
+        BadZipFile: If the archive is damaged. ``OSError`` passes through.
+    """
+
+    rows = []
+    for member in zip_members(zip_path):
+        if media_kind(member) is None:
+            _skip(result, folder, member)
+            continue
+        rows.append((*base, _extension(member), stored, member))
+    return rows
+
+
+def _unmatched(result, index, stem, problem, line) -> None:
+    """List a file that fits no game or several; an ambiguous one with its candidates."""
+
+    if problem == "ambiguous":
+        result.ambiguous.append(
+            candidate_line(line, index.candidate_names(stem)))
+    else:
+        result.unmatched.append(line)
+
+
+def _folder_rows(folder, inventory, index, ctx):
+    """Return the rows of one Extras folder, or ``None`` when a zip could not be read.
+
+    The error of an unreadable zip is recorded and the rest of the folder is
+    still read, so the log shows every problem at once.
+    """
+
+    root, root_key, result, writer = ctx
+    unit = f"{_EXTRAS_PREFIX}{folder}"
+    rows = []
+    failed = False
+    for item in inventory.files:
+        result.skipped[f"{folder}: files"] += 1
+        name = posixpath.basename(item.relative)
+        stem, extension = posixpath.splitext(name)
+        is_zip = extension.lower() == ".zip"
+        if not is_zip and media_kind(name) is None:
+            _skip(result, folder, name)
+            continue
+        set_id, problem = index.set_for_file(stem)
+        if set_id is None:
+            _unmatched(result, index, stem, problem, f"{folder}/{item.relative}")
+            continue
+        base = (set_id, SOURCE, root_key, unit, EXTRAS_TYPES[folder])
+        stored = f"{unit}/{item.relative}"
+        if not is_zip:
+            rows.append((*base, extension[1:].lower(), stored, None))
+            continue
+        zip_path = os.path.join(
+            root, EXTRAS_DIR, folder, *item.relative.split("/"))
+        try:
+            rows.extend(_zip_rows(zip_path, stored, base, result, folder))
+        except (BadZipFile, OSError) as exc:
+            writer.record_error(unit, exc)
+            failed = True
+    result.skipped[f"{folder}: rows"] += len(rows)
+    return None if failed else rows
+
+
+def _extras_folders(root, result) -> list:
+    """Return the Extras folders to scan; name the skipped and the unknown ones.
+
+    One directory read of ``Extras``: counting the files of a skipped folder
+    would cost another walk of thousands of files on a share.
+    """
+
+    try:
+        names = list_names(os.path.join(root, EXTRAS_DIR))
+    except OSError as exc:
+        result.errors += 1
+        result.failed_units.append(f"{EXTRAS_DIR}: {exc}")
+        log(f"{LABEL}: cannot list '{EXTRAS_DIR}': {exc}", level="error")
+        return []
+    if names is None:
+        return []
+    result.skipped_folders = sorted(n for n in names if n in SKIPPED_EXTRAS)
+    result.unknown_folders = sorted(
+        n for n in names if n not in EXTRAS_TYPES and n not in SKIPPED_EXTRAS)
+    for name in result.unknown_folders:
+        log(f"{LABEL}: unknown Extras folder '{name}', skipped",
+            level="warning")
+    return sorted(n for n in names if n in EXTRAS_TYPES and n != "Cover")
+
+
+def _scan_extras(root, index, root_key, result, writer, report,
+                 is_cancelled, present) -> bool:
+    """Replace the unit of every Extras folder; return ``False`` when cancelled."""
+
+    ctx = (root, root_key, result, writer)
+    for folder in _extras_folders(root, result):
+        inventory = extras_inventory(
+            root, folder, is_cancelled,
+            lambda count, name=folder: report(
+                None, f"reading Extras/{name}... ({count} files)"))
+        unit = f"{_EXTRAS_PREFIX}{folder}"
+        if inventory.state == STATE_CANCELLED:
+            return False
+        if inventory.state == STATE_MISSING:
+            continue
+        present.append(unit)
+        if inventory.state != STATE_COMPLETE:
+            result.errors += 1
+            result.failed_units.append(f"{unit}: inventory {inventory.state}")
+            log(f"{LABEL}: {unit} inventory is {inventory.state}, keeping "
+                "its existing rows", level="error")
+            continue
+        result.folders.append(folder)
+        rows = _folder_rows(folder, inventory, index, ctx)
+        if rows is not None:
+            writer.replace(unit, rows)
+    return True
+
+
+def _sid_references(games) -> list:
+    """Return the distinct ``(set id, path, reference)`` of every NFO SID reference.
+
+    ``path`` is below ``C64Music``; an invalid reference has the path ``None``.
+    """
+
+    seen = set()
+    found = []
+    for set_id in sorted(games):
+        for ref in (games[set_id].get("sid"), games[set_id].get("intro_sid")):
+            state, path = normalize_ref(ref, C64MUSIC_DIR)
+            if state == "absent":
+                continue
+            key = (set_id, path)
+            if key not in seen:
+                seen.add(key)
+                found.append((set_id, path if state == "valid" else None, ref))
+    return found
+
+
+class _SidFolders:
+    """The names of the folders that hold referenced SIDs, each listed once."""
+
+    def __init__(self, root) -> None:
+        self._root = root
+        self._names: dict = {}
+
+    def load(self, parents, report, is_cancelled) -> bool:
+        """List every parent folder; return ``False`` when cancelled.
+
+        Raises:
+            OSError: If a folder exists but cannot be read.
+        """
+
+        ordered = sorted(parents)
+        for count, parent in enumerate(ordered, 1):
+            if is_cancelled():
+                return False
+            report(None, f"checking SID folders... ({count}/{len(ordered)})")
+            folder = os.path.join(
+                self._root, C64MUSIC_DIR, *(parent.split("/") if parent else ()))
+            names = list_names(folder)
+            lower: dict = {}
+            for name in sorted(names or ()):
+                lower.setdefault(name.lower(), name)
+            self._names[parent] = (names, lower)
+        return True
+
+    def find(self, path) -> str | None:
+        """Return the existing path (exact, else ignoring the case), ``None`` when absent."""
+
+        parent, name = posixpath.split(path)
+        names, lower = self._names.get(parent, (None, {}))
+        if not names:
+            return None
+        if name in names:
+            return path
+        actual = lower.get(name.lower())
+        return posixpath.join(parent, actual) if actual else None
+
+
+def _sid_rows(references, folders, index, root_key, sid) -> tuple:
+    """Return ``(rows, found paths)`` and fill the counters and the missing list."""
+
+    rows = []
+    paths = set()
+    for set_id, path, ref in references:
+        sid.referenced += 1
+        actual = folders.find(path) if path is not None else None
+        if actual is None:
+            sid.missing.append(f"{index.name_of.get(set_id, set_id)}: {ref}")
+            continue
+        sid.found += 1
+        paths.add(actual)
+        rows.append((set_id, SOURCE, root_key, SID_UNIT, "soundtrack", "sid",
+                     f"{C64MUSIC_DIR}/{actual}", None))
+    return rows, paths
+
+
+def _count_unassigned(sid, lengths, found) -> None:
+    """Fill the SID report with what the song length file lists and no game uses."""
+
+    assigned = found & lengths.paths
+    assigned_top = Counter(path.split("/", 1)[0] for path in assigned)
+    sid.total = lengths.total
+    sid.unassigned = lengths.total - len(assigned)
+    sid.unassigned_by_top = Counter({
+        top: count - assigned_top.get(top, 0)
+        for top, count in lengths.by_top.items()})
+    sid.unassigned_games = sorted(
+        path for path in lengths.paths
+        if path.split("/", 1)[0] == _GAMES and path not in found)
+
+
+def _store_lengths(root, found, dat_repo, result, sid) -> None:
+    """Read the song lengths of the found SIDs and replace ``sid_tune``.
+
+    Without a song length file, or after a failure, the table stays as it is.
+    """
+
+    try:
+        read = read_songlengths(root, found)
+    except OSError as exc:
+        _fail(result, f"{SID_UNIT}: song lengths: {exc}")
+        return
+    if read is None:
+        return
+    label, lengths = read
+    try:
+        dat_repo.replace_sid_tunes(lengths.lengths)
+    except sqlite3.Error as exc:
+        _fail(result, f"{SID_UNIT}: sid_tune: {exc}")
+        return
+    sid.songlengths = label
+    sid.without_length = len(found) - len(lengths.lengths)
+    _count_unassigned(sid, lengths, found)
+
+
+def _fail(result, message) -> None:
+    """Count and log one error that has no unit of its own."""
+
+    result.errors += 1
+    result.failed_units.append(message)
+    log(f"{LABEL}: {message}", level="error")
+
+
+def _scan_sids(root, index, games, root_key, ctx) -> bool:
+    """Replace the ``C64Music`` unit and store the song lengths; ``False`` when cancelled."""
+
+    result, writer, dat_repo, report, is_cancelled, sid = ctx
+    references = _sid_references(games)
+    parents = {posixpath.dirname(path) for _set, path, _ref in references
+               if path is not None}
+    folders = _SidFolders(root)
+    try:
+        if not folders.load(parents, report, is_cancelled):
+            return False
+    except OSError as exc:
+        writer.record_error(SID_UNIT, exc)
+        return True
+    rows, found = _sid_rows(references, folders, index, root_key, sid)
+    if writer.replace(SID_UNIT, rows):
+        _store_lengths(root, found, dat_repo, result, sid)
+    return True
+
+
+def scan_gb64_media(root, index, games, art_repo, dat_repo, root_key, report,
+                    is_cancelled) -> tuple:
+    """Index the Extras folders and the referenced SIDs; return ``(result, SID report)``.
+
+    Each Extras folder is listed once; a file is stored for a game when its
+    name fits exactly one game, an ``Extras`` zip member by member (displayable
+    members only). The SIDs come from the ``SID`` and ``Intro SID`` references
+    of the NFOs, checked with one directory read per folder; the song lengths
+    of the found ones go to dat.db. A unit that cannot be read completely
+    keeps its rows; stale units are removed only after a complete, error-free,
+    non-cancelled phase.
+
+    Args:
+        root: The GameBase64 folder.
+        index: The :class:`~umsa_core.gb64_names.Gb64Index` with the keys of
+            ``games``.
+        games: ``{set id: gb64_game row}`` after the metadata phase.
+        art_repo: The artwork repository.
+        dat_repo: The DAT repository (``sid_tune``).
+        root_key: Root key of ``root``.
+        report: ``report(percent, what)`` progress callback.
+        is_cancelled: Predicate that returns ``True`` to stop.
+    """
+
+    result = MediaResult()
+    sid = SidReport()
+    writer = UnitWriter(art_repo, root_key, result, source=SOURCE, label=LABEL)
+    present = [COVER_UNIT]
+    if not _scan_extras(root, index, root_key, result, writer, report,
+                        is_cancelled, present):
+        _cancel(result)
+        return result, sid
+    present.append(SID_UNIT)
+    ctx = (result, writer, dat_repo, report, is_cancelled, sid)
+    if not _scan_sids(root, index, games, root_key, ctx):
+        _cancel(result)
+        return result, sid
+    if result.errors == 0:
+        if is_cancelled():
+            _cancel(result)
+            return result, sid
+        writer.cleanup(
+            present,
+            lambda unit: unit.startswith(_EXTRAS_PREFIX) or unit == SID_UNIT)
+    return result, sid
