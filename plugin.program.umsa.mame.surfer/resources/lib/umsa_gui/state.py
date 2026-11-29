@@ -74,6 +74,8 @@ class SoftwareState:
             with the same name (other games) are marked against it.
         already_playing: A video that played before the add-on started still plays:
             never stop or replace it. Cleared when it ended or UMSA starts a video.
+        video_generation: Counts the selections; a background video copy that
+            started for an older one is dropped.
     """
 
     info: object = None
@@ -90,6 +92,7 @@ class SoftwareState:
     machine_cabinets: dict = field(default_factory=dict)
     software_id: object = None
     already_playing: object = None
+    video_generation: int = 0
 
 
 @dataclass

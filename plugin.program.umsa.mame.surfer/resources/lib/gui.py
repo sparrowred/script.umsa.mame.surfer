@@ -111,6 +111,7 @@ from umsa_gui.paths import ADDON_PATH
 from umsa_gui.request_queue import (
     REQUEST_CLOSE,
     REQUEST_OPEN_SOFTWARE,
+    REQUEST_PLAY_VIDEO,
     RequestQueue,
 )
 from umsa_gui.state import (
@@ -309,7 +310,8 @@ class UMSA(xbmcgui.WindowXML):
             run_emulator=self.run_emulator, exit=self.exit,
             start_scan=self._start_scan,
             refuse_while_scanning=self._refuse_while_scanning,
-            read_settings=self.read_settings, core_data_paths=CORE_DATA_PATHS)
+            read_settings=self.read_settings, core_data_paths=CORE_DATA_PATHS,
+            post_request=self.requests.post)
 
     @_window_handler
     def onInit(self):
@@ -824,6 +826,8 @@ class UMSA(xbmcgui.WindowXML):
                 self.exit()
             elif kind == REQUEST_OPEN_SOFTWARE:
                 software_selector.open_software(self.ctx.software_selector, value)
+            elif kind == REQUEST_PLAY_VIDEO:
+                software_selector.play_requested_video(self.ctx.software_selector, value)
         except Exception as error:  # noqa: BLE001 - safety net of the monitor
             error_notify.report_unexpected(
                 self.services.dialog, 'monitor request', error,

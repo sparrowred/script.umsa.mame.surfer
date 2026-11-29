@@ -43,13 +43,14 @@ class Contexts:
 
 def build_contexts(*, view, services, history, software, filters, listing,  # noqa: PLR0913 - wires one context per workflow module
                    settings, settle, backlog, run_emulator, exit, start_scan,
-                   refuse_while_scanning, read_settings, core_data_paths):
+                   refuse_while_scanning, read_settings, core_data_paths, post_request):
     """Create the contexts of all workflow modules from the shared blocks.
 
     ``settle`` is the ``GamelistSettle`` and ``backlog`` the software-move
     ``ActionBacklog`` of the window; ``run_emulator``,
     ``exit``, ``start_scan``, ``refuse_while_scanning`` and ``read_settings``
-    are its callbacks; ``core_data_paths`` are the data paths of the Core.
+    are its callbacks; ``post_request`` is ``post`` of its ``RequestQueue``;
+    ``core_data_paths`` are the data paths of the Core.
     """
 
     menu = MenuCtx(
@@ -69,7 +70,7 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     selector = SoftwareCtx(
         view=view, services=services, software=software, history=history,
         listing=listing, settings=settings, artwork=artwork, menu=menu,
-        backlog=backlog)
+        backlog=backlog, post_request=post_request)
     gamelist = GamelistUiCtx(
         view=view, services=services, listing=listing, software=software,
         history=history, settings=settings, settle=settle, menu=menu,

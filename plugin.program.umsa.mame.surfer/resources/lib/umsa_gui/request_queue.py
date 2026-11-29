@@ -11,6 +11,7 @@ from contextlib import contextmanager
 
 REQUEST_CLOSE = 'close'
 REQUEST_OPEN_SOFTWARE = 'open_software'
+REQUEST_PLAY_VIDEO = 'play_video'
 
 
 class RequestQueue:

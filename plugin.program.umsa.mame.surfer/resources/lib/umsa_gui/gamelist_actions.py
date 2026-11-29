@@ -18,7 +18,8 @@ from umsa_core import (
     log,
     parse_vgm_header,
 )
-from umsa_core.artwork import archive_location, resolve_artwork_path
+from umsa_core.archive_cache import MEDIA_CACHE_NEEDED
+from umsa_core.artwork import archive_location, local_media_path, resolve_artwork_path
 from umsa_core.background_call import CallCancelled
 from umsa_core.emulation import format_vgm_title
 from umsa_core.emulator_choice import BUILTIN_EMULATORS
@@ -384,22 +385,31 @@ def _open_media(ctx, art, set_info, label):
         _show_media_text(ctx, art, set_info, label)
         return
     roots = ctx.settings.artwork_source_roots()
-    if kind == 'image':
+    cache = ctx.services.archive_cache
+    if cache is not None and cache.mode != MEDIA_CACHE_NEEDED:
+        path = progress_call.call_with_progress(
+            ctx.services, S.CHOOSE_MEDIA, S.LOADING,
+            lambda: local_media_path(art, set_info, roots, cache))
+        if not path:
+            raise LookupError(f"file of media row {art['art_id']}")
+    elif kind == 'image':
         path = resolve_artwork_path(
             art, set_info, roots, archive_cache=ctx.services.archive_cache)
         if not path:
             raise LookupError(f"image of media row {art['art_id']}")
+    else:
+        if art.get('archive_member'):
+            location = archive_location(art, roots)
+            if location is None:
+                raise LookupError(f"archive of media row {art['art_id']}")
+        else:
+            location = resolve_artwork_path(art, set_info, roots)
+            if not location:
+                raise LookupError(f"file of media row {art['art_id']}")
+        path = _local_file(ctx, location, art.get('archive_member'))
+    if kind == 'image':
         xbmc.executebuiltin(f'ShowPicture({path})')
         return
-    if art.get('archive_member'):
-        location = archive_location(art, roots)
-        if location is None:
-            raise LookupError(f"archive of media row {art['art_id']}")
-    else:
-        location = resolve_artwork_path(art, set_info, roots)
-        if not location:
-            raise LookupError(f"file of media row {art['art_id']}")
-    path = _local_file(ctx, location, art.get('archive_member'))
     if kind == 'pdf':
         open_manual(ctx, path)
         return
@@ -410,8 +420,9 @@ def _open_media(ctx, art, set_info, label):
 def open_media_file(ctx, art_id, label):
     """Open the media row ``art_id`` (text viewer, PDF viewer, picture, player).
 
-    A failure is reported with one notification; a cancelled extraction stays
-    silent.
+    With a media cache mode other than *needed* the file is copied into the
+    cache first, behind the progress dialog. A failure is reported with one
+    notification; a cancelled copy or extraction stays silent.
     """
 
     try:

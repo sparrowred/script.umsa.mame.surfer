@@ -173,6 +173,7 @@ def create_artworklist(ctx):
             set_info['left_pics'] = []
             set_info['media'] = []
             set_info.pop('video', None)
+            set_info.pop('video_art', None)
             set_info.pop('manual', None)
 
             set_info['localsnaps'] = search_snaps(ctx, set_info)
@@ -203,9 +204,11 @@ def create_artworklist(ctx):
                     set_info['media'].append(art)
                     shown = media_kind(art_file_name(art)) in MEDIA_KINDS
                     if art_category == 'video':
-                        # the automatic video on selection plays the first one
-                        set_info.setdefault(
-                            'video', filename[:-4] + '.' + art['extension'])
+                        # the automatic video on selection plays the first one;
+                        # its row lets the cache modes copy it first
+                        if 'video' not in set_info:
+                            set_info['video'] = filename[:-4] + '.' + art['extension']
+                            set_info['video_art'] = art
                         vid += shown
                     elif art_category == 'manual':
                         man += shown

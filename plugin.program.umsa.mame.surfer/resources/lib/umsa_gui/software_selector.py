@@ -5,14 +5,17 @@ starts the optional intro video or VGM. ``remember_and_select`` adds it to the
 history (in memory, persisted in ``status.db``).
 """
 
+import threading
 import time
 from dataclasses import dataclass
 from random import choice
 
 import xbmc
 import xbmcgui
-from umsa_core.artwork import machine_set_name
+from umsa_core.archive_cache import MEDIA_CACHE_ALWAYS, MEDIA_CACHE_NEEDED
+from umsa_core.artwork import archive_location, local_media_path, machine_set_name, resolve_artwork_path
 from umsa_core.game_labels import split_gamename
+from umsa_core_kodi import is_emulator_running, is_screensaver_running
 
 from . import artwork_presenter, menu
 from . import strings as S
@@ -40,7 +43,12 @@ from .constants import (
     SYSTEM_WRAPLIST,
     TEXTLIST,
 )
+from .request_queue import REQUEST_PLAY_VIDEO
 from .strings import tr
+
+# One background copy of an automatic video at a time: a copy that queued up
+# behind another one is dropped when a newer selection superseded it.
+_VIDEO_COPY_LOCK = threading.Lock()
 
 
 @dataclass
@@ -52,6 +60,7 @@ class SoftwareCtx:
         menu: Context of the main menu the context key opens.
         backlog: ``ActionBacklog`` of the window: drops software moves that
             queued up while a held key was processed.
+        post_request: ``post(kind, value)`` of the window's ``RequestQueue``.
     """
 
     view: object = None
@@ -63,6 +72,7 @@ class SoftwareCtx:
     artwork: object = None
     menu: object = None
     backlog: object = None
+    post_request: object = None
 
 
 def fill_set_list(ctx, pos):
@@ -138,6 +148,8 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
 
     time1 = time.time()
     xbmc.log(f"UMSA gui: select_software: id = {software_id}")
+    # a copy started for an earlier selection must not start its video
+    ctx.software.video_generation += 1
 
     video_playing = forget_ended_video(ctx.software, ctx.services.player)
     if ctx.settings.playvideo and video_playing and not ctx.software.already_playing:
@@ -283,15 +295,21 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
                 if 'video' in i:
                     video.append(
                         {'label': f"{i['gamename']} ({i['swl_name']})",
-                         'id': i['video']
+                         'id': i['video'],
+                         'art': i.get('video_art'),
+                         'set_info': i,
                          }
                         )
         if video:
             video_rand = choice(video)
             video_file = video_rand['id']
             video_selected = True
-            if (not ctx.services.player.isPlayingVideo()
-                    or video_file != ctx.services.player.getPlayingFile()):
+            if _video_is_copied(ctx.services.archive_cache, video_rand['art']):
+                video_file = _cached_video(ctx, video_rand['art'], video_rand['set_info'])
+                if not video_file:
+                    _copy_video_later(ctx, software_id, video_rand)
+            if video_file and (not ctx.services.player.isPlayingVideo()
+                               or video_file != ctx.services.player.getPlayingFile()):
                 list_item = xbmcgui.ListItem(video_rand['label'])
                 ctx.services.player.play(
                     video_file,
@@ -333,6 +351,89 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
     time2 = time.time()
     xbmc.log("UMSA gui: select_software: complete  %0.3f ms" % ((time2 - time1) * 1000.0))
     return True
+
+
+def _video_is_copied(cache, art):
+    """Return whether the cache mode copies the video row before it plays.
+
+    Mode *archives* copies only archive members: a single file plays from
+    its path at once, as in mode *needed*.
+    """
+
+    if cache is None or art is None or cache.mode == MEDIA_CACHE_NEEDED:
+        return False
+    return bool(art.get('archive_member')) or cache.mode == MEDIA_CACHE_ALWAYS
+
+
+def _cached_video(ctx, art, set_info):
+    """Return the cached local copy of a video row, ``''`` if there is none."""
+
+    roots = ctx.settings.artwork_source_roots()
+    cache = ctx.services.archive_cache
+    location = archive_location(art, roots)
+    if location is not None:
+        return cache.cached(location[0], location[1]) or ''
+    path = resolve_artwork_path(art, set_info, roots)
+    return (cache.cached(path) if path else '') or ''
+
+
+def _copy_video_later(ctx, software_id, video):
+    """Copy the automatic video in a thread and request its start afterwards.
+
+    The Kodi callback that selects the software never waits for the copy.
+    """
+
+    args = (ctx, ctx.software.video_generation, software_id, video,
+            ctx.settings.artwork_source_roots(), ctx.services.archive_cache)
+    threading.Thread(
+        target=_copy_video, args=args, name="umsa-video-copy", daemon=True).start()
+
+
+def _copy_video(ctx, generation, software_id, video, roots, cache):
+    """Copy the video into the cache and post ``REQUEST_PLAY_VIDEO`` (thread).
+
+    A failed copy is only logged: the automatic video is optional.
+    """
+
+    set_info = video['set_info']
+    with _VIDEO_COPY_LOCK:
+        if ctx.software.video_generation != generation:
+            return
+        try:
+            path = local_media_path(video['art'], set_info, roots, cache)
+        except Exception as error:  # noqa: BLE001 - optional video, only logged
+            xbmc.log(f"UMSA gui: video copy failed: {error}", xbmc.LOGWARNING)
+            return
+    if not path:
+        xbmc.log(f"UMSA gui: video copy gave no file for {video['id']}", xbmc.LOGDEBUG)
+        return
+    if ctx.software.video_generation != generation:
+        return
+    ctx.post_request(
+        REQUEST_PLAY_VIDEO, (software_id, set_info['id'], path, video['label']))
+
+
+def play_requested_video(ctx, request):
+    """Play the video of ``REQUEST_PLAY_VIDEO`` unless the situation changed.
+
+    ``request`` is ``(software_id, set_id, path, label)``. A request that is
+    stale (other software, media or emulator running, screensaver on,
+    ``playvideo`` off) is dropped.
+    """
+
+    software_id, set_id, path, label = request
+    player = ctx.services.player
+    if (ctx.software.software_id != software_id
+            or not ctx.settings.playvideo
+            or ctx.software.already_playing
+            or player.isPlayingVideo() or player.isPlayingAudio()
+            or ctx.services.emulation.playvgm
+            or is_emulator_running() or is_screensaver_running()):
+        xbmc.log(f"UMSA gui: dropped the video of set {set_id}: situation changed",
+                 xbmc.LOGDEBUG)
+        return
+    player.play(path, listitem=xbmcgui.ListItem(label), windowed=True)
+    ctx.software.already_playing = False
 
 
 def machine_move(ctx):
