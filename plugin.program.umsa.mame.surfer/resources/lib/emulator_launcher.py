@@ -32,6 +32,8 @@ class LaunchCtx:
         on_shutdown: Called once after a shutdown request ended the launch.
         detached: Set when Kodi shut down while the emulator ran; it keeps running.
         keep_video: A video that played before UMSA started is paused, not stopped.
+        offer_default: Called once after a finished run with the emulator, the
+            run time in seconds and whether the run succeeded.
     """
 
     actset: dict = None
@@ -56,6 +58,7 @@ class LaunchCtx:
     wait: Callable[[int], bool] = lambda ms: False
     on_shutdown: Callable[[], None] = lambda: None
     detached: bool = False
+    offer_default: Callable[[dict, int, bool], None] = lambda emu, seconds, ok: None
 
 
 def _close_emu_dialog(ctx: LaunchCtx, reason: str) -> None:
@@ -462,6 +465,13 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
     except Exception as error:  # noqa: BLE001 - Kodi notification at the end of the run; logged
         log(
             f'UMSA gui: could not show final emulator notification: {error}',
+            level='warning')
+
+    try:
+        ctx.offer_default(emu_infos, int(end - start), exit_code in (0, None))
+    except Exception as error:  # noqa: BLE001 - optional question after the run; logged
+        log(
+            f'UMSA gui: could not offer the default emulator: {error}',
             level='warning')
 
 

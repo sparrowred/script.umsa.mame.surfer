@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from .emulator_repository import create_emulator_tables
+from .emulator_repository import create_emulator_default_tables, create_emulator_tables
 from .history_repository import create_filter_usage_tables, create_history_tables
 from .sqlite import write_savepoint
 from .status_repository import (
@@ -18,7 +18,7 @@ from .status_repository import (
     create_vgm_favorite_tables,
 )
 
-CURRENT_VERSION = 4
+CURRENT_VERSION = 5
 
 
 def _apply_version_1(connection: sqlite3.Connection) -> None:
@@ -71,6 +71,17 @@ def _apply_version_4(connection: sqlite3.Connection) -> None:
         cursor.close()
 
 
+def _apply_version_5(connection: sqlite3.Connection) -> None:
+    """Add the ``emu_default`` table."""
+
+    cursor = connection.cursor()
+    try:
+        create_emulator_default_tables(cursor)
+        cursor.execute("PRAGMA user_version = 5")
+    finally:
+        cursor.close()
+
+
 def apply_migrations(connection: sqlite3.Connection) -> int:
     """Migrate ``status.db`` up to :data:`CURRENT_VERSION` and return the version.
 
@@ -99,7 +110,13 @@ def apply_migrations(connection: sqlite3.Connection) -> int:
         )
 
     # Step ``i`` migrates to version ``i + 1``.
-    steps = (_apply_version_1, _apply_version_2, _apply_version_3, _apply_version_4)
+    steps = (
+        _apply_version_1,
+        _apply_version_2,
+        _apply_version_3,
+        _apply_version_4,
+        _apply_version_5,
+    )
     for step in steps[version:]:
         with write_savepoint(connection, "umsa_status_migration"):
             step(connection)

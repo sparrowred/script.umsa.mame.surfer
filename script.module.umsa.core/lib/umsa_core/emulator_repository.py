@@ -1,4 +1,4 @@
-"""Repository for the emulator configuration in status.db (``emu``, ``emu_conn``).
+"""Repository for the emulator configuration in status.db (``emu``, ``emu_conn``, ``emu_default``).
 
 Owns the table schema. Writes use :func:`umsa_core.sqlite.write_savepoint`.
 ``save_emulator`` and ``delete_emulator`` commit in two steps, so a failure in
@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from .emulator_choice import SCOPE_SET, SCOPE_SOURCE, SCOPE_SWL
 from .logging import log
 from .sqlite import require_row_connection, write_savepoint
 
@@ -35,6 +36,26 @@ def create_emulator_tables(cursor: sqlite3.Cursor) -> None:
             emu_id    INT NOT NULL,
             swl       VARCHAR(50),
             source    VARCHAR(100)
+        )
+        """
+    )
+
+
+def create_emulator_default_tables(cursor: sqlite3.Cursor) -> None:
+    """Create the ``emu_default`` table if it does not exist."""
+
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS emu_default(
+            id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            scope    VARCHAR(10) NOT NULL,
+            swl      VARCHAR(50) NOT NULL DEFAULT '',
+            set_name VARCHAR(100) NOT NULL DEFAULT '',
+            source   VARCHAR(100) NOT NULL DEFAULT '',
+            builtin  VARCHAR(20),
+            emu_id   INT,
+            game_client VARCHAR(100) NOT NULL DEFAULT '',
+            UNIQUE(scope, swl, set_name, source)
         )
         """
     )
@@ -114,13 +135,13 @@ class EmulatorRepository:
             cursor.close()
         return dict(row) if row is not None else None
 
-    def save_emulator(self, emu_info, reconfigure, source=None, swl_name=None) -> None:
+    def save_emulator(self, emu_info, reconfigure, source=None, swl_name=None) -> int:
         """Insert or update an emulator and, unless ``reconfigure``, connect it.
 
         The ``emu`` row is committed first; the connection is created
         afterwards by :meth:`connect_emulator` in its own unit, so a failing
         connection insert leaves the saved emulator in place. An update takes
-        the id from ``emu_info['id']``.
+        the id from ``emu_info['id']``. Returns the id of the emulator.
         """
 
         if "id" in emu_info:
@@ -142,6 +163,7 @@ class EmulatorRepository:
 
         if not reconfigure:
             self.connect_emulator(emu_id, source=source, swl_name=swl_name)
+        return emu_id
 
     def connect_emulator(self, emu_id, source=None, swl_name=None) -> None:
         """Connect an emulator to a source or software list.
@@ -178,15 +200,76 @@ class EmulatorRepository:
             cursor.execute("DELETE FROM emu_conn WHERE id = ?", (emu_conn_id,))
         return connected_emus[0][0] if len(connected_emus) == 1 else None
 
-    def delete_emulator(self, emu_id) -> None:
-        """Delete an emulator and all of its connections.
+    def get_default_emulators(self, swl_name, set_name, source) -> dict:
+        """Return the default emulators that match a set, keyed by scope.
 
-        The connection rows are deleted and committed first, the emulator row
-        in a second unit, so a failed emulator delete leaves the connections
+        The result maps a scope (``set``, ``swl``, ``source``) to
+        ``{'builtin': ..., 'emu_id': ..., 'game_client': ...}``; scopes
+        without a row are missing. Empty names match nothing.
+        """
+
+        clauses = []
+        params: list = []
+        if swl_name and set_name:
+            clauses.append("(scope = ? AND swl = ? AND set_name = ?)")
+            params += [SCOPE_SET, swl_name, set_name]
+        if swl_name:
+            clauses.append("(scope = ? AND swl = ?)")
+            params += [SCOPE_SWL, swl_name]
+        if source:
+            clauses.append("(scope = ? AND source = ?)")
+            params += [SCOPE_SOURCE, source]
+        if not clauses:
+            return {}
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                "SELECT scope, builtin, emu_id, game_client FROM emu_default "
+                "WHERE " + " OR ".join(clauses), params)
+            rows = cursor.fetchall()
+        finally:
+            cursor.close()
+        return {row["scope"]: {"builtin": row["builtin"], "emu_id": row["emu_id"],
+                               "game_client": row["game_client"]}
+                for row in rows}
+
+    def set_default_emulator(self, scope, *, swl='', set_name='', source='',
+                             builtin=None, emu_id=None, game_client='') -> None:
+        """Store or replace the default emulator of one scope key.
+
+        Exactly one of ``builtin`` and ``emu_id`` is given. ``game_client`` is
+        the Kodi game add-on id of a RetroPlayer default.
+
+        Raises:
+            ValueError: If the scope is unknown or not exactly one of
+                ``builtin`` and ``emu_id`` is given.
+        """
+
+        if scope not in (SCOPE_SET, SCOPE_SWL, SCOPE_SOURCE):
+            raise ValueError(f"unknown default emulator scope: {scope!r}")
+        if (builtin is None) == (emu_id is None):
+            raise ValueError("exactly one of builtin and emu_id is required")
+
+        with write_savepoint(self._conn, "umsa_emu_write") as cursor:
+            # REPLACE instead of an upsert: the unique key decides the whole
+            # row, and ON CONFLICT ... DO UPDATE needs SQLite 3.24.
+            cursor.execute(
+                "INSERT OR REPLACE INTO emu_default "
+                "(scope, swl, set_name, source, builtin, emu_id, game_client) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (scope, swl, set_name, source, builtin, emu_id, game_client))
+
+    def delete_emulator(self, emu_id) -> None:
+        """Delete an emulator and all of its connections and defaults.
+
+        The connection and default rows are deleted and committed first, the
+        emulator row in a second unit, so a failed emulator delete leaves them
         removed.
         """
 
         with write_savepoint(self._conn, "umsa_emu_write") as cursor:
             cursor.execute("DELETE FROM emu_conn WHERE emu_id = ?", (emu_id,))
+            cursor.execute("DELETE FROM emu_default WHERE emu_id = ?", (emu_id,))
         with write_savepoint(self._conn, "umsa_emu_write") as cursor:
             cursor.execute("DELETE FROM emu WHERE id = ?", (emu_id,))

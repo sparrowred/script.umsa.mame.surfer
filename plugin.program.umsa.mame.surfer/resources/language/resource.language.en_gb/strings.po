@@ -1020,3 +1020,47 @@ msgstr ""
 msgctxt "#32592"
 msgid "MAME not found - set its path in the settings"
 msgstr ""
+
+msgctxt "#32326"
+msgid "Use {0} from now on?"
+msgstr ""
+
+msgctxt "#32327"
+msgid "Only for this game ({0})"
+msgstr ""
+
+msgctxt "#32328"
+msgid "For the software list {0}"
+msgstr ""
+
+msgctxt "#32329"
+msgid "For the MAME source {0}"
+msgstr ""
+
+msgctxt "#32330"
+msgid "No"
+msgstr ""
+
+msgctxt "#32331"
+msgid "Default emulator: {0} ({1})"
+msgstr ""
+
+msgctxt "#32332"
+msgid "this game"
+msgstr ""
+
+msgctxt "#32333"
+msgid "software list {0}"
+msgstr ""
+
+msgctxt "#32334"
+msgid "MAME source {0}"
+msgstr ""
+
+msgctxt "#32335"
+msgid "automatic"
+msgstr ""
+
+msgctxt "#32336"
+msgid "Could not save the default emulator"
+msgstr ""

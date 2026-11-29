@@ -14,13 +14,12 @@ from threading import Lock, Thread
 import xbmc
 import xbmcgui
 from emulator_launcher import LaunchCtx, launch_emulator
-from retroplayer_cache import RetroplayerCtx, run_retroplayer
+from retroplayer_cache import RetroplayerCtx, RetroplayerWatch, run_retroplayer
 from settings_adapter import FrontendSettings
 from umsa_core import ShutdownRequested, set_log
 from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.emulation import Emulation
-from umsa_core.emulator_choice import MAME_EMULATOR, auto_emulator
 from umsa_core.scans import Scans
 from umsa_core.settings import EmulationPaths
 from umsa_core.window_properties import (
@@ -46,6 +45,7 @@ from umsa_core_kodi import (
 )
 from umsa_gui import (
     artwork_presenter,
+    default_emulator,
     emulator_setup,
     error_notify,
     filter_ui,
@@ -326,6 +326,7 @@ class UMSA(xbmcgui.WindowXML):
             if not self._init_once():
                 return
             self._initialized = True
+        self._offer_retroplayer_default()
         screensaver_vgm.apply_music_info_setting(self.ctx.screensaver_vgm)
         self.getControl(FILTER_LABEL2).setLabel(tr(S.FILTER_NAME, self.filters.act_filter))
 
@@ -341,6 +342,24 @@ class UMSA(xbmcgui.WindowXML):
         xbmc.log("UMSA gui: onInit: done")
         xbmc.log(f"UMSA gui: PDF Reader import: {KODIPDF}")
         xbmc.log(f"UMSA gui: YouTube add-on available: {youtube_available()}")
+
+    def _offer_retroplayer_default(self):
+        """Ask for the default emulator once a RetroPlayer game has ended.
+
+        Kodi opens the game window over this one and runs ``onInit`` again
+        when the game ends; while the player still plays nothing happens.
+        """
+
+        watch = self.retroplayer_watch
+        if not watch.armed or self.services.player.isPlaying():
+            return
+        emu_infos, seconds = watch.take()
+        try:
+            default_emulator.offer_default(
+                self.ctx.default_emulator, emu_infos, seconds, True)
+        except Exception as error:  # noqa: BLE001 - optional question after the game; logged
+            xbmc.log(f"UMSA gui: could not offer the default emulator: {error}",
+                     xbmc.LOGWARNING)
 
     def _init_controls(self):
         """Set the skin controls up; safe to repeat on every onInit."""
@@ -385,6 +404,7 @@ class UMSA(xbmcgui.WindowXML):
         """
 
         self.services.player = xbmc.Player()
+        self.retroplayer_watch = RetroplayerWatch()
 
         self.services.dialog = xbmcgui.Dialog()
         self.services.emu_dialog = xbmcgui.DialogProgress()
@@ -521,9 +541,10 @@ class UMSA(xbmcgui.WindowXML):
             return
 
         if control_id in (SOFTWARE_BUTTON, SET_LIST, SYSTEM_WRAPLIST):
-            emulator = auto_emulator(bool(self.settings.mame_exe))
-            if emulator['exe'] != MAME_EMULATOR['exe']:
-                xbmc.log("UMSA gui: no MAME executable found, starting Kodi RetroPlayer")
+            emulator, scope = default_emulator.current_default(self.ctx.default_emulator)
+            if scope is None and emulator['exe'] == 'kodi':
+                xbmc.log("UMSA gui: no MAME executable found, starting Kodi RetroPlayer",
+                         xbmc.LOGINFO)
             self.run_emulator(emulator)
             return
 
@@ -693,8 +714,10 @@ class UMSA(xbmcgui.WindowXML):
                 rom_cache=self.settings.rom_cache,
                 cache_layout=self.settings.cache_layout,
                 wait=self.services.abort_wait,
+                game_client=emu_infos.get('game_client', ''),
                 stop_screensaver=screensaver_vgm.stop_screensaver,
                 exit=self.exit,
+                on_started=self.retroplayer_watch.arm,
             )
             run_retroplayer(rp_ctx)
             return
@@ -724,6 +747,8 @@ class UMSA(xbmcgui.WindowXML):
             sleep=xbmc.sleep,
             wait=self.services.abort_wait,
             on_shutdown=self.exit,
+            offer_default=functools.partial(
+                default_emulator.offer_default, self.ctx.default_emulator),
         )
         launch_emulator(ctx)
 

@@ -5,9 +5,12 @@ it needs (``umsa_gui.state``), the few callbacks of the window and the
 contexts of the modules it calls. ``build_contexts`` creates them once.
 """
 
+import functools
 from dataclasses import dataclass
 
+from . import artwork_presenter, default_emulator
 from .artwork_presenter import ArtworkCtx
+from .default_emulator import DefaultEmulatorCtx
 from .emulator_setup import EmulatorSetupCtx
 from .filter_ui import FilterCtx
 from .gamelist import GamelistUiCtx
@@ -35,6 +38,7 @@ class Contexts:
     media_list: MediaCtx
     gamelist_actions: GamelistActionsCtx
     scan_orchestrator: ScanCtx
+    default_emulator: DefaultEmulatorCtx
 
 
 def build_contexts(*, view, services, history, software, filters, listing,  # noqa: PLR0913 - wires one context per workflow module
@@ -51,9 +55,14 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     menu = MenuCtx(
         view=view, services=services, software=software, history=history,
         listing=listing, filters=filters, exit=exit, read_settings=read_settings)
+    default = DefaultEmulatorCtx(
+        services=services, software=software, settings=settings)
     artwork = ArtworkCtx(
         view=view, services=services, software=software, listing=listing,
-        settings=settings, menu=menu)
+        settings=settings, menu=menu,
+        default_emulator_line=functools.partial(default_emulator.status_line, default))
+    # a new default refreshes the text list, which the artwork context draws
+    default.show_artwork = functools.partial(artwork_presenter.show_artwork, artwork)
     emulator = EmulatorSetupCtx(
         view=view, services=services, software=software, settings=settings,
         run_emulator=run_emulator)
@@ -101,4 +110,5 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
             emulator=emulator, gamelist=gamelist, artwork=artwork,
             selector=selector),
         scan_orchestrator=scan,
+        default_emulator=default,
     )

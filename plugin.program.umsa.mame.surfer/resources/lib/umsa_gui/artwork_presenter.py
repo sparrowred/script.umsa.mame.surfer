@@ -7,6 +7,7 @@ path resolution) and fills the skin controls that show it.
 import re
 import traceback
 from dataclasses import dataclass
+from typing import Callable
 
 import xbmc
 import xbmcgui
@@ -55,6 +56,7 @@ class ArtworkCtx:
 
     Attributes:
         menu: Context of the main menu, rebuilt after the artwork changed.
+        default_emulator_line: Returns the default-emulator line of the status entry.
     """
 
     view: object = None
@@ -63,6 +65,7 @@ class ArtworkCtx:
     listing: object = None
     settings: object = None
     menu: object = None
+    default_emulator_line: Callable[[], str] = lambda: ''
 
 
 def textlist_sort_key(category):
@@ -351,9 +354,14 @@ def favorite_text(ctx):
     except Exception as error:  # noqa: BLE001 - the text list must still be shown
         xbmc.log(f"UMSA gui: favourite could not be read: {error}", xbmc.LOGWARNING)
         favorite = None
-    if favorite is None:
-        return tr(S.FAVORITE_NONE)
-    return tr(S.FAVORITE_SET, favorite['name'])
+    text = tr(S.FAVORITE_NONE) if favorite is None else tr(S.FAVORITE_SET, favorite['name'])
+    try:
+        line = ctx.default_emulator_line()
+    except Exception as error:  # noqa: BLE001 - the favourite text must still be shown
+        xbmc.log(f"UMSA gui: default emulator line could not be built: {error}",
+                 xbmc.LOGWARNING)
+        return text
+    return f"{text}[CR]{line}" if line else text
 
 
 def save_favorite(ctx, list_item):

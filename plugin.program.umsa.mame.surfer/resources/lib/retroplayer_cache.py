@@ -7,6 +7,7 @@ played from its original path, or from a copy in the cache when the setting
 """
 
 import os
+import time
 import traceback
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -14,6 +15,7 @@ from typing import Any, Callable
 import xbmc
 import xbmcgui
 from umsa_core import ShutdownRequested
+from umsa_core.emulator_choice import RETROPLAYER_EMULATOR
 from umsa_core.emurun import new_emurun
 from umsa_core.rom_cache import CacheCopyCancelled, cache_archives
 from umsa_core.rom_finder import EXTENSIONS, NONMAME
@@ -34,6 +36,10 @@ class RetroplayerCtx:
         rom_cache: The ``rom_cache`` setting; ``cache_layout`` holds the cache folders.
         wait: Abort-aware wait (``umsa_core.abort.Wait``); None means Core's default.
         exit: Closes the add-on when Kodi shuts down during the start.
+        game_client: Kodi game add-on id (libretro core) to start with; empty
+            lets Kodi ask.
+        on_started: Called once with the emulator entry and the play file
+            after RetroPlayer was started.
     """
 
     actset: dict = None
@@ -46,9 +52,80 @@ class RetroplayerCtx:
     cache_layout: Any = None
 
     wait: Any = None
+    game_client: str = ''
 
     stop_screensaver: Callable[[], None] = lambda: None
     exit: Callable[[], None] = lambda: None
+    on_started: Callable[[dict, str], None] = lambda emu_infos, playfile: None
+
+
+class RetroplayerWatch(xbmc.Player):
+    """Remember the start time and the game client of one RetroPlayer start.
+
+    The window owns one instance: a ``xbmc.Player`` subclass only gets
+    callbacks while the object lives.
+    """
+
+    def __init__(self):
+        super().__init__()
+        self._emu_infos = None
+        self._playfile = ''
+        self._started = 0.0
+        self._game_client = ''
+
+    @property
+    def armed(self):
+        """True between :meth:`arm` and :meth:`take`."""
+
+        return self._emu_infos is not None
+
+    def arm(self, emu_infos, playfile):
+        """Watch the start of ``playfile`` that ``emu_infos`` stands for."""
+
+        self._emu_infos = dict(emu_infos)
+        self._playfile = playfile
+        self._started = time.time()
+        self._game_client = ''
+
+    def take(self):
+        """Return ``(emu_infos with game_client, seconds)`` and disarm.
+
+        ``seconds`` is the time since :meth:`arm`; ``game_client`` is empty
+        when Kodi did not report one.
+        """
+
+        emu_infos = dict(self._emu_infos)
+        emu_infos['game_client'] = self._game_client
+        seconds = int(time.time() - self._started)
+        self._emu_infos = None
+        self._playfile = ''
+        self._game_client = ''
+        return emu_infos, seconds
+
+    def onAVStarted(self):
+        """Store the libretro core Kodi uses for the armed play file.
+
+        Kodi callback: neither waits nor loops. Kodi resets the item after the
+        game, so the core has to be read here.
+        """
+
+        if not self.armed:
+            return
+        try:
+            if self.getPlayingFile() != self._playfile:
+                return
+            self._game_client = (
+                self.getPlayingItem().getGameInfoTag().getGameClient() or '')
+        except Exception as error:  # noqa: BLE001 - Kodi callback, logged
+            xbmc.log(f"UMSA gui: retroplayer: could not read the game client: {error}",
+                     xbmc.LOGWARNING)
+
+
+def game_client_usable(game_client):
+    """Return True when the Kodi game add-on is installed and enabled."""
+
+    return bool(xbmc.getCondVisibility(
+        f"System.HasAddon({game_client}) + System.AddonIsEnabled({game_client})"))
 
 
 def needs_extraction(swl_name):
@@ -168,6 +245,14 @@ def run_retroplayer(ctx):
         game_tag.setOverview('set info from history')
         year = ctx.actset['year']
         game_tag.setYear(int(year) if str(year).isdigit() else 0)
+        if ctx.game_client:
+            # A core that is gone would start Kodi's add-on installer.
+            if game_client_usable(ctx.game_client):
+                game_tag.setGameClient(ctx.game_client)
+            else:
+                xbmc.log(f"UMSA gui: retroplayer: game client {ctx.game_client!r} is "
+                         f"not installed or disabled, Kodi asks for a core",
+                         xbmc.LOGWARNING)
         if ctx.player.isPlaying():
             ctx.player.stop()
             xbmc.sleep(500)
@@ -180,3 +265,4 @@ def run_retroplayer(ctx):
     # The window stays open: Kodi opens the game window over it and returns to
     # it when the game ends.
     _close(ctx)
+    ctx.on_started(dict(RETROPLAYER_EMULATOR), playfile)

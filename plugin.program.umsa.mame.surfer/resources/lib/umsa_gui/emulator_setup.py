@@ -176,10 +176,15 @@ def configure_emulator(ctx, emu_info=None, reconfigure=False):
     emu_info['zip'] = emu_info['zip'] if emu_info['zip'] in (0, 1) else 0
     emu_info['mode'] = emu_info['mode'] if emu_info['mode'] in (0, 1, 2) else 0
     if ctx.software.actset['swl_name'] == "mame":
-        ctx.services.ggdb.emulators.save_emulator(emu_info, reconfigure, source=ctx.software.actset['source'])
+        emu_id = ctx.services.ggdb.emulators.save_emulator(
+            emu_info, reconfigure, source=ctx.software.actset['source'])
     else:
-        ctx.services.ggdb.emulators.save_emulator(emu_info, reconfigure, swl_name=ctx.software.actset['swl_name'])
+        emu_id = ctx.services.ggdb.emulators.save_emulator(
+            emu_info, reconfigure, swl_name=ctx.software.actset['swl_name'])
     if not reconfigure:
+        # with its id the first run can already become a default
+        if emu_id is not None:
+            emu_info['id'] = emu_id
         ctx.run_emulator(emu_info)
 
 
