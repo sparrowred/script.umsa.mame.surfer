@@ -11,6 +11,7 @@ import sqlite3
 from collections.abc import Iterable
 
 from .dat_parser import DRIVER_WIP
+from .gb64_names import DAT_FILE
 from .scan_coordinator import scan_coordinator
 from .sqlite import require_row_connection, write_savepoint
 
@@ -101,6 +102,23 @@ def create_dat_tables(db_cursor: sqlite3.Cursor) -> None:
             music_path    TEXT,
             video_url     TEXT,
             wikipedia_url TEXT
+        )
+        """
+    )
+    # Mapping of the GameBase64 import: one row per set with an archive.
+    db_cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS gb64_game(
+            set_id      INTEGER PRIMARY KEY,
+            zip_path    TEXT NOT NULL,
+            unique_id   INTEGER,
+            gb_version  INTEGER,
+            name        TEXT NOT NULL,
+            published   TEXT,
+            music       TEXT,
+            screenshot  TEXT,
+            sid         TEXT,
+            intro_sid   TEXT
         )
         """
     )
@@ -512,6 +530,109 @@ class DatRepository:
             return dict(row) if row is not None else None
         finally:
             cursor.close()
+
+    def get_gb64_games(self) -> dict:
+        """Return every ``gb64_game`` row as ``{set_id: row dict}``."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(f"SELECT * FROM {self._qt('gb64_game')}")
+            return {row["set_id"]: dict(row) for row in cursor.fetchall()}
+        finally:
+            cursor.close()
+
+    def get_gb64_game(self, set_id: int) -> dict | None:
+        """Return the ``gb64_game`` row of a set as a dict, or ``None``."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT * FROM {self._qt('gb64_game')} WHERE set_id = ?",
+                (set_id,),
+            )
+            row = cursor.fetchone()
+            return dict(row) if row is not None else None
+        finally:
+            cursor.close()
+
+    def replace_gb64_game(self, row: dict, entry: str) -> None:
+        """Store the game mapping and the dat text of one set in one savepoint.
+
+        ``row`` holds the ``gb64_game`` columns (``set_id``, ``zip_path`` and
+        ``name`` are required). The dat row of origin ``gb64`` of the set is
+        replaced like :meth:`replace_origin_for_set` does; on failure both
+        old rows stay.
+        """
+
+        with write_savepoint(self._conn, "umsa_dat_replace_gb64") as cursor:
+            self.replace_origin_for_set(
+                ORIGIN_GB64, row["set_id"], DAT_FILE, entry)
+            cursor.execute(
+                "INSERT OR REPLACE INTO gb64_game(set_id, zip_path, "
+                "unique_id, gb_version, name, published, music, screenshot, "
+                "sid, intro_sid) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (row["set_id"], row["zip_path"], row.get("unique_id"),
+                 row.get("gb_version"), row["name"], row.get("published"),
+                 row.get("music"), row.get("screenshot"), row.get("sid"),
+                 row.get("intro_sid")),
+            )
+
+    def delete_gb64_sets(self, set_ids) -> int:
+        """Remove the ``gb64_game`` rows and the ``gb64`` dat rows of ``set_ids``.
+
+        One savepoint, in blocks of 500 ids. A dat row that another set still
+        uses stays. Returns the number of ``gb64_game`` rows removed.
+        """
+
+        ids = list(set_ids)
+        removed = 0
+        with write_savepoint(self._conn, "umsa_dat_delete_gb64") as cursor:
+            for start in range(0, len(ids), 500):
+                block = ids[start:start + 500]
+                marks = ",".join("?" * len(block))
+                cursor.execute(
+                    "SELECT DISTINCT dat_set.dat_id FROM dat_set "
+                    "JOIN dat ON dat.id = dat_set.dat_id "
+                    f"WHERE dat.origin = ? AND dat_set.id IN ({marks})",
+                    (ORIGIN_GB64, *block),
+                )
+                dat_ids = [row[0] for row in cursor.fetchall()]
+                cursor.execute(
+                    f"DELETE FROM dat_set WHERE id IN ({marks}) AND dat_id IN "
+                    "(SELECT id FROM dat WHERE origin = ?)",
+                    (*block, ORIGIN_GB64),
+                )
+                for first in range(0, len(dat_ids), 500):
+                    part = dat_ids[first:first + 500]
+                    part_marks = ",".join("?" * len(part))
+                    cursor.execute(
+                        f"DELETE FROM dat WHERE id IN ({part_marks}) AND NOT "
+                        "EXISTS (SELECT 1 FROM dat_set "
+                        "WHERE dat_set.dat_id = dat.id)",
+                        part,
+                    )
+                cursor.execute(
+                    f"DELETE FROM gb64_game WHERE set_id IN ({marks})", block)
+                removed += cursor.rowcount
+        return removed
+
+    def replace_gb64_source(self, source: dict) -> None:
+        """Replace the ``dat_source`` row of origin ``gb64`` (columns as in eXoDOS)."""
+
+        with write_savepoint(self._conn, "umsa_dat_gb64_source") as cursor:
+            cursor.execute(
+                "DELETE FROM dat_source WHERE origin = ?", (ORIGIN_GB64,))
+            cursor.execute(
+                "INSERT INTO dat_source(origin, file, version, date, entries, "
+                "unmatched_entries, unmatched_sets, unmatched_drivers, "
+                "scanned_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (ORIGIN_GB64, source['file'], source.get('version'),
+                 source.get('date'), source.get('entries', 0),
+                 source.get('unmatched_entries', 0),
+                 source.get('unmatched_sets', 0),
+                 source.get('unmatched_drivers', 0),
+                 source.get('scanned_at')),
+            )
 
     def publish_staged(self, origin: str, sources=None) -> int:
         """Replace the rows of ``origin`` with the staged data; return the count.

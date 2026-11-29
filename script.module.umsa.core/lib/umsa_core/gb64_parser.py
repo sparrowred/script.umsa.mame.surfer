@@ -1,119 +1,170 @@
-"""Pure parsers for GameBase64 data: ``VERSION.NFO`` text and cover file names.
+"""Pure parser for the GameBase64 ``VERSION.NFO`` of one archive.
 
-No database, filesystem or archive access.
+Takes the bytes of the file and returns its head values, the ``GAME INFO`` and
+``VERSION INFO`` fields and the notes. No database, filesystem or archive access.
 """
 
 from __future__ import annotations
 
-import os
+import re
 from dataclasses import dataclass
+
+SECTION_GAME = "game"
+SECTION_VERSION = "version"
+
+_SECTIONS = {
+    "GAME INFO:": SECTION_GAME,
+    "VERSION INFO:": SECTION_VERSION,
+    "NOTES:": "notes",
+}
+# "Key:  value": the first colon that is followed by white space or ends the
+# line. A colon inside a value (``http://``) is no separator.
+_KEY_VALUE = re.compile(r"^([^:]*?):(?:\s+(.*))?$")
+_INTRO_SID = "Intro SID:"
 
 
 @dataclass(frozen=True)
-class Gb64VersionNfo:
-    """The parsed content of one ``VERSION.NFO`` file.
+class Gb64Nfo:
+    """The parsed content of one ``VERSION.NFO``.
 
     Attributes:
-        entry: The metadata text stored in ``dat.entry``: the ``GAME INFO:``,
-            ``VERSION INFO:`` and ``NOTES:`` lines joined by newlines, with a
-            newline between the sections even when one is empty.
-        screenshot: The ``Screenshot:`` value with forward slashes, relative
-            to the ``Screenshots`` directory; empty when absent.
-        sid: The ``SID:`` value (unused by the import); empty when absent.
-        game_info: The raw ``GAME INFO:`` lines.
-        version_info: The raw ``VERSION INFO:`` lines.
-        notes: The raw ``NOTES:`` lines.
+        gb_version: ``GB-Version`` of the head block.
+        filename: ``Filename`` of the head block with ``/`` separators.
+        screenshot: ``Screenshot`` of the head block as written, ``''`` when empty.
+        sid: ``SID`` of the head block as written.
+        intro_sid: Value of the ``Intro SID:`` line of the notes as written.
+        unique_id: ``Unique-ID`` of ``GAME INFO``.
+        fields: ``(section, key, value)`` in file order; the sections are
+            ``game`` and ``version`` (``Comment`` exists in both).
+        notes: The ``NOTES`` lines without the ``Intro SID`` line, trailing
+            empty lines dropped.
     """
 
-    entry: str
+    gb_version: int | None
+    filename: str
     screenshot: str
     sid: str
-    game_info: tuple
-    version_info: tuple
+    intro_sid: str
+    unique_id: int | None
+    fields: tuple
     notes: tuple
 
+    def value(self, key, section=SECTION_GAME) -> str:
+        """Return the value of the first ``key`` of ``section``, ``''`` when absent."""
 
-def parse_version_nfo(nfo_text: str) -> Gb64VersionNfo:
-    """Parse GameBase64 ``VERSION.NFO`` text into a :class:`Gb64VersionNfo`.
+        for field_section, field_key, text in self.fields:
+            if field_section == section and field_key == key:
+                return text
+        return ""
 
-    Lines containing ``-----`` or ``=====`` are separators.
-    ``GAME INFO:``/``VERSION INFO:``/``NOTES:`` select the current section;
-    lines before any of them are discarded. ``Screenshot:`` and ``SID:``
-    lines are not added to any section.
+
+def decode_nfo(data: bytes) -> str:
+    """Decode the bytes of a ``VERSION.NFO``.
+
+    Strict UTF-8 (a byte order mark is allowed) when the file is valid UTF-8,
+    otherwise cp1252, which the collection's files use. The five bytes cp1252
+    leaves undefined make that file fall back to latin-1.
     """
 
-    infopart = 'internal'
-    game_info = []
-    version_info = []
-    notes = []
-    screenshot = ''
-    sid = ''
+    try:
+        return data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        pass
+    try:
+        return data.decode("cp1252")
+    except UnicodeDecodeError:
+        return data.decode("latin-1")
 
-    for line in nfo_text.split('\n'):
-        if ('-----' in line) or ('=====' in line):
+
+def _is_separator(text) -> bool:
+    """Return ``True`` for a line of only ``=`` or only ``-``."""
+
+    return bool(text) and (set(text) == {"="} or set(text) == {"-"})
+
+
+def _to_int(text) -> int | None:
+    """Return ``text`` as an integer, ``None`` when it is not one."""
+
+    try:
+        return int(text)
+    except ValueError:
+        return None
+
+
+def parse_version_nfo(data: bytes) -> Gb64Nfo:
+    """Parse the bytes of a ``VERSION.NFO`` into a :class:`Gb64Nfo`.
+
+    Lines before the first section belong to the head block. In ``NOTES`` only
+    the ``Intro SID:`` line is taken out; every other line stays as written.
+    A line of a field section that is no ``Key:  value`` continues the
+    previous value.
+    """
+
+    head: dict = {}
+    fields: list = []
+    notes: list = []
+    intro_sid = ""
+    section = "head"
+
+    for line in decode_nfo(data).splitlines():
+        text = line.strip()
+        if _is_separator(text):
             continue
-        elif 'GAME INFO:' in line:
-            infopart = 'game'
-        elif 'VERSION INFO:' in line:
-            infopart = 'version'
-        elif 'NOTES:' in line:
-            infopart = 'notes'
-        elif 'Screenshot:' in line:
-            screenshot = line.split(':')[-1].strip().replace('\\', '/')
-        elif 'SID:' in line:
-            sid = line.split(':')[-1].strip()
+        if text in _SECTIONS:
+            section = _SECTIONS[text]
+            continue
+        if section == "notes":
+            if text.startswith(_INTRO_SID):
+                intro_sid = text[len(_INTRO_SID):].strip()
+            else:
+                notes.append(line.rstrip())
+            continue
+        if not text:
+            continue
+        found = _KEY_VALUE.match(text)
+        if found is None:
+            if fields and section != "head":
+                section_name, key, value = fields[-1]
+                fields[-1] = (section_name, key, f"{value}\n{text}")
+            continue
+        key, value = found.group(1).strip(), (found.group(2) or "").strip()
+        if section == "head":
+            head.setdefault(key, value)
         else:
-            if infopart == 'game':
-                game_info.append(line)
-            elif infopart == 'version':
-                version_info.append(line)
-            elif infopart == 'notes':
-                notes.append(line)
+            fields.append((section, key, value))
 
-    entry = '\n'.join(game_info)
-    entry += '\n' + '\n'.join(version_info)
-    entry += '\n' + '\n'.join(notes)
+    while notes and not notes[-1]:
+        notes.pop()
 
-    return Gb64VersionNfo(
-        entry=entry,
-        screenshot=screenshot,
-        sid=sid,
-        game_info=tuple(game_info),
-        version_info=tuple(version_info),
+    unique = next(
+        (value for sec, key, value in fields
+         if sec == SECTION_GAME and key == "Unique-ID"), "")
+    return Gb64Nfo(
+        gb_version=_to_int(head.get("GB-Version", "")),
+        filename=head.get("Filename", "").replace("\\", "/"),
+        screenshot=head.get("Screenshot", ""),
+        sid=head.get("SID", ""),
+        intro_sid=intro_sid,
+        unique_id=_to_int(unique),
+        fields=tuple(fields),
         notes=tuple(notes),
     )
 
 
-def parse_cover_filename(filename: str) -> tuple[str, str, str] | None:
-    """Map a cover file name to ``(title, art_type, extension)``.
+def entry_text(nfo: Gb64Nfo) -> str:
+    """Return the text stored in ``dat.entry`` for one game.
 
-    The extension has no leading dot. A trailing ``[Back]`` token selects the
-    ``covers - back`` type; a trailing ``(…)`` token is dropped; the remaining
-    ``_``-separated tokens form the title. Returns ``None`` when no title
-    token remains (e.g. ``[Back].png``).
+    The game lines, the version lines and the notes, each block as ``Key: value``
+    lines separated by an empty line. A line with an empty value is dropped;
+    ``(Unknown)`` is a value and stays. Plain text: no Kodi markup.
     """
 
-    filebase, filext = os.path.splitext(filename)
-    extension = filext[1:] if filext.startswith('.') else filext
-
-    tokens = filebase.split('_')
-    if not tokens:
-        return None
-
-    art_type = 'covers'
-    if tokens[-1] == '[Back]':
-        art_type = 'covers - back'
-        del tokens[-1]
-    if not tokens:
-        return None
-
-    if tokens[-1].startswith('(') and tokens[-1].endswith(')'):
-        tokens.pop()
-    if not tokens:
-        return None
-
-    title = ' '.join(tokens)
-    if not title:
-        return None
-
-    return title, art_type, extension
+    blocks = []
+    for section in (SECTION_GAME, SECTION_VERSION):
+        lines = [f"{key}: {value}" for sec, key, value in nfo.fields
+                 if sec == section and value]
+        if lines:
+            blocks.append("\n".join(lines))
+    if nfo.notes:
+        blocks.append("\n".join(nfo.notes))
+    return "\n\n".join(blocks)

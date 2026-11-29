@@ -143,7 +143,7 @@ class Scans:
     def gb64(self):
         """Read the GameBase64 metadata and artwork of the configured folder."""
 
-        with self.state.own('reading covers...'):
+        with self.state.own('reading Games...'):
             return GB64Scanner(
                 self.db_paths,
                 initialize_dat=create_dat_tables,

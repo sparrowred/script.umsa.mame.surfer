@@ -1,48 +1,82 @@
-"""GameBase64 scan: NFO metadata into dat.db, covers and screenshots into artwork.db.
+"""GameBase64 scan: ``VERSION.NFO`` metadata into dat.db, then screenshots and covers into artwork.db.
 
-Each ``Games/<set>.zip`` is one scan unit; a failed unit keeps its previous
-records and stays retryable. Archives are committed in batches. Uses its own
-connections.
+Steps run in a ``_ScanRun``: start checks, set names from umsa.db, one listing
+of ``Games``, the NFO of every archive that is not stored yet (batches of 250
+per transaction) and the artwork phase. A missing root, set mapping or
+``Games`` folder aborts before any change. ``gb64scan.log`` is written once the
+metadata phase started. Uses its own connections.
 """
 
 from __future__ import annotations
 
 import os
 import sqlite3
-import stat as stat_module
-from zipfile import ZipFile
+from collections import Counter
+from contextlib import contextmanager
+from datetime import datetime
 
 from .artwork import root_key_for_path
 from .artwork_repository import ArtworkRepository, create_artwork_tables
-from .dat_repository import ORIGIN_GB64, DatRepository, create_dat_tables
-from .gb64_parser import parse_cover_filename, parse_version_nfo
+from .dat_repository import DatRepository, create_dat_tables
+from .gb64_artwork import scan_gb64_artwork
+from .gb64_names import (
+    DAT_FILE,  # noqa: F401 - the frontend imports it from here
+    GAMES_DIR,
+    MATCH_NAME,
+    NFO_MEMBER,
+    SCREENSHOT_DIR,
+    SWL_PREFIX,
+    Gb64Index,
+    normalize_ref,
+    unique_id,
+)
+from .gb64_parser import entry_text, parse_version_nfo
+from .gb64_sources import games_inventory, read_nfo
 from .logging import log
 from .scan_coordinator import ScanBusyError, ScanLockContext, scan_coordinator
+from .scan_inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, probe_root
+from .scan_log import ScanLog
 from .sqlite import connect_sqlite, connect_sqlite_readonly
 
-SOURCE = "gb64"
-DAT_FILE = "GameBase64"
-COVER_UNIT = "Extras/Cover"
-SCREENSHOT_DIR = "Screenshots"
-LEGACY_SCREENSHOT_UNIT = "Screenshots"
-GAMES_DIR = "Games"
-# Archives written per transaction: one commit per archive cost three fsyncs
-# each and invalidated the screensaver's candidate cache.
+# Archives written per transaction: one commit per archive costs three fsyncs
+# and invalidates the screensaver's candidate cache.
 COMMIT_EVERY = 250
-# Summary counters of archives that only count once their batch is committed.
-_BATCH_COUNTERS = ('dat', 'artwork', 'processed')
 
 
-class _GB64CancellationCheckError(Exception):
-    """Raised when the host cancellation predicate itself fails."""
+def _new_summary(busy=False):
+    """Return a fresh scan summary with every key at its neutral value."""
+
+    return {
+        'busy': busy,
+        'aborted': False,
+        'errors': 0,
+        'cancelled': False,
+        'sets': 0,
+        'archives': 0,
+        'matched': 0,
+        'matched_by_uid': 0,
+        'archives_without_set': 0,
+        'sets_without_archive': 0,
+        'nfo_read': 0,
+        'nfo_unchanged': 0,
+        'nfo_errors': 0,
+        'artwork_units': 0,
+        'artwork_rows': 0,
+        'artwork_errors': 0,
+        'artwork_aborted': False,
+        'screenshots_missing': 0,
+        'screenshots_invalid': 0,
+        'covers_unmatched': 0,
+        'log': None,
+    }
 
 
 class GB64Scanner:
     """Import GameBase64 metadata and artwork into the UMSA databases.
 
     Args:
-        db_paths: Resolved Core data paths (needs ``umsa_db``, ``dat_db`` and
-            ``artwork_db``).
+        db_paths: Resolved Core data paths (needs ``umsa_db``, ``dat_db``,
+            ``artwork_db`` and ``scan_log``).
         initialize_dat: Optional callable taking the DAT DB cursor; default
             :func:`umsa_core.dat_repository.create_dat_tables`.
         initialize_art: Optional callable taking the artwork DB cursor;
@@ -50,228 +84,35 @@ class GB64Scanner:
         progress: Optional ``progress(percent, what)`` callback; ``None`` for
             either value keeps it.
         is_cancelled: Optional predicate returning ``True`` when the host wants
-            the scan to stop.
-        listdir: Directory listing callable (default ``os.listdir``).
-        isfile: File predicate (default ``os.path.isfile``).
-        open_zip: Archive opener (default ``zipfile.ZipFile``).
+            the scan to stop; a predicate that raises stops the scan.
     """
 
     def __init__(self, db_paths, initialize_dat=None, initialize_art=None,
-                 progress=None, is_cancelled=None, listdir=None, isfile=None,
-                 open_zip=None):
+                 progress=None, is_cancelled=None):
         self._db_paths = db_paths
         self._initialize_dat = initialize_dat
         self._initialize_art = initialize_art
         self._progress = progress
         self._is_cancelled = is_cancelled or (lambda: False)
-        self._listdir = listdir or os.listdir
-        self._isfile = isfile or os.path.isfile
-        self._open_zip = open_zip or ZipFile
-
-    # -- callbacks -------------------------------------------------------
-
-    def _report(self, percent=None, what=None):
-        """Forward a progress update to the host, if a callback was given."""
-
-        if self._progress is not None:
-            self._progress(percent, what)
-
-    def _cancelled(self, cancel_event):
-        """Return ``True`` when the host or the cancel event requested a stop."""
-
-        if cancel_event is not None and cancel_event.is_set():
-            return True
-        try:
-            return bool(self._is_cancelled())
-        except Exception as exc:
-            log(f"UMSA gb64 scan: cancellation predicate failed ({exc}); "
-                "aborting scan without processing another archive",
-                level='error')
-            raise _GB64CancellationCheckError(str(exc)) from exc
-
-    # -- discovery helpers ----------------------------------------------
-
-    def _walk_files(self, base_dir):
-        """Return ``(paths, complete)`` of every file under ``base_dir``.
-
-        ``paths`` are sorted relative paths with forward slashes. ``complete``
-        is ``False`` when the tree is missing or anything could not be
-        inspected, so an unreadable tree is never mistaken for an empty one
-        (which would delete valid artwork).
-        """
-
-        files = []
-        complete = True
-        stack = [('', base_dir)]
-        while stack:
-            rel_dir, abs_dir = stack.pop()
-            try:
-                entries = list(self._listdir(abs_dir))
-            except FileNotFoundError as exc:
-                log(f"UMSA gb64 scan: directory missing '{abs_dir}': {exc}",
-                    level='error')
-                complete = False
-                continue
-            except OSError as exc:
-                log(f"UMSA gb64 scan: cannot list '{abs_dir}': {exc}",
-                    level='error')
-                complete = False
-                continue
-            for name in entries:
-                child_rel = f"{rel_dir}/{name}" if rel_dir else name
-                child_abs = os.path.join(abs_dir, name)
-                try:
-                    mode = os.stat(child_abs).st_mode
-                except OSError as exc:
-                    log(f"UMSA gb64 scan: cannot stat '{child_abs}': {exc}",
-                        level='warning')
-                    complete = False
-                    continue
-                if stat_module.S_ISDIR(mode):
-                    stack.append((child_rel, child_abs))
-                else:
-                    files.append(child_rel)
-        files.sort()
-        return files, complete
-
-    def _load_mappings(self):
-        """Return ``({set name: id}, {title: id})`` of the gb64 sets.
-
-        A title keeps the first id seen; rows without a set name are skipped.
-        The connection is closed again, so nothing is held open while the
-        filesystem is traversed.
-        """
-
-        umsa_db = self._db_paths.umsa_db
-        if not os.path.isfile(umsa_db):
-            raise FileNotFoundError(f"UMSA database not found: {umsa_db}")
-
-        gdb = connect_sqlite_readonly(umsa_db)
-        try:
-            cursor = gdb.cursor()
-            try:
-                cursor.execute(
-                    "SELECT sets.id, sets.name, sets.gamename "
-                    "FROM sets JOIN swl ON sets.swllink_id = swl.id "
-                    "WHERE swl.name LIKE 'gb64_%'"
-                )
-                gb64_sets = {}
-                gb64_name = {}
-                for set_id, name, gamename in cursor.fetchall():
-                    if not name:
-                        # Cannot resolve to an archive; a mapping of only such
-                        # rows comes back empty and the scan aborts.
-                        continue
-                    gb64_sets[name] = set_id
-                    if gamename not in gb64_name:
-                        gb64_name[gamename] = set_id
-                return gb64_sets, gb64_name
-            finally:
-                try:
-                    cursor.close()
-                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
-                    log(f"UMSA gb64 scan: could not close UMSA mapping "
-                        f"cursor: {exc}", level='error')
-        finally:
-            try:
-                gdb.close()
-            except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
-                log(f"UMSA gb64 scan: could not close UMSA mapping "
-                    f"connection: {exc}", level='error')
-
-    @staticmethod
-    def _normalize_screenshot_ref(ref) -> tuple:
-        """Classify a ``Screenshot:`` value; return ``(state, path)``.
-
-        ``'absent'`` with ``''`` when there is no reference; ``'valid'`` with
-        the path relative to ``Screenshots`` (forward slashes, a leading
-        ``Screenshots/`` dropped); ``'invalid'`` with the original value for an
-        absolute or ``..`` reference, which must never escape the artwork root.
-        """
-
-        if not ref:
-            return 'absent', ''
-        raw = ref.replace('\\', '/').strip()
-        if not raw:
-            return 'absent', ''
-        if raw.startswith('/') or (len(raw) >= 2 and raw[1] == ':'):
-            log(f"UMSA gb64 scan: rejecting absolute screenshot reference "
-                f"'{ref}'", level='warning')
-            return 'invalid', ref
-        parts = [p for p in raw.split('/') if p not in ('', '.')]
-        if any(p == '..' for p in parts):
-            log(f"UMSA gb64 scan: rejecting traversing screenshot reference "
-                f"'{ref}'", level='warning')
-            return 'invalid', ref
-        if parts and parts[0] == SCREENSHOT_DIR:
-            parts = parts[1:]
-        if not parts:
-            # Just "Screenshots/" carries no file.
-            return 'absent', ''
-        return 'valid', '/'.join(parts)
-
-    @staticmethod
-    def _extension_of(path):
-        """Return the extension of ``path`` without the leading dot."""
-
-        ext = os.path.splitext(path)[1]
-        return ext[1:] if ext.startswith('.') else ext
-
-    def _screenshot_rows(self, set_id, root_key, unit, normalized, screenshots):
-        """Return the snap and title rows of one game.
-
-        ``normalized`` is the validated path relative to ``Screenshots`` (empty
-        when absent). Only files present in ``screenshots`` give a row. The
-        title is the ``_1`` sibling of the snap, for any extension.
-        """
-
-        rows = []
-        if not normalized:
-            return rows
-
-        extension = self._extension_of(normalized)
-        if normalized in screenshots:
-            rows.append((
-                set_id, SOURCE, root_key, unit, 'snap', extension,
-                f"{SCREENSHOT_DIR}/{normalized}", None,
-            ))
-
-        snap_dir, snap_base = os.path.split(normalized)
-        stem, snap_ext = os.path.splitext(snap_base)
-        title_name = f"{stem}_1{snap_ext}"
-        title_ref = f"{snap_dir}/{title_name}" if snap_dir else title_name
-        if title_ref in screenshots:
-            rows.append((
-                set_id, SOURCE, root_key, unit, 'titles',
-                self._extension_of(title_ref),
-                f"{SCREENSHOT_DIR}/{title_ref}", None,
-            ))
-        return rows
-
-    # -- scan ------------------------------------------------------------
 
     def scan(self, gb64_root, cancel_event=None):
         """Scan a GameBase64 installation under the shared scan lock; return the summary.
 
         When another scan holds the lock, return at once with ``busy`` set.
-        See :meth:`_scan_locked`.
-        """
+        The metadata is committed per batch, so a later artwork failure or
+        cancel keeps it. An archive whose relative path is stored already is
+        not opened again; a full re-read starts from an empty ``dat.db``.
 
-        busy_summary = {
-            'sets': 0,
-            'processed': 0,
-            'zips': 0,
-            'dat': 0,
-            'artwork': 0,
-            'covers': 0,
-            'missing': 0,
-            'errors': 0,
-            'cancelled': False,
-            'aborted': False,
-            'discovery_incomplete': False,
-            'legacy_cleaned': 0,
-            'busy': True,
-        }
+        Returns:
+            Summary with ``busy``, ``aborted`` (pre-scan failure), ``errors``,
+            ``cancelled``, ``sets``, ``archives``, ``matched``,
+            ``matched_by_uid``, ``archives_without_set``,
+            ``sets_without_archive``, ``nfo_read``, ``nfo_unchanged``,
+            ``nfo_errors``, ``artwork_units``, ``artwork_rows``,
+            ``artwork_errors``, ``artwork_aborted``, ``screenshots_missing``,
+            ``screenshots_invalid``, ``covers_unmatched`` and ``log`` (path of
+            ``gb64scan.log`` or ``None``).
+        """
 
         try:
             lock_ctx = ScanLockContext(scan_coordinator)
@@ -279,379 +120,455 @@ class GB64Scanner:
         except ScanBusyError:
             log("UMSA gb64 scan: rejected, another scan is already running",
                 level='warning')
-            return busy_summary
+            return _new_summary(busy=True)
 
         try:
-            result = self._scan_locked(gb64_root, cancel_event)
-            result['busy'] = False
-            return result
+            return _ScanRun(self, gb64_root, cancel_event).execute()
         finally:
             lock_ctx.__exit__(None, None, None)
 
-    def _scan_locked(self, gb64_root, cancel_event=None):  # noqa: C901, PLR0912, PLR0915 - scan loop with abort handling
-        """Scan ``gb64_root``, the folder with ``Games``, ``Extras`` and ``Screenshots``.
 
-        A missing root, an unloadable or empty set mapping aborts before
-        anything is written. A failed archive or an invalid screenshot
-        reference keeps the previous records; a missing archive counts in
-        ``missing``. An unlistable cover or screenshot tree sets
-        ``discovery_incomplete`` and counts one error. The old ``Screenshots``
-        unit and rows of other roots are removed only after a scan without
-        missing archives, errors, cancellation or incomplete discovery.
+class _ScanRun:
+    """State and steps of one scan while the caller holds the scan lock."""
 
-        Returns:
-            Summary with ``sets``, ``processed``, ``zips``, ``dat``,
-            ``artwork``, ``covers``, ``missing``, ``errors``, ``cancelled``,
-            ``aborted``, ``discovery_incomplete`` and ``legacy_cleaned``.
+    def __init__(self, scanner, gb64_root, cancel_event):
+        self._scanner = scanner
+        self._root = os.path.abspath(gb64_root) if gb64_root else ""
+        self._cancel_event = cancel_event
+        self.summary = _new_summary()
+        self._set_rows = []
+        self._set_counts = Counter()
+        self._index = None
+        self._archives = []
+        self._matched = []
+        self._by_uid_lines = []
+        self._without_set = []
+        self._without_archive = []
+        self._nfo_errors = []
+        self._invalid_refs = []
+        self._metadata_started = False
+        self._predicate_failed = False
+        self._artwork = None
+        self._dat_conn = None
+        self._dat_repo = None
+        self._art_repo = None
+
+    def execute(self):
+        """Run the scan steps in order and return the summary."""
+
+        if not self._check_start():
+            return self.summary
+        if not self._load_sets():
+            return self.summary
+        if not self._list_games():
+            return self.summary
+        with self._connections():
+            self._metadata_started = True
+            self._read_metadata()
+            if not self.summary['cancelled']:
+                self._scan_artwork()
+        self._finish()
+        return self.summary
+
+    # -- helpers ---------------------------------------------------------
+
+    def _report(self, percent=None, what=None):
+        """Forward a progress update to the host, if a callback was given."""
+
+        if self._scanner._progress is not None:
+            self._scanner._progress(percent, what)
+
+    def _stop_requested(self, where):
+        """Return ``True`` when the scan must stop at ``where``.
+
+        A cancel event, a cancelling predicate or a failing predicate stop the
+        scan. A failure is logged once and remembered, so it is counted as one
+        error.
         """
 
-        summary = {
-            'sets': 0,
-            'processed': 0,
-            'zips': 0,
-            'dat': 0,
-            'artwork': 0,
-            'covers': 0,
-            'missing': 0,
-            'errors': 0,
-            'cancelled': False,
-            'aborted': False,
-            'discovery_incomplete': False,
-            'legacy_cleaned': 0,
-        }
+        if self._cancel_event is not None and self._cancel_event.is_set():
+            return True
+        if self._predicate_failed:
+            return True
+        try:
+            return bool(self._scanner._is_cancelled())
+        except Exception as exc:  # noqa: BLE001 - a failing host predicate counts as a stop request
+            self._predicate_failed = True
+            log(f"UMSA gb64 scan: cancellation predicate failed {where} "
+                f"({exc}); stopping", level='error')
+            return True
 
-        if not gb64_root:
+    def _abort(self):
+        """Mark the scan as aborted by one error."""
+
+        self.summary['aborted'] = True
+        self.summary['errors'] += 1
+
+    # -- steps -----------------------------------------------------------
+
+    def _check_start(self):
+        """Return ``True`` when the scan may start (no stop request, usable root)."""
+
+        if self._stop_requested("at the start"):
+            self._abort()
+            return False
+        if not self._root:
             log("UMSA gb64 scan: no GameBase64 root configured", level='error')
-            summary['aborted'] = True
-            summary['errors'] += 1
-            return summary
-
-        root = os.path.abspath(gb64_root)
-        if not os.path.isdir(root):
-            log(f"UMSA gb64 scan: root '{root}' is not a directory",
+            self._abort()
+            return False
+        state = probe_root(self._root)
+        if state != STATE_COMPLETE:
+            log(f"UMSA gb64 scan: root '{self._root}' is not usable ({state})",
                 level='error')
-            summary['aborted'] = True
-            summary['errors'] += 1
-            return summary
+            self._abort()
+            return False
+        return True
 
-        root_key = root_key_for_path(root)
+    def _load_sets(self):
+        """Load the sets of the ``gb64_*`` lists from umsa.db; abort on failure or none.
+
+        Aborting before anything is touched means a failed scan can never look
+        like a valid empty result.
+        """
 
         try:
-            gb64_sets, gb64_name = self._load_mappings()
+            uconn = connect_sqlite_readonly(self._scanner._db_paths.umsa_db)
+            try:
+                rows = uconn.execute(
+                    "SELECT sets.id, sets.name, sets.gamename, swl.name "
+                    "FROM sets JOIN swl ON sets.swllink_id = swl.id "
+                    "WHERE swl.name LIKE ?", (SWL_PREFIX + "%",)).fetchall()
+            finally:
+                uconn.close()
         except Exception as exc:  # noqa: BLE001 - any failure aborts the scan, logged and counted
             log(f"UMSA gb64 scan: cannot load gb64 set mapping: {exc}",
                 level='error')
-            summary['aborted'] = True
-            summary['errors'] += 1
-            return summary
-
-        # An abort, not an empty success: no cleanup runs.
-        if not gb64_sets:
+            self._abort()
+            return False
+        self._set_rows = [(row[0], row[1], row[2]) for row in rows if row[1]]
+        self._set_counts = Counter(row[3] for row in rows if row[1])
+        if not self._set_rows:
             log("UMSA gb64 scan: no GameBase64 sets in the UMSA mapping; "
                 "aborting without changes", level='error')
-            summary['aborted'] = True
-            summary['errors'] += 1
-            return summary
-
-        # Both trees are listed once, before any database write. A failed root
-        # counts one error here, not one per affected unit.
-        self._report(0, 'reading covers...')
-        cover_dir = os.path.join(root, 'Extras', 'Cover')
-        if os.path.isdir(cover_dir):
-            cover_files, covers_complete = self._walk_files(cover_dir)
-        else:
-            log(f"UMSA gb64 scan: required directory '{cover_dir}' is "
-                "missing or unreadable", level='error')
-            cover_files, covers_complete = [], False
-        screenshot_dir = os.path.join(root, SCREENSHOT_DIR)
-        if os.path.isdir(screenshot_dir):
-            screenshot_files, screenshots_complete = self._walk_files(
-                screenshot_dir)
-        else:
-            log(f"UMSA gb64 scan: required directory '{screenshot_dir}' is "
-                "missing or unreadable", level='error')
-            screenshot_files, screenshots_complete = [], False
-        screenshots = set(screenshot_files)
-        if not covers_complete or not screenshots_complete:
-            summary['discovery_incomplete'] = True
-        if not covers_complete:
-            summary['errors'] += 1
-        if not screenshots_complete:
-            summary['errors'] += 1
-
-        cover_rows = []
-        if covers_complete:
-            for rel in cover_files:
-                parsed = parse_cover_filename(os.path.basename(rel))
-                if parsed is None:
-                    continue
-                title, art_type, extension = parsed
-                set_id = gb64_name.get(title)
-                if set_id is None:
-                    continue
-                cover_rows.append((
-                    set_id, SOURCE, root_key, COVER_UNIT, art_type,
-                    extension, f"{COVER_UNIT}/{rel}", None,
-                ))
-        else:
-            log("UMSA gb64 scan: cover tree could not be fully listed; "
-                "existing covers preserved", level='error')
-
-        dat_conn = None
-        art_conn = None
-        # Summary counters when the open archive batch began (None: no batch).
-        batch_start = None
-        try:
-            dat_conn = connect_sqlite(
-                self._db_paths.dat_db, row_factory=sqlite3.Row)
-            self._init_dat_schema(dat_conn)
-            art_conn = connect_sqlite(
-                self._db_paths.artwork_db, row_factory=sqlite3.Row)
-            self._init_art_schema(art_conn)
-
-            dat_repo = DatRepository(dat_conn)
-            art_repo = ArtworkRepository(art_conn)
-
-            if covers_complete:
-                try:
-                    art_repo.replace_scan_unit(
-                        SOURCE, root_key, COVER_UNIT, cover_rows)
-                    summary['covers'] = len(cover_rows)
-                except Exception as exc:  # noqa: BLE001 - failure is logged, counted and recorded; the scan goes on
-                    log(f"UMSA gb64 scan: could not write covers: {exc}",
-                        level='error')
-                    summary['errors'] += 1
-                    self._record_unit_error(art_repo, root_key, COVER_UNIT, exc)
-
-            self._report(0, 'reading info files from zips...')
-            setnames = sorted(gb64_sets)
-            total = len(setnames)
-            summary['sets'] = total
-            # The archives are written in batches of COMMIT_EVERY: every
-            # repository call nests a savepoint in the open transaction, so a
-            # failed archive still rolls back alone.
-            batch_start = self._begin_batch(dat_conn, art_conn, summary)
-            for index, setname in enumerate(setnames):
-                if index and index % COMMIT_EVERY == 0:
-                    self._commit_batch(dat_conn, art_conn, summary, batch_start)
-                    batch_start = self._begin_batch(dat_conn, art_conn, summary)
-                if self._cancelled(cancel_event):
-                    summary['cancelled'] = True
-                    log("UMSA gb64 scan: cancelled before archive")
-                    break
-                self._report(
-                    int((index + 1) / total * 100) if total else 100, None)
-
-                zip_path = os.path.join(root, GAMES_DIR, setname + '.zip')
-                if not self._isfile(zip_path):
-                    log(f"UMSA gb64 scan: zip not found {zip_path}",
-                        level='warning')
-                    summary['missing'] += 1
-                    continue
-
-                set_id = gb64_sets[setname]
-                unit = f"{GAMES_DIR}/{setname}.zip"
-
-                try:
-                    with self._open_zip(zip_path) as archive:
-                        raw = archive.read('VERSION.NFO')
-                    nfo = parse_version_nfo(raw.decode('utf-8', 'ignore'))
-                except Exception as exc:  # noqa: BLE001 - a damaged archive is logged, counted and recorded; the scan goes on
-                    log(f"UMSA gb64 scan: cannot read '{zip_path}': {exc}",
-                        level='error')
-                    summary['errors'] += 1
-                    # Keeps the previous DAT/artwork; the unit stays retryable.
-                    self._record_unit_error(art_repo, root_key, unit, exc)
-                    continue
-
-                summary['zips'] += 1
-
-                # Metadata first: a failed metadata write never replaces artwork.
-                try:
-                    dat_repo.replace_origin_for_set(
-                        ORIGIN_GB64, set_id, DAT_FILE, nfo.entry)
-                    summary['dat'] += 1
-                except Exception as exc:  # noqa: BLE001 - failure is logged, counted and recorded; the scan goes on
-                    log(f"UMSA gb64 scan: could not store metadata for "
-                        f"'{setname}': {exc}", level='error')
-                    summary['errors'] += 1
-                    self._record_unit_error(art_repo, root_key, unit, exc)
-                    continue
-
-                ref_state, normalized_ref = self._normalize_screenshot_ref(
-                    nfo.screenshot)
-                if ref_state == 'invalid':
-                    log(f"UMSA gb64 scan: invalid screenshot reference for "
-                        f"'{setname}': {nfo.screenshot}", level='error')
-                    summary['errors'] += 1
-                    self._record_unit_error(
-                        art_repo, root_key, unit,
-                        f"invalid screenshot reference: {nfo.screenshot}")
-                    continue
-
-                if not screenshots_complete:
-                    # A missing screenshot cannot be trusted: keep the artwork
-                    # and retry later. The failure was counted once already.
-                    log(f"UMSA gb64 scan: screenshot tree incomplete, keeping "
-                        f"artwork for '{unit}'", level='warning')
-                    self._record_unit_error(
-                        art_repo, root_key, unit, "screenshot tree incomplete")
-                    continue
-
-                rows = self._screenshot_rows(
-                    set_id, root_key, unit, normalized_ref, screenshots)
-                try:
-                    art_repo.replace_scan_unit(SOURCE, root_key, unit, rows)
-                    summary['artwork'] += 1
-                    summary['processed'] += 1
-                except Exception as exc:  # noqa: BLE001 - failure is logged, counted and recorded; the scan goes on
-                    log(f"UMSA gb64 scan: could not store artwork for '{unit}': "
-                        f"{exc}", level='error')
-                    summary['errors'] += 1
-                    self._record_unit_error(art_repo, root_key, unit, exc)
-
-            # What was written so far is kept, also after a cancellation.
-            self._commit_batch(dat_conn, art_conn, summary, batch_start)
-            batch_start = None
-
-            # Cleanup only after a fully successful scan; a missing archive
-            # means the replacement data is incomplete.
-            if (not summary['cancelled'] and not summary['aborted']
-                    and not summary['discovery_incomplete']
-                    and summary['errors'] == 0
-                    and summary['missing'] == 0):
-                try:
-                    summary['legacy_cleaned'] = art_repo.delete_scan_unit(
-                        SOURCE, root_key, LEGACY_SCREENSHOT_UNIT)
-                except Exception as exc:  # noqa: BLE001 - failure is logged and counted; the scan goes on
-                    log(f"UMSA gb64 scan: could not retire legacy screenshot "
-                        f"unit: {exc}", level='error')
-                    summary['errors'] += 1
-                # Rows of an earlier GB64 folder (other root key) can never
-                # be resolved again.
-                try:
-                    removed = art_repo.delete_other_roots(SOURCE, [root_key])
-                    if removed:
-                        log(f"UMSA gb64 scan: removed {removed} artwork "
-                            "record(s) of roots no longer configured")
-                except sqlite3.Error as exc:
-                    log(f"UMSA gb64 scan: could not remove old roots: {exc}",
-                        level='error')
-                    summary['errors'] += 1
-        except _GB64CancellationCheckError:
-            summary['aborted'] = True
-            summary['errors'] += 1
-            if batch_start is not None:
-                # Archives finished before the abort are kept.
-                self._commit_batch(dat_conn, art_conn, summary, batch_start)
-        finally:
-            if art_conn is not None:
-                try:
-                    art_conn.close()
-                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
-                    log(f"UMSA gb64 scan: could not close artwork database "
-                        f"connection: {exc}", level='error')
-            if dat_conn is not None:
-                try:
-                    dat_conn.close()
-                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
-                    log(f"UMSA gb64 scan: could not close DAT database "
-                        f"connection: {exc}", level='error')
-
-        self._report(100, 'gamebase64 finished!')
-        log(f"UMSA gb64 scan: finished sets={summary['sets']} "
-            f"processed={summary['processed']} zips={summary['zips']} "
-            f"dat={summary['dat']} artwork={summary['artwork']} "
-            f"covers={summary['covers']} missing={summary['missing']} "
-            f"errors={summary['errors']} cancelled={summary['cancelled']} "
-            f"aborted={summary['aborted']} "
-            f"discovery_incomplete={summary['discovery_incomplete']} "
-            f"legacy_cleaned={summary['legacy_cleaned']}")
-        return summary
-
-    # -- schema helpers --------------------------------------------------
-
-    def _init_dat_schema(self, conn):
-        """Ensure the DAT schema exists on ``conn`` (committed separately)."""
-
-        cursor = conn.cursor()
-        try:
-            if self._initialize_dat is not None:
-                self._initialize_dat(cursor)
-            else:
-                create_dat_tables(cursor)
-        finally:
-            try:
-                cursor.close()
-            except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
-                log(f"UMSA gb64 scan: could not close DAT schema cursor: "
-                    f"{exc}", level='error')
-        conn.commit()
-
-    def _init_art_schema(self, conn):
-        """Ensure the artwork schema exists on ``conn`` (committed separately)."""
-
-        cursor = conn.cursor()
-        try:
-            if self._initialize_art is not None:
-                self._initialize_art(cursor)
-            else:
-                create_artwork_tables(cursor)
-        finally:
-            try:
-                cursor.close()
-            except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
-                log(f"UMSA gb64 scan: could not close artwork schema cursor: "
-                    f"{exc}", level='error')
-        conn.commit()
-
-    @staticmethod
-    def _begin_batch(dat_conn, art_conn, summary):
-        """Open the archive transaction on both databases.
-
-        Returns the summary counters at its start, which a failed commit
-        restores.
-        """
-
-        dat_conn.execute("BEGIN")
-        art_conn.execute("BEGIN")
-        return {key: summary[key] for key in _BATCH_COUNTERS}
-
-    @staticmethod
-    def _commit_batch(dat_conn, art_conn, summary, batch_start):
-        """Commit the archive batch: DAT metadata first, then the artwork.
-
-        A failed commit rolls the batch back (its units keep their previous
-        records and are read again by the next scan) and counts one error, so
-        no cleanup runs after the scan.
-        """
-
-        for name, conn, counters in (
-                ('DAT', dat_conn, _BATCH_COUNTERS),
-                ('artwork', art_conn, ('artwork', 'processed'))):
-            try:
-                conn.commit()
-            except sqlite3.Error as exc:
-                log(f"UMSA gb64 scan: could not commit {name} batch: {exc}; "
-                    "its archives keep their previous records", level='error')
-                summary['errors'] += 1
-                for batch_conn in (dat_conn, art_conn):
-                    try:
-                        batch_conn.rollback()
-                    except sqlite3.Error as rollback_exc:
-                        log(f"UMSA gb64 scan: could not roll back batch: "
-                            f"{rollback_exc}", level='error')
-                for key in counters:
-                    summary[key] = batch_start[key]
-                return False
+            self._abort()
+            return False
+        self._index = Gb64Index.from_sets(
+            {name: set_id for set_id, name, _gamename in self._set_rows})
+        self.summary['sets'] = len(self._set_rows)
         return True
 
+    def _list_games(self):
+        """List ``Games`` once and match the archives to the sets; abort unless complete.
+
+        A missing or unreadable folder must never look like "all games gone".
+        """
+
+        self._report(0, 'reading Games...')
+        inventory = games_inventory(
+            self._root, lambda: self._stop_requested("while listing Games"),
+            lambda count: self._report(None, f"reading Games... ({count} files)"))
+        if inventory.state != STATE_COMPLETE:
+            log(f"UMSA gb64 scan: Games listing is {inventory.state} "
+                f"({inventory.label}); aborting without changes", level='error')
+            if inventory.state == STATE_CANCELLED:
+                self.summary['aborted'] = True
+                self.summary['cancelled'] = True
+                if self._predicate_failed:
+                    self.summary['errors'] += 1
+            else:
+                self._abort()
+            return False
+        self._archives = sorted(inventory.files, key=lambda item: item.relative)
+        self.summary['archives'] = len(self._archives)
+        self._match_archives()
+        return True
+
+    def _match_archives(self):
+        """Match every archive to a set: by name first, then by Unique-ID."""
+
+        index = self._index
+        claimed = set()
+        pending = []
+        for item in self._archives:
+            stem = item.relative[:-4]
+            set_id = index.by_name.get(stem)
+            if set_id is None:
+                pending.append((stem, item))
+            else:
+                claimed.add(stem)
+                self._matched.append((set_id, item, MATCH_NAME))
+        for stem, item in pending:
+            set_id, how = index.match_archive(stem, claimed)
+            if set_id is None:
+                self._without_set.append(item.relative)
+                continue
+            claimed.add(index.name_of[set_id])
+            self._matched.append((set_id, item, how))
+            self._by_uid_lines.append(
+                f"{index.name_of[set_id]} -> {item.relative}")
+        matched_ids = {set_id for set_id, _item, _how in self._matched}
+        self._without_archive = sorted(
+            name for set_id, name, _gamename in self._set_rows
+            if set_id not in matched_ids)
+        summary = self.summary
+        summary['matched'] = len(self._matched)
+        summary['matched_by_uid'] = len(self._by_uid_lines)
+        summary['archives_without_set'] = len(self._without_set)
+        summary['sets_without_archive'] = len(self._without_archive)
+
+    @contextmanager
+    def _connections(self):
+        """Open the dat and artwork connections with their schema; close both at the end."""
+
+        paths = self._scanner._db_paths
+        dat_conn = None
+        art_conn = None
+        try:
+            dat_conn = connect_sqlite(paths.dat_db, row_factory=sqlite3.Row)
+            self._init_schema(
+                dat_conn, self._scanner._initialize_dat, create_dat_tables)
+            art_conn = connect_sqlite(paths.artwork_db, row_factory=sqlite3.Row)
+            self._init_schema(
+                art_conn, self._scanner._initialize_art, create_artwork_tables)
+            self._dat_conn = dat_conn
+            self._dat_repo = DatRepository(dat_conn)
+            self._art_repo = ArtworkRepository(art_conn)
+            yield
+        finally:
+            if art_conn is not None:
+                art_conn.close()
+            if dat_conn is not None:
+                dat_conn.close()
+
     @staticmethod
-    def _record_unit_error(art_repo, root_key, unit, exc):
-        """Mark a unit errored; a failure here is only logged."""
+    def _init_schema(conn, initialize, default):
+        """Create the schema on ``conn`` with ``initialize`` or ``default``; commit."""
+
+        cursor = conn.cursor()
+        try:
+            (initialize or default)(cursor)
+        finally:
+            cursor.close()
+        conn.commit()
+
+    # -- metadata --------------------------------------------------------
+
+    def _game_row(self, set_id, item, nfo):
+        """Return the ``gb64_game`` row of one archive; note an invalid screenshot reference."""
+
+        state, screenshot = normalize_ref(nfo.screenshot, SCREENSHOT_DIR)
+        if state == 'invalid':
+            self.summary['screenshots_invalid'] += 1
+            self._invalid_refs.append(f"{item.relative}: {nfo.screenshot}")
+            screenshot = ''
+        uid = nfo.unique_id
+        if uid is None:
+            uid = unique_id(item.relative)
+        return {
+            'set_id': set_id,
+            'zip_path': f"{GAMES_DIR}/{item.relative}",
+            'unique_id': uid,
+            'gb_version': nfo.gb_version,
+            'name': nfo.value('Name') or item.relative[:-4],
+            'published': nfo.value('Published'),
+            'music': nfo.value('Music'),
+            'screenshot': screenshot,
+            'sid': nfo.sid,
+            'intro_sid': nfo.intro_sid,
+        }
+
+    def _store_archive(self, set_id, item):
+        """Read the NFO of one archive and store it; return ``False`` after an error.
+
+        The error is logged, counted and listed; the old rows of the set stay.
+        """
+
+        path = os.path.join(self._root, GAMES_DIR, *item.relative.split('/'))
+        try:
+            nfo = parse_version_nfo(read_nfo(path))
+            row = self._game_row(set_id, item, nfo)
+            self._dat_repo.replace_gb64_game(row, entry_text(nfo))
+        except Exception as exc:  # noqa: BLE001 - a damaged archive is logged, counted and listed; the scan goes on
+            log(f"UMSA gb64 scan: cannot read {NFO_MEMBER} of '{path}': "
+                f"{exc!r}", level='error')
+            self.summary['nfo_errors'] += 1
+            self.summary['errors'] += 1
+            self._nfo_errors.append(f"{item.relative}: {exc!r}")
+            return False
+        self.summary['nfo_read'] += 1
+        return True
+
+    def _commit_batch(self, read_before):
+        """Commit the open batch; a failed commit rolls it back and counts one error.
+
+        The archives of the batch keep their previous rows and are read again
+        by the next scan, so ``nfo_read`` returns to ``read_before``.
+        """
 
         try:
-            art_repo.set_scan_unit_error(SOURCE, root_key, unit, str(exc))
-        except Exception as status_exc:  # noqa: BLE001 - error status is best effort; must not mask the original error
-            log(f"UMSA gb64 scan: could not record error status for '{unit}': "
-                f"{status_exc}", level='error')
+            self._dat_conn.commit()
+        except sqlite3.Error as exc:
+            log(f"UMSA gb64 scan: could not commit a batch: {exc}; its "
+                "archives keep their previous records", level='error')
+            self.summary['errors'] += 1
+            self.summary['nfo_read'] = read_before
+            try:
+                self._dat_conn.rollback()
+            except sqlite3.Error as rollback_exc:
+                log(f"UMSA gb64 scan: could not roll back the batch: "
+                    f"{rollback_exc}", level='error')
+
+    def _read_metadata(self):
+        """Store the NFO of every archive that is not stored yet, in batches."""
+
+        summary = self.summary
+        stored = self._dat_repo.get_gb64_games()
+        total = len(self._matched)
+        self._dat_conn.execute("BEGIN")
+        read_before = summary['nfo_read']
+        for index, (set_id, item, _how) in enumerate(self._matched):
+            if index and index % COMMIT_EVERY == 0:
+                self._commit_batch(read_before)
+                self._dat_conn.execute("BEGIN")
+                read_before = summary['nfo_read']
+            if self._stop_requested("before an archive"):
+                summary['cancelled'] = True
+                if self._predicate_failed:
+                    summary['errors'] += 1
+                log("UMSA gb64 scan: stopped while reading info files")
+                break
+            if index % PROGRESS_EVERY == 0:
+                self._report(
+                    int(index / total * 100) if total else 100,
+                    f"reading info files... ({index}/{total})")
+            known = stored.get(set_id)
+            if known and known['zip_path'] == f"{GAMES_DIR}/{item.relative}":
+                summary['nfo_unchanged'] += 1
+                continue
+            self._store_archive(set_id, item)
+        self._commit_batch(read_before)
+        if not summary['cancelled'] and summary['errors'] == 0:
+            self._publish_complete(stored)
+
+    def _publish_complete(self, stored):
+        """Drop the sets without an archive and write the source row.
+
+        Called only after a complete, error-free, non-cancelled pass.
+        """
+
+        matched = {set_id for set_id, _item, _how in self._matched}
+        gone = [set_id for set_id in stored if set_id not in matched]
+        try:
+            if gone:
+                self._dat_repo.delete_gb64_sets(gone)
+            self._dat_repo.replace_gb64_source({
+                'file': NFO_MEMBER,
+                'version': None,
+                'date': None,
+                'entries': len(self._matched),
+                'unmatched_entries': len(self._without_set),
+                'unmatched_sets': len(self._without_archive),
+                'unmatched_drivers': 0,
+                'scanned_at': datetime.now().isoformat(timespec='seconds'),
+            })
+        except sqlite3.Error as exc:
+            log(f"UMSA gb64 scan: could not publish the cleanup: {exc}",
+                level='error')
+            self.summary['errors'] += 1
+
+    # -- artwork ---------------------------------------------------------
+
+    def _scan_artwork(self):
+        """Index screenshots and covers; the metadata stays whatever the outcome."""
+
+        summary = self.summary
+        root_key = root_key_for_path(self._root)
+
+        def stop():
+            return self._stop_requested("in the artwork phase")
+
+        try:
+            games = self._dat_repo.get_gb64_games()
+            self._artwork = scan_gb64_artwork(
+                self._root, games, self._set_rows, self._art_repo, root_key,
+                self._report, stop)
+        except Exception as exc:  # noqa: BLE001 - artwork phase failure is logged and counted; the metadata stays
+            log(f"UMSA gb64 scan: artwork phase failed: {exc}", level='error')
+            summary['artwork_aborted'] = True
+            summary['artwork_errors'] += 1
+            summary['errors'] += 1
+        phase = self._artwork
+        if phase is not None:
+            summary['artwork_units'] = phase.units
+            summary['artwork_rows'] = phase.rows
+            summary['artwork_errors'] += phase.errors
+            summary['errors'] += phase.errors
+            summary['artwork_aborted'] = phase.aborted
+            summary['screenshots_missing'] = len(phase.missing)
+            summary['covers_unmatched'] = phase.covers_unmatched
+        if self._predicate_failed:
+            summary['artwork_aborted'] = True
+            summary['artwork_errors'] += 1
+            summary['errors'] += 1
+
+    # -- finish ----------------------------------------------------------
+
+    def _finish(self):
+        """Write ``gb64scan.log`` and one summary line."""
+
+        summary = self.summary
+        scan_log = ScanLog(
+            self._scanner._db_paths.scan_log('gb64'), 'UMSA gb64 scan')
+        scan_log.line(f"Root: {self._root}")
+        if summary['cancelled']:
+            scan_log.line("Cancelled: yes")
+        scan_log.line("Sets in umsa.db: " + ", ".join(
+            f"{name} {count}" for name, count
+            in sorted(self._set_counts.items())) + f" (total {summary['sets']})")
+        scan_log.line(
+            f"Archives: listed {summary['archives']}, matched by name "
+            f"{summary['matched'] - summary['matched_by_uid']}, by Unique-ID "
+            f"{summary['matched_by_uid']}, without a set "
+            f"{summary['archives_without_set']}")
+        scan_log.line(f"Sets without an archive: {summary['sets_without_archive']}")
+        scan_log.line(
+            f"NFO: read {summary['nfo_read']}, unchanged "
+            f"{summary['nfo_unchanged']}, errors {summary['nfo_errors']}")
+        art = self._artwork
+        if art is None:
+            scan_log.line("Artwork: not scanned")
+        else:
+            scan_log.line(
+                f"Screenshots: references {art.references}, found {art.found}, "
+                f"found case-insensitive {art.found_ci}, missing "
+                f"{len(art.missing)}, invalid {summary['screenshots_invalid']}")
+            scan_log.line(
+                f"Covers: files {art.cover_files}, matched "
+                f"{art.covers_matched}, unmatched {art.covers_unmatched}")
+            scan_log.line(
+                f"Artwork: units {art.units}, rows {art.rows}, "
+                f"errors {art.errors}")
+        for heading, lines in (
+                ('archives matched by Unique-ID (set -> archive)',
+                 self._by_uid_lines),
+                ('archives without a set', self._without_set),
+                ('sets without an archive', self._without_archive),
+                ('NFO errors', self._nfo_errors),
+                ('missing screenshots (set: reference)',
+                 art.missing if art else []),
+                ('invalid references', self._invalid_refs),
+                ('cover files without a set', art.unmatched if art else []),
+                ('failed units', art.failed_units if art else [])):
+            if lines:
+                scan_log.section(heading, lines)
+        if scan_log.write():
+            summary['log'] = scan_log.path
+
+        self._report(100, 'gamebase64 finished!')
+        log(f"UMSA gb64 scan: {summary['matched']} of {summary['archives']} "
+            f"archives matched ({summary['matched_by_uid']} by Unique-ID), "
+            f"NFO read {summary['nfo_read']}, unchanged "
+            f"{summary['nfo_unchanged']}, errors {summary['errors']}, "
+            f"cancelled {summary['cancelled']}; artwork: "
+            f"{summary['artwork_rows']} rows; log: {summary['log']}",
+            level='info')

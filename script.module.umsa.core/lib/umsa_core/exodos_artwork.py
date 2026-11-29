@@ -1,67 +1,22 @@
 """Shared base of the eXoDOS artwork phases: result, unit writer and root cleanup.
 
-Scan units are replaced atomically. A unit that cannot be read completely keeps
-its previous artwork; stale units are removed only after a complete, successful,
-non-cancelled phase, so an unavailable source never looks like an empty one.
+Thin wrappers over :mod:`umsa_core.scan_units` that fix the eXoDOS source and
+log prefix.
 """
 
 from __future__ import annotations
 
-import re
-import sqlite3
-from collections import Counter
-from dataclasses import dataclass, field
-
-from .exodos_sources import STATE_COMPLETE
-from .logging import log
+from . import scan_units
+from .scan_units import PhaseResult, split_unit
 
 SOURCE = "exodos"
+_LABEL = "UMSA exodos artwork"
 
-_UNIT_SEPARATORS = re.compile(r"[\\/]+")
-
-
-@dataclass
-class PhaseResult:
-    """Outcome of one artwork phase.
-
-    Attributes:
-        state: ``STATE_*`` of the phase; only ``complete`` allows cleanup.
-        units: Scan units replaced.
-        rows: Artwork rows written.
-        errors: Failed units and failed reads.
-        aborted: The phase was cancelled.
-        label: Source shown in the log.
-        archives: Archives scanned (media phase).
-        unpacked: Games served from unpacked files (media phase).
-        unmatched: Log lines of names without a set.
-        ambiguous: Log lines of names that fit several sets.
-        skipped: Files not stored, counted per reason (for example the
-            unmapped image category).
-        failed_units: ``"<unit>: <error>"`` of every failed unit.
-    """
-
-    state: str = STATE_COMPLETE
-    units: int = 0
-    rows: int = 0
-    errors: int = 0
-    aborted: bool = False
-    label: str = ""
-    archives: int = 0
-    unpacked: int = 0
-    unmatched: list = field(default_factory=list)
-    ambiguous: list = field(default_factory=list)
-    skipped: Counter = field(default_factory=Counter)
-    failed_units: list = field(default_factory=list)
+__all__ = ["SOURCE", "PhaseResult", "UnitWriter", "delete_other_roots", "split_unit"]
 
 
-def split_unit(unit) -> list:
-    """Split a stored scan unit into path components (portable separators)."""
-
-    return [part for part in _UNIT_SEPARATORS.split(unit or "") if part]
-
-
-class UnitWriter:
-    """Replace the scan units of one phase and record their errors.
+class UnitWriter(scan_units.UnitWriter):
+    """Replace the scan units of one eXoDOS phase and record their errors.
 
     Args:
         art_repo: The :class:`~umsa_core.artwork_repository.ArtworkRepository`.
@@ -70,94 +25,10 @@ class UnitWriter:
     """
 
     def __init__(self, art_repo, root_key, result):
-        self._repo = art_repo
-        self._root_key = root_key
-        self._result = result
-
-    def replace(self, unit, rows, dir_mtime=None) -> bool:
-        """Replace one unit; return ``False`` after recording its error.
-
-        ``dir_mtime`` is stored with the unit (the archive's mtime).
-        """
-
-        try:
-            self._repo.replace_scan_unit(
-                SOURCE, self._root_key, unit, rows, dir_mtime=dir_mtime)
-        except Exception as exc:  # noqa: BLE001 - a failed unit is recorded; the scan goes on
-            self.record_error(unit, exc)
-            return False
-        self._result.units += 1
-        self._result.rows += len(rows)
-        return True
-
-    def stored_units(self) -> dict:
-        """Return the stored state of every unit: ``{unit: (status, dir_mtime, set_ids)}``."""
-
-        return self._repo.get_scan_unit_sets(SOURCE, self._root_key)
-
-    def record_error(self, unit, exc) -> None:
-        """Count a unit error, log it and mark the unit errored (best effort)."""
-
-        self._result.errors += 1
-        self._result.failed_units.append(f"{unit}: {exc}")
-        log(f"UMSA exodos artwork: unit '{unit}' failed: {exc}", level="error")
-        try:
-            self._repo.set_scan_unit_error(
-                SOURCE, self._root_key, unit, str(exc))
-        except Exception as status_exc:  # noqa: BLE001 - error status is best effort; must not mask the original error
-            log(f"UMSA exodos artwork: could not record error for unit "
-                f"'{unit}': {status_exc}", level="error")
-
-    def cleanup(self, present_units, classify) -> None:
-        """Remove persisted units that ``classify`` recognizes but that are gone.
-
-        Call it only after a complete, error-free, non-cancelled phase. A
-        failed list or delete is one counted error and leaves every unit in
-        place (the delete is one savepoint).
-        """
-
-        present = {tuple(split_unit(unit)) for unit in present_units}
-        try:
-            persisted = self._repo.list_scan_units(SOURCE, self._root_key)
-        except Exception as exc:  # noqa: BLE001 - a failed cleanup is logged and counted
-            self._cleanup_failed(f"cannot list existing units: {exc}")
-            return
-        obsolete = [
-            unit for unit in persisted
-            if classify(unit) and tuple(split_unit(unit)) not in present]
-        if not obsolete:
-            return
-        try:
-            removed = self._repo.delete_scan_units(
-                SOURCE, self._root_key, obsolete)
-        except Exception as exc:  # noqa: BLE001 - a failed cleanup is logged and counted
-            self._cleanup_failed(f"cannot remove obsolete units: {exc}")
-            return
-        log(f"UMSA exodos artwork: removed {removed} artwork rows of "
-            f"{len(obsolete)} obsolete unit(s)", level="info")
-
-    def _cleanup_failed(self, message) -> None:
-        """Count a failed cleanup and log it."""
-
-        self._result.errors += 1
-        log(f"UMSA exodos artwork: {message}", level="error")
+        super().__init__(art_repo, root_key, result, source=SOURCE, label=_LABEL)
 
 
 def delete_other_roots(art_repo, root_key, summary) -> None:
-    """Delete the rows of eXoDOS folders other than ``root_key``.
+    """Delete the rows of eXoDOS folders other than ``root_key``."""
 
-    A moved eXoDOS folder gets a new root key and its rows can never be
-    resolved again. Call it only after complete, error-free phases. A database
-    error is logged and counted in ``summary.errors``.
-    """
-
-    try:
-        removed = art_repo.delete_other_roots(SOURCE, [root_key])
-    except sqlite3.Error as exc:
-        summary.errors += 1
-        log(f"UMSA exodos artwork: old root cleanup failed: {exc}",
-            level="error")
-        return
-    if removed:
-        log(f"UMSA exodos artwork: removed {removed} artwork record(s) "
-            "of roots no longer configured")
+    scan_units.delete_other_roots(art_repo, SOURCE, root_key, summary, _LABEL)
