@@ -202,6 +202,35 @@ class ArtworkRepository:
         finally:
             cursor.close()
 
+    def get_scan_unit_sets(self, source: str, root_key: str) -> dict:
+        """Return ``{scan_unit: (status, dir_mtime, set_ids)}`` of all units of a source and root.
+
+        ``set_ids`` is the set of distinct ``art_set.id`` of the unit; a unit
+        without artwork rows has an empty set.
+        """
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT u.scan_unit AS scan_unit, u.status AS status, "
+                f"u.dir_mtime AS dir_mtime, a.id AS set_id "
+                f"FROM {self._qt('art_scan_unit')} u "
+                f"LEFT JOIN (SELECT DISTINCT source, root_key, scan_unit, id "
+                f"FROM {self._qt('art_set')}) a "
+                f"ON a.source=u.source AND a.root_key=u.root_key "
+                f"AND a.scan_unit=u.scan_unit "
+                f"WHERE u.source=? AND u.root_key=?",
+                (source, root_key),
+            )
+            units: dict = {}
+            for row in cursor.fetchall():
+                _status, _mtime, set_ids = units.setdefault(
+                    row["scan_unit"], (row["status"], row["dir_mtime"], set()))
+                if row["set_id"] is not None:
+                    set_ids.add(row["set_id"])
+            return units
+        finally:
+            cursor.close()
+
     def _write_status(
         self,
         source: str,

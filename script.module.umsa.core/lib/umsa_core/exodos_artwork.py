@@ -74,18 +74,26 @@ class UnitWriter:
         self._root_key = root_key
         self._result = result
 
-    def replace(self, unit, rows) -> bool:
-        """Replace one unit; return ``False`` after recording its error."""
+    def replace(self, unit, rows, dir_mtime=None) -> bool:
+        """Replace one unit; return ``False`` after recording its error.
+
+        ``dir_mtime`` is stored with the unit (the archive's mtime).
+        """
 
         try:
             self._repo.replace_scan_unit(
-                SOURCE, self._root_key, unit, rows)
+                SOURCE, self._root_key, unit, rows, dir_mtime=dir_mtime)
         except Exception as exc:  # noqa: BLE001 - a failed unit is recorded; the scan goes on
             self.record_error(unit, exc)
             return False
         self._result.units += 1
         self._result.rows += len(rows)
         return True
+
+    def stored_units(self) -> dict:
+        """Return the stored state of every unit: ``{unit: (status, dir_mtime, set_ids)}``."""
+
+        return self._repo.get_scan_unit_sets(SOURCE, self._root_key)
 
     def record_error(self, unit, exc) -> None:
         """Count a unit error, log it and mark the unit errored (best effort)."""

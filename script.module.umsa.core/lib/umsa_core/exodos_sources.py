@@ -41,6 +41,7 @@ STATE_CANCELLED = "cancelled"
 STATE_SKIPPED = "skipped"
 
 _CRC_CHUNK = 1 << 20
+PROGRESS_EVERY = 250
 
 
 @dataclass(frozen=True)
@@ -52,14 +53,15 @@ class SourceFile:
         stored_path: Value for ``art_set.relative_path``: the file or the
             archive, relative to the eXoDOS root.
         member: Archive member, ``None`` for a plain file.
-        size: Size in bytes (uncompressed for a member).
+        size: Size in bytes (uncompressed for a member); ``None`` for an
+            inventory listed without size.
         crc: CRC32 from the zip directory; ``None`` for a plain file.
     """
 
     relative: str
     stored_path: str
     member: str | None
-    size: int
+    size: int | None
     crc: int | None
 
 
@@ -132,12 +134,17 @@ def _posix_relative(path, start) -> str:
     return os.path.relpath(path, start).replace(os.sep, "/")
 
 
-def _walk_inventory(base, root, is_cancelled, relative_to=None) -> Inventory:
+def _walk_inventory(base, root, is_cancelled, relative_to=None, *,
+                    with_size=True, progress=None) -> Inventory:
     """Walk ``base`` once and record its files, directories and the final state.
 
     ``relative`` of a file is relative to ``relative_to`` (default ``base``),
     ``stored_path`` relative to ``root``. Cancellation is checked per file:
     one folder can hold very many.
+
+    With ``with_size=False`` no file is examined with ``stat`` (one network
+    round trip each on a share) and ``size`` stays ``None``. ``progress(count)``
+    is called every ``PROGRESS_EVERY`` listed files and once at the end.
     """
 
     result = Inventory(label=base)
@@ -169,15 +176,21 @@ def _walk_inventory(base, root, is_cancelled, relative_to=None) -> Inventory:
                 result.state = STATE_CANCELLED
                 return result
             path = os.path.join(dirpath, name)
-            try:
-                size = os.path.getsize(path)
-            except OSError as exc:
-                onerror(exc)
-                continue
+            size = None
+            if with_size:
+                try:
+                    size = os.path.getsize(path)
+                except OSError as exc:
+                    onerror(exc)
+                    continue
             result.files.append(SourceFile(
                 _posix_relative(path, start), os.path.relpath(path, root),
                 None, size, None))
+            if progress and len(result.files) % PROGRESS_EVERY == 0:
+                progress(len(result.files))
 
+    if progress:
+        progress(len(result.files))
     result.state = STATE_INCOMPLETE if failed else STATE_COMPLETE
     return result
 
@@ -239,13 +252,17 @@ def image_inventory(root, is_cancelled) -> Inventory:
     return Inventory(label=folder, state=STATE_MISSING)
 
 
-def gamedata_archives(root, is_cancelled) -> Inventory:
-    """Return the ``*.zip`` files below ``Content/GameData/eXoDOS``, one entry each."""
+def gamedata_archives(root, is_cancelled, progress=None) -> Inventory:
+    """Return the ``*.zip`` files below ``Content/GameData/eXoDOS``, one entry each.
+
+    The entries have no size. ``progress(count)`` reports the files listed so far.
+    """
 
     if not root:
         return Inventory(label="")
     result = _walk_inventory(
-        os.path.join(root, *GAMEDATA_DIR), root, is_cancelled)
+        os.path.join(root, *GAMEDATA_DIR), root, is_cancelled,
+        with_size=False, progress=progress)
     result.files = [
         item for item in result.files
         if item.relative.lower().endswith(".zip")]
@@ -267,8 +284,10 @@ def archive_members(archive_path, root) -> list:
             for info in archive.infolist()]
 
 
-def unpacked_media(root, is_cancelled) -> Inventory:
-    """Return the files of ``<root>/Videos|Manuals|Music/MS-DOS``.
+def unpacked_media(root, is_cancelled, progress=None) -> Inventory:
+    """Return the files of ``<root>/Videos|Manuals|Music/MS-DOS``, without sizes.
+
+    ``progress(count)`` reports the files listed so far over all three folders.
 
     ``relative`` is relative to the root, so the folder names the type. An
     absent folder is no error; one that cannot be read makes the inventory
@@ -283,7 +302,11 @@ def unpacked_media(root, is_cancelled) -> Inventory:
     failed = False
     for name in UNPACKED_MEDIA_DIRS:
         folder = os.path.join(root, name, "MS-DOS")
-        part = _walk_inventory(folder, root, is_cancelled, relative_to=root)
+        base_count = len(result.files)
+        part = _walk_inventory(
+            folder, root, is_cancelled, relative_to=root, with_size=False,
+            progress=(None if progress is None else
+                      lambda n, base=base_count: progress(base + n)))
         if part.state == STATE_CANCELLED:
             result.state = STATE_CANCELLED
             return result
@@ -300,7 +323,7 @@ def unpacked_media(root, is_cancelled) -> Inventory:
 
 
 def unpacked_extras(root, short_name) -> list:
-    """Return the files below ``!dos/<short_name>/Extras``, recursive.
+    """Return the files below ``!dos/<short_name>/Extras``, recursive, without sizes.
 
     ``relative`` is relative to the root. A game without an Extras folder
     gives ``[]``.
@@ -322,7 +345,7 @@ def unpacked_extras(root, short_name) -> list:
             path = os.path.join(dirpath, name)
             files.append(SourceFile(
                 _posix_relative(path, root), os.path.relpath(path, root),
-                None, os.path.getsize(path), None))
+                None, None, None))
     return files
 
 

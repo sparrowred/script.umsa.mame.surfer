@@ -420,7 +420,9 @@ class _ScanRun:
             f"units {images.units}, rows {images.rows}")
         scan_log.line(
             f"Media: GameData {media.label} ({media.state}), "
-            f"archives {media.archives}, unpacked games {media.unpacked}, "
+            f"archives {media.archives}, "
+            f"unchanged archives {media.skipped['unchanged archives']}, "
+            f"unpacked games {media.unpacked}, "
             f"rows {media.rows}")
         for heading, lines in (
                 ('games without a set (not stored)', report.unmatched),

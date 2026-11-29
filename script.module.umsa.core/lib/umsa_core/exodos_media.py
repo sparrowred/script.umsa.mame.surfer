@@ -90,23 +90,54 @@ def _archive_rows(unit, set_id, members, root_key, result, is_cancelled):
     return rows
 
 
+def _is_unchanged(stored, mtime, set_id) -> bool:
+    """Return whether a stored unit still describes an archive.
+
+    ``stored`` is ``(status, dir_mtime, set_ids)`` or ``None``. The unit must
+    be ``done``, carry the archive's mtime and hold rows of exactly the set the
+    archive's name maps to now. An archive without a set by name is always
+    read again: it may match a new set through its Extras, and it has to
+    appear in the list of unmatched archives of every scan.
+    """
+
+    if stored is None or set_id is None:
+        return False
+    status, stored_mtime, set_ids = stored
+    if status != "done" or stored_mtime != mtime:
+        return False
+    return set_ids == {set_id}
+
+
 def _scan_archives(archives, ctx, matched) -> bool:
     """Replace the unit of every archive; return ``False`` when cancelled.
 
-    ``matched`` receives the ids of the sets that have an archive.
+    An archive whose stored unit is unchanged is not opened. ``matched``
+    receives the ids of the sets that have an archive.
     """
 
     index, root, root_key, result, writer, report, is_cancelled = ctx
     total = len(archives)
+    stored_units = writer.stored_units()
     for count, item in enumerate(archives, 1):
         unit = item.stored_path
         name = os.path.basename(unit)
         result.archives += 1
         try:
+            mtime = os.stat(os.path.join(root, unit)).st_mtime
+        except OSError as exc:
+            writer.record_error(unit, exc)
+            report(int(count / total * 100), None)
+            continue
+        named = index.set_for_archive(name)
+        if _is_unchanged(stored_units.get(unit), mtime, named):
+            matched.add(named)
+            result.skipped["unchanged archives"] += 1
+            report(int(count / total * 100), None)
+            continue
+        try:
             members = archive_members(os.path.join(root, unit), root)
         except Exception as exc:  # noqa: BLE001 - a damaged archive is recorded; the scan goes on
             writer.record_error(unit, exc)
-            named = index.set_for_archive(name)
             if named is not None:
                 matched.add(named)
             report(int(count / total * 100), None)
@@ -125,7 +156,7 @@ def _scan_archives(archives, ctx, matched) -> bool:
                 return False
         if is_cancelled():
             return False
-        writer.replace(unit, rows)
+        writer.replace(unit, rows, dir_mtime=mtime)
         report(int(count / total * 100), None)
     return True
 
@@ -151,13 +182,16 @@ def _scan_unpacked(inventory, ctx, matched, present) -> bool:
     cancelled.
     """
 
-    index, root, root_key, result, writer, _report, is_cancelled = ctx
+    index, root, root_key, result, writer, report, is_cancelled = ctx
     by_set = _unpacked_by_set(inventory, index)
-    for set_id, short in sorted(index.short_names.items(), key=lambda p: p[1]):
-        if set_id in matched:
-            continue
+    pending = sorted(
+        ((set_id, short) for set_id, short in index.short_names.items()
+         if set_id not in matched),
+        key=lambda pair: pair[1])
+    for done, (set_id, short) in enumerate(pending, 1):
         if is_cancelled():
             return False
+        report(int(done / len(pending) * 100), "scan extras...")
         unit = UNPACKED_PREFIX + short
         try:
             files = by_set.get(set_id, []) + unpacked_extras(root, short)
@@ -199,13 +233,17 @@ def scan_media(root, index, art_repo, root_key, report, is_cancelled):
 
     result = PhaseResult()
     report(None, "scan GameData zips...")
-    archives = gamedata_archives(root, is_cancelled)
+    archives = gamedata_archives(
+        root, is_cancelled,
+        progress=lambda n: report(None, f"scan GameData zips... ({n} files)"))
     result.label = archives.label
     if archives.state == STATE_CANCELLED:
         return _cancel(result)
     if archives.state not in (STATE_COMPLETE, STATE_MISSING):
         return _unreadable(result, archives)
-    inventory = unpacked_media(root, is_cancelled)
+    inventory = unpacked_media(
+        root, is_cancelled,
+        progress=lambda n: report(None, f"scan media folders... ({n} files)"))
     if inventory.state == STATE_CANCELLED:
         return _cancel(result)
     if inventory.state not in (STATE_COMPLETE, STATE_MISSING):
