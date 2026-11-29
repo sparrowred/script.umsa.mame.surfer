@@ -239,7 +239,10 @@ def _close_archive_cache(window):
         xbmc.log(f"UMSA gui: exit: could not close the media cache: {exc}", xbmc.LOGERROR)
 
 
-class UMSA(xbmcgui.WindowXMLDialog):
+# A window, not a dialog: Kodi refuses to open fullscreengame/fullscreenvideo
+# over a modal dialog, and it places a video on its own layer (GBM/DRM PRIME,
+# e.g. Raspberry Pi) only for the videowindow of the active window.
+class UMSA(xbmcgui.WindowXML):
     """Main window of the add-on: owns the state blocks and dispatches the Kodi callbacks to the workflow modules."""
 
     # one-time part of onInit done (Kodi runs onInit on every window init)

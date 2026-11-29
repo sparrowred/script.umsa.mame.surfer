@@ -33,7 +33,7 @@ class RetroplayerCtx:
     Attributes:
         rom_cache: The ``rom_cache`` setting; ``cache_layout`` holds the cache folders.
         wait: Abort-aware wait (``umsa_core.abort.Wait``); None means Core's default.
-        exit: Closes the add-on (RetroPlayer takes over, or Kodi shuts down).
+        exit: Closes the add-on when Kodi shuts down during the start.
     """
 
     actset: dict = None
@@ -177,7 +177,6 @@ def run_retroplayer(ctx):
                  f"{traceback.format_exc()}", xbmc.LOGERROR)
         _fail(ctx, error=error)
         return
+    # The window stays open: Kodi opens the game window over it and returns to
+    # it when the game ends.
     _close(ctx)
-    # The window cannot be set up again after the play session, and the game
-    # runs as long as the player plays, so the add-on closes.
-    ctx.exit()
