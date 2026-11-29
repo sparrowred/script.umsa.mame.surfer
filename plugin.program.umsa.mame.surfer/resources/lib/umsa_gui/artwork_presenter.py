@@ -234,8 +234,14 @@ def _sum_played(ctx):
             if set_info['last_played']:
                 count += set_info['last_played']['play_count']
                 seconds += set_info['last_played']['time_played2']
+    ctx.software.played = {'count': count, 'played': _hours(seconds)}
+
+
+def _hours(seconds):
+    """Return ``seconds`` as ``H:MM``."""
+
     hours, minutes = divmod(divmod(seconds, 60)[0], 60)
-    ctx.software.played = {'count': count, 'played': f'{hours}:{minutes:02d}'}
+    return f'{hours}:{minutes:02d}'
 
 
 def refresh_played(ctx):
@@ -350,7 +356,7 @@ def show_artwork(ctx, howmuch='all'):
     list_item = xbmcgui.ListItem()
     list_item.setLabel(tr(S.TEXTLIST_STATUS))
     list_item.setProperty(TEXTLIST_KEY_PROPERTY, TEXTLIST_KEY_STATUS)
-    list_item.setProperty('text', favorite_text(ctx))
+    list_item.setProperty('text', status_text(ctx))
     list_items.append(list_item)
 
     ctx.view.getControl(TEXTLIST).reset()
@@ -364,8 +370,40 @@ def show_artwork(ctx, howmuch='all'):
     xbmc.log("UMSA gui: show_artwork: pics, dats done")
 
 
-def favorite_text(ctx):
-    """Return the text of the TEXTLIST status entry: the favourite set of the software."""
+def play_status_text(ctx):
+    """Return the play status of the whole software: the total, then one line per played set.
+
+    The sets are listed most recently played first.
+    """
+
+    played_sets = [
+        set_info for machine in ctx.software.info or [] for set_info in machine
+        if set_info.get('last_played')]
+    lines = [f"[B]{tr(S.PLAY_STATUS)}[/B]"]
+    if not played_sets:
+        lines.append(tr(S.PLAY_STATUS_NONE))
+        return '[CR]'.join(lines)
+    played_sets.sort(key=lambda set_info: set_info['last_played']['last_played'] or '',
+                     reverse=True)
+    total = sum(set_info['last_played']['time_played2'] or 0 for set_info in played_sets)
+    count = sum(set_info['last_played']['play_count'] or 0 for set_info in played_sets)
+    lines.append(tr(S.PLAY_STATUS_TOTAL, count, _hours(total),
+                    played_sets[0]['last_played']['last_nice']))
+    for set_info in played_sets:
+        status = set_info['last_played']
+        lines.append("- " + tr(
+            S.PLAY_STATUS_SET, f"{set_info['name']} ({set_info['swl_name']})",
+            status['play_count'], _hours(status['time_played2'] or 0),
+            status['last_nice']))
+    return '[CR]'.join(lines)
+
+
+def status_text(ctx):
+    """Return the text of the TEXTLIST status entry.
+
+    Favourite set, default emulator and the play status of the software; a
+    part that cannot be built is left out (logged).
+    """
 
     try:
         favorite = ctx.services.ggdb.software.get_favorite_for_set(ctx.software.actset['id'])
@@ -378,8 +416,15 @@ def favorite_text(ctx):
     except Exception as error:  # noqa: BLE001 - the favourite text must still be shown
         xbmc.log(f"UMSA gui: default emulator line could not be built: {error}",
                  xbmc.LOGWARNING)
+        line = ''
+    if line:
+        text = f"{text}[CR]{line}"
+    try:
+        play_status = play_status_text(ctx)
+    except Exception as error:  # noqa: BLE001 - the favourite text must still be shown
+        xbmc.log(f"UMSA gui: play status could not be built: {error}", xbmc.LOGWARNING)
         return text
-    return f"{text}[CR]{line}" if line else text
+    return f"{text}[CR][CR]{play_status}"
 
 
 def save_favorite(ctx, list_item):
@@ -396,7 +441,7 @@ def save_favorite(ctx, list_item):
                  f"{traceback.format_exc()}", xbmc.LOGERROR)
         error_notify.notify_error(ctx.services.dialog, S.FAVORITE_FAILED, error=error)
         return
-    list_item.setProperty('text', favorite_text(ctx))
+    list_item.setProperty('text', status_text(ctx))
     refresh_machine_favorites(ctx)
 
 
@@ -434,14 +479,14 @@ def refresh_machine_favorites(ctx):
     mark_machines(ctx)
 
 
-def refresh_favorite_text(ctx):
+def refresh_status_text(ctx):
     """Update the text of the TEXTLIST status entry, if the list has one."""
 
     control = ctx.view.getControl(TEXTLIST)
     for index in range(control.size()):
         list_item = control.getListItem(index)
         if list_item.getProperty(TEXTLIST_KEY_PROPERTY) == TEXTLIST_KEY_STATUS:
-            list_item.setProperty('text', favorite_text(ctx))
+            list_item.setProperty('text', status_text(ctx))
             return
 
 

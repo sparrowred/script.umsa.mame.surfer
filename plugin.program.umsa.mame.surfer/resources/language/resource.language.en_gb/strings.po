@@ -1064,3 +1064,19 @@ msgstr ""
 msgctxt "#32336"
 msgid "Could not save the default emulator"
 msgstr ""
+
+msgctxt "#32337"
+msgid "Play status"
+msgstr ""
+
+msgctxt "#32338"
+msgid "{0}x, {1}h, last played {2} ago"
+msgstr ""
+
+msgctxt "#32339"
+msgid "{0}: {1}x, {2}h, {3} ago"
+msgstr ""
+
+msgctxt "#32377"
+msgid "Not played yet"
+msgstr ""
