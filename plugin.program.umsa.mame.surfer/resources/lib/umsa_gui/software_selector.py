@@ -389,6 +389,14 @@ def save_lastgames(ctx):
         ctx.services.ggdb.history.save_lastgames(ctx.history.last)
 
 
+def save_history_position(ctx):
+    """Persist the history with the software shown now; the next start opens it."""
+
+    if ctx.services.ggdb is not None and ctx.history.last:
+        ctx.services.ggdb.history.save_lastgames(
+            ctx.history.last, position=ctx.history.lastptr)
+
+
 def _select(ctx, software_id, set_id):
     """``select_software`` with the set only when one is requested."""
 

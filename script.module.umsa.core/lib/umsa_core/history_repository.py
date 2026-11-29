@@ -58,6 +58,9 @@ FILTER_DEFINITION_CATEGORY = "__filter_definition__"
 # history, pruned past the newest ones.
 SCREENSAVER_HISTORY_LIMIT = 100
 
+# status_meta key of the last-games index shown when the frontend closed.
+LASTGAMES_POSITION_KEY = "lastgames_position"
+
 # ``sets.id`` is a positive SQLite rowid; only plain decimal integers count
 # (same token rule as the legacy import).
 _SET_ID_RE = re.compile(r"^[0-9]+$")
@@ -176,10 +179,25 @@ class HistoryRepository:
         finally:
             cursor.close()
 
-    def save_lastgames(self, software_list: list[int]) -> None:
-        """Replace the last-games list with the newest 100 ids of ``software_list``."""
-        ids = list(software_list)[-100:] if software_list else []
-        ids_list = list(ids)
+    def save_lastgames(
+        self, software_list: list[int], position: int | None = None
+    ) -> None:
+        """Replace the last-games list with the newest 100 ids of ``software_list``.
+
+        Args:
+            software_list: Software ids, oldest first.
+            position: Index into ``software_list`` of the software shown when
+                the frontend closed; stored shifted to the kept ids. ``None``
+                or an index outside the kept ids deletes a stored position,
+                so a stored one always belongs to the stored list.
+        """
+        all_ids = list(software_list) if software_list else []
+        ids_list = all_ids[-100:]
+        kept_position = None
+        if position is not None:
+            kept_position = position - (len(all_ids) - len(ids_list))
+            if not 0 <= kept_position < len(ids_list):
+                kept_position = None
 
         with write_savepoint(self._conn, "umsa_history_write") as cursor:
             cursor.execute("DELETE FROM gui_lastgames")
@@ -188,6 +206,24 @@ class HistoryRepository:
                     "INSERT INTO gui_lastgames (position, software_id) VALUES (?, ?)",
                     (pos, int(software_id)),
                 )
+            if kept_position is None:
+                cursor.execute(
+                    "DELETE FROM status_meta WHERE key = ?",
+                    (LASTGAMES_POSITION_KEY,),
+                )
+            else:
+                cursor.execute(
+                    "INSERT OR REPLACE INTO status_meta (key, value) VALUES (?, ?)",
+                    (LASTGAMES_POSITION_KEY, str(kept_position)),
+                )
+
+    def load_lastgames_position(self) -> int | None:
+        """Return the stored index into the last-games list, ``None`` if unset or invalid."""
+        value = self.get_meta(LASTGAMES_POSITION_KEY)
+        try:
+            return None if value is None else int(value)
+        except ValueError:
+            return None
 
     def list_filter_names(self) -> list[str]:
         """Return the names of the saved filters, most recently used first.

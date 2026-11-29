@@ -240,8 +240,7 @@ def _close_archive_cache(window):
 
 
 # A window, not a dialog: Kodi refuses to open fullscreengame/fullscreenvideo
-# over a modal dialog, and it places a video on its own layer (GBM/DRM PRIME,
-# e.g. Raspberry Pi) only for the videowindow of the active window.
+# over a modal dialog, so RetroPlayer games never showed.
 class UMSA(xbmcgui.WindowXML):
     """Main window of the add-on: owns the state blocks and dispatches the Kodi callbacks to the workflow modules."""
 
@@ -482,7 +481,12 @@ class UMSA(xbmcgui.WindowXML):
                 # empty database: nothing to fill in
                 break
             self.history.last.append(software_id)
-        self.history.lastptr = len(self.history.last) - 1
+        # the software shown when the frontend closed, else the newest one
+        position = self.services.ggdb.history.load_lastgames_position()
+        if position is not None and 0 <= position < len(self.history.last):
+            self.history.lastptr = position
+        else:
+            self.history.lastptr = len(self.history.last) - 1
         return True
 
     @_window_handler
@@ -801,6 +805,13 @@ class UMSA(xbmcgui.WindowXML):
 
         self.requests.close()
         self.gamelist_settle.cancel()
+
+        if self._initialized:
+            try:
+                software_selector.save_history_position(self.ctx.software_selector)
+            except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
+                xbmc.log(f"UMSA gui: exit: could not save the history position: {exc}",
+                         xbmc.LOGERROR)
 
         # random playback sits between two tracks with playvgm off; a window
         # that closed before its first init has no emulation yet
