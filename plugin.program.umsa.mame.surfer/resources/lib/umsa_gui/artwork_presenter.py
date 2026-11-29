@@ -162,10 +162,6 @@ def search_snaps(ctx, set_info):
 def create_artworklist(ctx):
     """Fill the left and right artwork lists; also sum up play count and time played."""
 
-    ctx.software.played = {
-        'count': 0,
-        'played': 0
-    }
     vid = 0
     man = 0
     other = 0
@@ -178,10 +174,6 @@ def create_artworklist(ctx):
             set_info['media'] = []
             set_info.pop('video', None)
             set_info.pop('manual', None)
-
-            if set_info['last_played']:
-                ctx.software.played['count'] += set_info['last_played']['play_count']
-                ctx.software.played['played'] += set_info['last_played']['time_played2']
 
             set_info['localsnaps'] = search_snaps(ctx, set_info)
 
@@ -229,9 +221,35 @@ def create_artworklist(ctx):
             and media_list.exodos_youtube_id(ctx.services, actset)):
         other += 1
     ctx.software.media_other = other
-    minutes = divmod(ctx.software.played['played'], 60)[0]
-    hours, minutes = divmod(minutes, 60)
-    ctx.software.played['played'] = f'{hours}:{minutes:02d}'
+    _sum_played(ctx)
+
+
+def _sum_played(ctx):
+    """Sum play count and time played of all sets into ``software.played``."""
+
+    count = 0
+    seconds = 0
+    for machine in ctx.software.info:
+        for set_info in machine:
+            if set_info['last_played']:
+                count += set_info['last_played']['play_count']
+                seconds += set_info['last_played']['time_played2']
+    hours, minutes = divmod(divmod(seconds, 60)[0], 60)
+    ctx.software.played = {'count': count, 'played': f'{hours}:{minutes:02d}'}
+
+
+def refresh_played(ctx):
+    """Read the play status of the current set again and redraw the text list.
+
+    Called after a recorded emulator run: the statistics in the text list
+    are built only when the set changes.
+    """
+
+    actset = ctx.software.actset
+    actset['last_played'] = ctx.services.ggdb.software.get_status_for_set(actset['id'])
+    _sum_played(ctx)
+    ctx.software.oldset = ()
+    show_artwork(ctx, 'set')
 
 
 def show_artwork(ctx, howmuch='all'):

@@ -22,6 +22,9 @@ from umsa_gui import error_notify
 from umsa_gui import strings as S
 from umsa_gui.strings import tr
 
+# a shorter run is not counted as played (status.db play time and count)
+PLAYTIME_MIN_SECONDS = 60
+
 
 @dataclass
 class LaunchCtx:
@@ -32,6 +35,8 @@ class LaunchCtx:
         on_shutdown: Called once after a shutdown request ended the launch.
         detached: Set when Kodi shut down while the emulator ran; it keeps running.
         keep_video: A video that played before UMSA started is paused, not stopped.
+        refresh_played: Reads the play status of the set again and redraws
+            the text list after a recorded run.
         offer_default: Called once after a finished run with the emulator, the
             run time in seconds and whether the run succeeded.
     """
@@ -53,6 +58,7 @@ class LaunchCtx:
     search_snaps: Callable[[dict], Any] = lambda actset: []
     show_artwork: Callable[[str], None] = lambda kind: None
     add_or_update_emu_output: Callable[[str, str, int, list], None] = lambda out, err, code, args: None
+    refresh_played: Callable[[], None] = lambda: None
     notify_final: Callable[[str, str, str], None] = lambda notif, name, mode: None
     sleep: Callable[[int], None] = lambda ms: None
     wait: Callable[[int], bool] = lambda ms: False
@@ -433,9 +439,11 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
 
     try:
         if emu_infos.get('exe') != "marp":
-            if int(end - start) > 60:
+            recorded = False
+            if int(end - start) > PLAYTIME_MIN_SECONDS:
                 try:
                     ctx.ggdb.status.write_status_after_play(ctx.actset.get('id'), int(end - start))
+                    recorded = True
                 except Exception as error:  # noqa: BLE001 - play time is optional; must not hide the run result
                     log(
                         f'UMSA gui: could not record emulator play time: {error}',
@@ -454,6 +462,13 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
                     log(
                         f'UMSA gui: could not show artwork after emulator run: '
                         f'{error}', level='warning')
+            if recorded:
+                try:
+                    ctx.refresh_played()
+                except Exception as error:  # noqa: BLE001 - statistics display after the run; logged
+                    log(
+                        f'UMSA gui: could not refresh the play statistics: {error}',
+                        level='warning')
     except Exception as error:  # noqa: BLE001 - post-run bookkeeping must not hide the run result
         log(
             f'UMSA gui: could not finalize emulator status: {error}',

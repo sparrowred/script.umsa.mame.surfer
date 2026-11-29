@@ -13,7 +13,7 @@ from threading import Lock, Thread
 
 import xbmc
 import xbmcgui
-from emulator_launcher import LaunchCtx, launch_emulator
+from emulator_launcher import PLAYTIME_MIN_SECONDS, LaunchCtx, launch_emulator
 from retroplayer_cache import RetroplayerCtx, RetroplayerWatch, run_retroplayer
 from settings_adapter import FrontendSettings
 from umsa_core import ShutdownRequested, set_log
@@ -326,7 +326,7 @@ class UMSA(xbmcgui.WindowXML):
             if not self._init_once():
                 return
             self._initialized = True
-        self._offer_retroplayer_default()
+        self._after_retroplayer_game()
         screensaver_vgm.apply_music_info_setting(self.ctx.screensaver_vgm)
         self.getControl(FILTER_LABEL2).setLabel(tr(S.FILTER_NAME, self.filters.act_filter))
 
@@ -343,23 +343,37 @@ class UMSA(xbmcgui.WindowXML):
         xbmc.log(f"UMSA gui: PDF Reader import: {KODIPDF}")
         xbmc.log(f"UMSA gui: YouTube add-on available: {youtube_available()}")
 
-    def _offer_retroplayer_default(self):
-        """Ask for the default emulator once a RetroPlayer game has ended.
+    def _after_retroplayer_game(self):
+        """Record the play time and ask for the default emulator once a RetroPlayer game has ended.
 
         Kodi opens the game window over this one and runs ``onInit`` again
         when the game ends; while the player still plays nothing happens.
+        ``actset`` is still the set that ran: ``select_software`` runs after.
         """
 
         watch = self.retroplayer_watch
         if not watch.armed or self.services.player.isPlaying():
             return
         emu_infos, seconds = watch.take()
+        recorded = False
+        if seconds > PLAYTIME_MIN_SECONDS:
+            try:
+                self.services.ggdb.status.write_status_after_play(
+                    self.software.actset.get('id'), seconds)
+                recorded = True
+            except Exception as error:  # noqa: BLE001 - play time is optional; logged
+                xbmc.log(f"UMSA gui: could not record RetroPlayer play time: {error}",
+                         xbmc.LOGWARNING)
         try:
             default_emulator.offer_default(
                 self.ctx.default_emulator, emu_infos, seconds, True)
         except Exception as error:  # noqa: BLE001 - optional question after the game; logged
             xbmc.log(f"UMSA gui: could not offer the default emulator: {error}",
                      xbmc.LOGWARNING)
+        if recorded:
+            # After the question, which may redraw the text list with the old
+            # statistics: select_software then builds it with the new ones.
+            self.software.oldset = ()
 
     def _init_controls(self):
         """Set the skin controls up; safe to repeat on every onInit."""
@@ -742,6 +756,8 @@ class UMSA(xbmcgui.WindowXML):
                 artwork_presenter.show_artwork, self.ctx.artwork_presenter),
             add_or_update_emu_output=functools.partial(
                 emulator_setup.add_or_update_emu_output, self.ctx.emulator_setup),
+            refresh_played=functools.partial(
+                artwork_presenter.refresh_played, self.ctx.artwork_presenter),
             notify_final=functools.partial(
                 emulator_setup.notify_final_launch, self.ctx.emulator_setup),
             sleep=xbmc.sleep,
