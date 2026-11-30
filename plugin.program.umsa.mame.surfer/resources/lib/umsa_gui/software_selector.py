@@ -185,8 +185,8 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
             xbmcgui.NOTIFICATION_ERROR, 4000)
         return False
 
-    # the software will be shown: its old text and pictures go at once
-    for control_id in (TEXTLIST, IMAGE_BIG_LIST, IMAGE_LIST):
+    # the software will be shown: its old text, pictures and machines go at once
+    for control_id in (TEXTLIST, IMAGE_BIG_LIST, IMAGE_LIST, SYSTEM_WRAPLIST):
         ctx.view.getControl(control_id).reset()
 
     ctx.software.info = all_info
@@ -224,7 +224,6 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
     ctx.software.machine_cabinets = ctx.services.ggdb.art_queries.get_machine_cabinets(
         {machine_set_name(set_info) for machine in ctx.software.info for set_info in machine})
 
-    ctx.view.getControl(SYSTEM_WRAPLIST).reset()
     fill_set_list(ctx, pos_machine)
     ctx.view.getControl(SET_LIST).selectItem(pos_set)
 

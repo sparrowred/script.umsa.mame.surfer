@@ -139,14 +139,16 @@ def create_gui_element_from_snap(set_info, image, art_type='unset'):
 def get_machine_pic(ctx, use_set):
     """Return the machine artwork path for the current game set.
 
-    Scanned cabinets (``ctx.software.machine_cabinets``) win; without an artwork
-    scan the fixed progettosnaps path (``ctx.settings.cab_path``) is used.
+    Scanned cabinets (``ctx.software.machine_cabinets``) win; without a
+    cabinet scan the fixed progettosnaps path (``ctx.settings.cab_path``) is
+    used, after one a machine without a cabinet gets ``''`` (empty tile).
     """
 
     return get_machine_artwork_path(
         use_set, ctx.settings.cab_path, SKIN_MEDIA_FOLDER,
         cabinets=ctx.software.machine_cabinets,
-        source_roots=ctx.settings.artwork_source_roots())
+        source_roots=ctx.settings.artwork_source_roots(),
+        guess_cabinet=not ctx.services.ggdb.art_queries.has_cabinet_scan())
 
 
 def search_snaps(ctx, set_info):

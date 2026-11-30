@@ -17,6 +17,9 @@ from .logging import log
 # Kept candidate lists of get_random_art (artwork types x filter).
 _RANDOM_ART_CACHE_SIZE = 8
 
+# Remembered machine cabinets of get_machine_cabinets (machine names).
+_CABINET_MEMO_SIZE = 512
+
 _ART_COLUMNS = ("id, source, root_key, scan_unit, type, extension, "
                 "relative_path, archive_member")
 
@@ -37,6 +40,10 @@ class ArtworkQueries:
         self._get_nonmame = get_nonmame
         self._random_art_cache = {}
         self._random_art_token = None
+        # {machine name: art row or None}, and whether any cabinet was scanned
+        self._cabinet_memo = {}
+        self._cabinet_scan = None
+        self._cabinet_token = None
         # (source, root_key) pairs the random selection may pick from;
         # None = no root filter.
         self._root_filter = None
@@ -185,6 +192,27 @@ class ArtworkQueries:
 
         return end_result
 
+    @staticmethod
+    def _art_token(connection):
+        """Return a token that changes with the connection and with ``artwork.db``.
+
+        ``PRAGMA art.data_version`` moves when another connection commits to
+        ``artwork.db`` (a scan); a replaced ``umsa.db`` connection is another
+        token too.
+        """
+
+        return (connection,
+                connection.execute("PRAGMA art.data_version").fetchone()[0])
+
+    def _cabinet_state(self):
+        """Drop the remembered cabinets when ``artwork.db`` or the connection changed."""
+
+        token = self._art_token(self._get_connection())
+        if self._cabinet_token != token:
+            self._cabinet_memo = {}
+            self._cabinet_scan = None
+            self._cabinet_token = token
+
     def _random_art_candidates(self, art_types, filtered):
         """Return the ``art_id`` values ``get_random_art`` may pick from.
 
@@ -196,8 +224,7 @@ class ArtworkQueries:
         """
 
         connection = self._get_connection()
-        token = (connection,
-                 connection.execute("PRAGMA art.data_version").fetchone()[0])
+        token = self._art_token(connection)
         if self._random_art_token != token:
             self._random_art_cache = {}
             self._random_art_token = token
@@ -385,26 +412,65 @@ class ArtworkQueries:
         clone of the family; own artwork wins over progettosnaps on each
         step. ``set_name`` of a row names the set the picture belongs to.
         Machines without a scanned cabinet are missing from the result, so
-        callers fall back to the fixed progettosnaps path. Never raises.
+        callers fall back to the fixed progettosnaps path. The rows (and that
+        a machine has none) are remembered until ``artwork.db`` or the
+        connection changes. Never raises.
         """
 
-        names = sorted({name for name in machine_names if name})
+        names = {name for name in machine_names if name}
         if not names:
             return {}
-        placeholders = ",".join("?" * len(names))
         try:
-            rows = self._execute(
-                f"SELECT sets.name, sets.id, sets.cloneof_id \
-                 FROM sets JOIN swl ON swl.id = sets.swllink_id \
-                 WHERE swl.name = 'mame' AND sets.name IN ({placeholders})",
-                names,
-            ).fetchall()
-            sets = [(row[0], row[1], row[0], row[2]) for row in rows]
-            family = self._family_artwork(sets, "cabinets")
+            self._cabinet_state()
+            memo = self._cabinet_memo
+            result = {name: memo[name] for name in names if name in memo}
+            missing = sorted(names - result.keys())
+            if missing:
+                found = self._query_machine_cabinets(missing)
+                if len(memo) + len(missing) > _CABINET_MEMO_SIZE:
+                    memo.clear()
+                for name in missing:
+                    memo[name] = result[name] = found.get(name)
         except sqlite3.Error as error:
             log(f"UMSA database get_machine_cabinets: {error}", level='warning')
             return {}
+        return {name: row for name, row in result.items() if row is not None}
+
+    def _query_machine_cabinets(self, names):
+        """Return ``{machine set name: art row}`` of ``names`` from the database.
+
+        Raises:
+            sqlite3.Error: The query failed.
+        """
+
+        placeholders = ",".join("?" * len(names))
+        rows = self._execute(
+            f"SELECT sets.name, sets.id, sets.cloneof_id \
+             FROM sets JOIN swl ON swl.id = sets.swllink_id \
+             WHERE swl.name = 'mame' AND sets.name IN ({placeholders})",
+            names,
+        ).fetchall()
+        sets = [(row[0], row[1], row[0], row[2]) for row in rows]
+        family = self._family_artwork(sets, "cabinets")
         return {name: rows[0] for name, rows in family.items()}
+
+    def has_cabinet_scan(self):
+        """Return whether ``artwork.db`` holds any cabinet.
+
+        Remembered like :meth:`get_machine_cabinets`. ``False`` when the query
+        fails; never raises.
+        """
+
+        try:
+            self._cabinet_state()
+            if self._cabinet_scan is None:
+                self._cabinet_scan = self._execute(
+                    "SELECT 1 FROM art.art_set WHERE type = 'cabinets' LIMIT 1"
+                ).fetchone() is not None
+        except sqlite3.Error as error:
+            log(f"UMSA database has_cabinet_scan: {error}", level='warning')
+            return False
+        return self._cabinet_scan
 
     def get_set_artwork(self, set_id, art_type, source_roots=None):
         """Return the resolved path of an artwork of a set, ``''`` if none.

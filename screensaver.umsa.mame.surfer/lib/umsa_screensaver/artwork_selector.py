@@ -42,14 +42,17 @@ def local_video_path(art, roots, archive_cache):
 def machine_picture(use_set, ggdb, roots, media_folder):
     """Return the full path of the machine picture of a set.
 
-    The scanned cabinet (own artwork before progettosnaps) wins; without an
-    artwork scan the fixed progettosnaps cabinet path is used. Pinballs,
-    reels and arcade games get the internal pictures.
+    The scanned cabinet (own artwork before progettosnaps) wins; without a
+    cabinet scan the fixed progettosnaps cabinet path is used, after one a
+    machine without a cabinet gets ``''``. Pinballs, reels and arcade games
+    get the internal pictures.
     """
 
     machine = machine_set_name(use_set)
     cabinets = ggdb.art_queries.get_machine_cabinets([machine]) if machine else {}
-    return get_machine_artwork_path(use_set, cabinet_dir(roots), media_folder, cabinets, roots)
+    return get_machine_artwork_path(
+        use_set, cabinet_dir(roots), media_folder, cabinets, roots,
+        guess_cabinet=not ggdb.art_queries.has_cabinet_scan())
 
 
 def aspect_for(art):

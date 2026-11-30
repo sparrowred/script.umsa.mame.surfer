@@ -425,8 +425,9 @@ def machine_set_name(set_info: dict) -> str | None:
 def get_machine_artwork_path(
     set_info: dict, cab_path: str, fallback_media_dir: str,
     cabinets: dict | None = None, source_roots: dict | None = None,
+    guess_cabinet: bool = True,
 ) -> str:
-    """Return the path of the machine picture of a set.
+    """Return the path of the machine picture of a set, ``''`` for a machine without one.
 
     Args:
         set_info: Dict with ``machine_name``, ``name``, ``is_machine`` and
@@ -438,6 +439,10 @@ def get_machine_artwork_path(
         cabinets: Optional ``{machine set name: art row}`` from
             ``ArtworkQueries.get_machine_cabinets``.
         source_roots: Artwork source roots to resolve the ``cabinets`` rows.
+        guess_cabinet: Whether a machine without a ``cabinets`` row gets the
+            path in ``cab_path``. ``False`` after a cabinet scan: a missing
+            file would make Kodi try the share again on every display, so
+            the result is ``''`` instead.
     """
 
     machine = machine_set_name(set_info)
@@ -451,6 +456,8 @@ def get_machine_artwork_path(
             # Empty when the source root changed since the scan.
             if path:
                 return path
+        if not guess_cabinet:
+            return ''
         return os.path.join(cab_path, machine + ".png")
     if set_info["category"] == "Electromechanical / Pinball":
         return os.path.join(fallback_media_dir, "pinball.png")
