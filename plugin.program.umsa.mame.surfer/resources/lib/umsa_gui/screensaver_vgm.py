@@ -17,6 +17,9 @@ from umsa_core.vgm_player import (
     SID_MODE_ALL,
     SID_MODE_FAVORITES,
     SID_MODE_SKIP_SHORT,
+    SPC_MODE_ALL,
+    SPC_MODE_FAVORITES,
+    SPC_MODE_SKIP_SHORT,
     VGM_MODE_ALL,
     VGM_MODE_FAVORITES,
     VGM_MODE_SKIP_SHORT,
@@ -219,39 +222,65 @@ def _count(ctx, counter):
         return 0
 
 
-def choose_random_music(ctx):
-    """Ask which random music to play (VGM, SID, both) and start it.
+def _random_music_entries(ctx):
+    """Return ``(mode, label, size)`` of the random modes the available players offer.
 
-    The SID entries are offered only when a SID player is available. A
-    running video is stopped before the start.
-    Returns False when nothing was started (cancelled, no favourites, busy).
+    ``size`` is ``0`` for a favourites mode without favourites. The mix
+    entries come last, when a SID or SPC player is available.
     """
 
     status = ctx.services.ggdb.status
-    vgm_favorites = _count(ctx, status.count_vgm_favorites)
+    music = ctx.services.random_music
+    favorites = _count(ctx, status.count_vgm_favorites)
     entries = [
         (VGM_MODE_SKIP_SHORT, tr(S.VGM_MODE_SKIP_SHORT), 1),
         (VGM_MODE_ALL, tr(S.VGM_MODE_ALL), 1),
-        (VGM_MODE_FAVORITES, tr(S.VGM_MODE_FAVORITES, vgm_favorites), vgm_favorites),
+        (VGM_MODE_FAVORITES, tr(S.VGM_MODE_FAVORITES, favorites), favorites),
     ]
-    if ctx.services.random_music.sid_playable():
-        sid_favorites = _count(ctx, status.count_sid_favorites)
-        both = vgm_favorites + sid_favorites
+    total = favorites
+    if music.sid_playable():
+        favorites = _count(ctx, status.count_sid_favorites)
+        total += favorites
         entries += [
             (SID_MODE_SKIP_SHORT, tr(S.SID_MODE_SKIP_SHORT), 1),
             (SID_MODE_ALL, tr(S.SID_MODE_ALL), 1),
-            (SID_MODE_FAVORITES, tr(S.SID_MODE_FAVORITES, sid_favorites), sid_favorites),
-            (MIX_MODE_ALL, tr(S.MIX_MODE_ALL), 1),
-            (MIX_MODE_FAVORITES, tr(S.MIX_MODE_FAVORITES, both), both),
+            (SID_MODE_FAVORITES, tr(S.SID_MODE_FAVORITES, favorites), favorites),
         ]
+    if music.spc_playable():
+        favorites = _count(ctx, status.count_spc_favorites)
+        total += favorites
+        entries += [
+            (SPC_MODE_SKIP_SHORT, tr(S.SPC_MODE_SKIP_SHORT), 1),
+            (SPC_MODE_ALL, tr(S.SPC_MODE_ALL), 1),
+            (SPC_MODE_FAVORITES, tr(S.SPC_MODE_FAVORITES, favorites), favorites),
+        ]
+    if len(entries) > 3:
+        entries += [
+            (MIX_MODE_ALL, tr(S.MIX_MODE_ALL), 1),
+            (MIX_MODE_FAVORITES, tr(S.MIX_MODE_FAVORITES, total), total),
+        ]
+    return entries
+
+
+def choose_random_music(ctx):
+    """Ask which random music to play (VGM, SID, SPC, a mix) and start it.
+
+    The SID and SPC entries are offered only when a player for them is
+    available. A running video is stopped before the start.
+    Returns False when nothing was started (cancelled, no favourites, busy).
+    """
+
+    entries = _random_music_entries(ctx)
     ret = ctx.services.dialog.select(
         tr(S.RANDOM_MUSIC_TITLE), [label for _mode, label, _size in entries])
     if ret < 0:
         return False
     mode, _label, size = entries[ret]
     if size == 0:
-        message = S.VGM_FAVORITES_NONE if mode == VGM_MODE_FAVORITES else S.RANDOM_FAVORITES_NONE
-        heading = S.VGM_FAVORITES if mode == VGM_MODE_FAVORITES else S.SID_FAVORITES
+        heading, message = {
+            VGM_MODE_FAVORITES: (S.VGM_FAVORITES, S.VGM_FAVORITES_NONE),
+            SPC_MODE_FAVORITES: (S.SPC_FAVORITES, S.RANDOM_FAVORITES_NONE),
+        }.get(mode, (S.SID_FAVORITES, S.RANDOM_FAVORITES_NONE))
         ctx.services.dialog.notification(
             tr(heading), tr(message), xbmcgui.NOTIFICATION_INFO, 3000, False)
         return False

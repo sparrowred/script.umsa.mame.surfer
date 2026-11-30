@@ -1,9 +1,10 @@
-"""Random music of the frontend: VGM, SID and the mix of both.
+"""Random music of the frontend: VGM, SID, SPC and the mix of them.
 
 ``RandomMusic`` starts, steers and stops the random modes. With MAME as VGM
-backend the VGM modes run in Core (``Emulation.play_random_vgm``); the SID
-and mix modes are driven from here, one item after the other: a SID through
-``MusicSession``, a VGM track of a mix through ``Emulation.play_vgm``. With
+backend the VGM modes run in Core (``Emulation.play_random_vgm``); the SID,
+SPC and mix modes are driven from here, one item after the other: a SID or
+SPC track through ``MusicSession``, a VGM track of a mix through
+``Emulation.play_vgm``. A mix takes the kinds that can play in turn. With
 the GME add-on as VGM backend every mode plays through ``MusicSession``.
 Picking reads files and databases, so it runs in a thread of its own; a Kodi
 callback only starts that thread.
@@ -18,14 +19,19 @@ from zipfile import BadZipFile, ZipFile
 import xbmc
 import xbmcgui
 from umsa_core import calculate_playback_plan, log, parse_vgm_header
-from umsa_core.game_repository import random_sid_batch, sid_set_ids
+from umsa_core.game_repository import (
+    random_sid_batch,
+    random_spc_batch,
+    sid_set_ids,
+    spc_set_ids,
+)
 from umsa_core.music_lists import VGMPLAY_LIST
-from umsa_core.sid_tunes import format_sid_title
 from umsa_core.vgm_favorites import (
     add_vgm_favorite,
     load_sid_favorites,
     remove_vgm_favorite,
     toggle_sid_favorite,
+    toggle_spc_favorite,
 )
 from umsa_core.vgm_header import format_vgm_title
 from umsa_core.vgm_player import (
@@ -34,6 +40,9 @@ from umsa_core.vgm_player import (
     SID_MODE_FAVORITES,
     SID_MODE_SKIP_SHORT,
     SID_MODES,
+    SPC_MODE_FAVORITES,
+    SPC_MODE_SKIP_SHORT,
+    SPC_MODES,
     VGM_MODE_ALL,
     VGM_MODE_FAVORITES,
     VGM_MODES,
@@ -58,6 +67,12 @@ from .constants import (
 )
 from .music_session import RandomTuneSource
 from .sid_playback import load_random_sid, relative_sid_path
+from .spc_playback import (
+    favorite_spc_candidates,
+    load_random_spc,
+    sets_with_archive,
+    spc_member_tune,
+)
 from .strings import tr
 from .vgm_addon_playback import load_random_vgm
 
@@ -70,12 +85,28 @@ MAX_FAILURES = 10
 # and Core refuses a start meanwhile.
 VGM_START_TRIES = 10
 VGM_RETRY_SECONDS = 0.1
-# the kinds a mix alternates between
+# the kinds a mix takes in turn, in this order
 KIND_VGM = 'vgm'
 KIND_SID = 'sid'
+KIND_SPC = 'spc'
+MIX_KINDS = (KIND_VGM, KIND_SID, KIND_SPC)
 # what plays now: a track of Core's MAME playback, or a tune of the session
 KIND_SESSION = 'session'
-FAVORITE_MODES = (SID_MODE_FAVORITES, MIX_MODE_FAVORITES, VGM_MODE_FAVORITES)
+# heading and message of the notification for an empty favourites pool
+_NO_FAVORITES = {
+    VGM_MODE_FAVORITES: (S.VGM_FAVORITES, S.VGM_FAVORITES_NONE),
+    SPC_MODE_FAVORITES: (S.SPC_FAVORITES, S.RANDOM_FAVORITES_NONE),
+}
+FAVORITE_MODES = (
+    SID_MODE_FAVORITES, SPC_MODE_FAVORITES, MIX_MODE_FAVORITES, VGM_MODE_FAVORITES)
+
+
+def _mode_kind(mode):
+    """Return the kind (``KIND_*``) a pure random ``mode`` plays."""
+
+    if mode in VGM_MODES:
+        return KIND_VGM
+    return KIND_SPC if mode in SPC_MODES else KIND_SID
 
 
 def _spawn_thread(target, *args):
@@ -88,25 +119,26 @@ def _spawn_thread(target, *args):
 class RandomMusic:
     """The random music playback of the window.
 
-    A coordinated playback (a SID or mix mode) is ``active`` from its start
+    A coordinated playback (a SID, SPC or mix mode) is ``active`` from its start
     until it ends or is stopped; between two items nothing plays but it stays
     active. The pure VGM modes run in Core and are only started from here.
     ``last_mode`` is the mode that was started last (memory only).
 
     ``show_info(text)`` and ``hide_info()`` publish and clear the music info.
-    ``sid_playable()`` says whether a SID player is available and
-    ``vgm_addon()`` whether the GME add-on plays the VGMs; the answer is read
-    once per start. ``spawn(target, *args)`` runs picking work in a thread (a
-    test passes a synchronous one).
+    ``sid_playable()`` and ``spc_playable()`` say whether a SID or SPC player
+    is available (a mix asks before every item), ``vgm_addon()`` whether the
+    GME add-on plays the VGMs (read once per start). ``spawn(target, *args)``
+    runs picking work in a thread (a test passes a synchronous one).
     """
 
     def __init__(self, services, settings, show_info, hide_info, sid_playable,
-                 spawn=_spawn_thread, vgm_addon=None):
+                 spawn=_spawn_thread, vgm_addon=None, spc_playable=None):
         self._services = services
         self._settings = settings
         self._show_info = show_info
         self._hide_info = hide_info
         self.sid_playable = sid_playable
+        self.spc_playable = spc_playable or (lambda: False)
         self._vgm_addon = vgm_addon or (lambda: False)
         self._spawn = spawn
         self._lock = threading.Lock()
@@ -118,16 +150,15 @@ class RandomMusic:
         self._track = None
         self._starting = False
         self._sid_mark = 0
-        self._next_kind = KIND_VGM
-        self._source = None
-        self._vgm_source = None
+        self._mix_last = None
+        self._sources = {}
         self._vgm_in_session = False
         self._vgm_state = VgmPickState()
-        self._set_ids = None
+        self._set_ids = {}
 
     @property
     def active(self):
-        """Return whether a SID or mix playback is started or plays (also between two items)."""
+        """Return whether a coordinated playback is started or plays (also between two items)."""
 
         return self._active
 
@@ -144,7 +175,7 @@ class RandomMusic:
         in_session = self._vgm_addon()
         if mode in VGM_MODES and not in_session:
             return self._start_vgm(mode)
-        if mode not in VGM_MODES and mode not in SID_MODES and mode not in MIX_MODES:
+        if mode not in VGM_MODES + SID_MODES + SPC_MODES + MIX_MODES:
             return False
         with self._lock:
             self._generation += 1
@@ -155,12 +186,11 @@ class RandomMusic:
             self._track = None
             self._starting = False
             self._sid_mark = self._services.music_session.stop_count
-            self._next_kind = random.choice((KIND_VGM, KIND_SID))
-            self._source = None
-            self._vgm_source = None
+            self._mix_last = None
+            self._sources = {}
             self._vgm_in_session = in_session
             self._vgm_state = VgmPickState()
-            self._set_ids = None
+            self._set_ids = {}
         self.last_mode = mode
         self._show_info(tr(S.VGM_RANDOM_STARTING))
         self._spawn(self._begin, generation)
@@ -294,20 +324,9 @@ class RandomMusic:
         try:
             mode = self._mode
             if mode in MIX_MODES:
-                favorites = mode == MIX_MODE_FAVORITES
-                self._source = self._make_source(favorites=favorites)
-                if self._vgm_in_session:
-                    self._vgm_source = self._make_vgm_source(
-                        VGM_MODE_FAVORITES if favorites else VGM_MODE_ALL)
                 self._advance(generation)
                 return
-            if mode in VGM_MODES:
-                source = self._make_vgm_source(mode)
-            else:
-                source = self._make_source(
-                    favorites=mode == SID_MODE_FAVORITES,
-                    skip_short=mode == SID_MODE_SKIP_SHORT)
-            self._source = source
+            source = self._source_of(_mode_kind(mode), mode)
             started = self._services.music_session.start_random(
                 source, self._settings.vgm_max_duration, self._show_info,
                 lambda: self._sid_ended(generation))
@@ -317,19 +336,47 @@ class RandomMusic:
             log(f"UMSA gui: random music failed: {error}", level='error')
             self._fail(generation)
 
-    def _make_source(self, favorites, skip_short=False):
-        """Return the :class:`RandomTuneSource` of the mode (pool or favourites)."""
+    def _source_of(self, kind, mode):
+        """Return the :class:`RandomTuneSource` of ``kind`` for ``mode``, made on first use."""
 
-        db_path = self._settings.settings_folder
+        source = self._sources.get(kind)
+        if source is None:
+            favorites = mode in FAVORITE_MODES
+            if kind == KIND_VGM:
+                vgm_mode = mode if mode in VGM_MODES else (
+                    VGM_MODE_FAVORITES if favorites else VGM_MODE_ALL)
+                source = self._make_vgm_source(vgm_mode)
+            else:
+                source = self._make_tune_source(
+                    kind, favorites, mode in (SID_MODE_SKIP_SHORT, SPC_MODE_SKIP_SHORT))
+            self._sources[kind] = source
+        return source
+
+    def _make_tune_source(self, kind, favorites, skip_short):
+        """Return the :class:`RandomTuneSource` of SIDs or SPC tracks (pool or favourites)."""
+
+        settings = self._settings
         services = self._services
+        if kind == KIND_SPC:
+            def open_file(row):
+                return load_random_spc(row, settings, services.archive_cache, services.abort_wait)
 
-        def open_file(row):
-            return load_random_sid(
-                row, self._settings.artwork_source_roots(), services.archive_cache, db_path)
+            def favorite_rows():
+                return favorite_spc_candidates(settings.settings_folder, FAVORITE_ROWS)
 
+            choose_tune = spc_member_tune
+        else:
+            def open_file(row):
+                return load_random_sid(
+                    row, settings.artwork_source_roots(), services.archive_cache,
+                    settings.settings_folder)
+
+            favorite_rows = self._sid_favorite_candidates
+            choose_tune = None
         if favorites:
-            return RandomTuneSource(self._favorite_candidates, open_file, reload=True)
-        return RandomTuneSource(self._pool_candidates, open_file, skip_short=skip_short)
+            return RandomTuneSource(favorite_rows, open_file, reload=True, choose_tune=choose_tune)
+        return RandomTuneSource(
+            lambda: self._pool_candidates(kind), open_file, skip_short=skip_short)
 
     def _make_vgm_source(self, mode):
         """Return the :class:`RandomTuneSource` of a VGM ``mode`` for the session.
@@ -360,16 +407,19 @@ class RandomMusic:
 
         return RandomTuneSource(candidates, open_file, choose_tune=choose_tune)
 
-    def _pool_candidates(self):
-        """Return a batch of ``(row, None)`` of the SIDs the default filter lets through."""
+    def _pool_candidates(self, kind):
+        """Return a batch of ``(row, None)`` of the SIDs or SPC sets the default filter lets through."""
 
-        if self._set_ids is None:
-            self._set_ids = self._filtered_set_ids()
-        rows = random_sid_batch(self._settings.settings_folder, BATCH_SIZE, self._set_ids or None)
+        if kind not in self._set_ids:
+            self._set_ids[kind] = self._filtered_set_ids(kind)
+        batch = random_spc_batch if kind == KIND_SPC else random_sid_batch
+        rows = batch(self._settings.settings_folder, BATCH_SIZE, self._set_ids[kind] or None)
+        if kind == KIND_SPC:
+            rows = sets_with_archive(rows, self._settings.spcsets_dir)
         return [(row, None) for row in rows]
 
-    def _filtered_set_ids(self):
-        """Return the set ids the filter allows, empty when it is off or leaves no SID.
+    def _filtered_set_ids(self, kind):
+        """Return the set ids of ``kind`` the filter allows, empty when it is off or leaves none.
 
         An empty result means no restriction: the pool falls back to every set.
         """
@@ -380,15 +430,16 @@ class RandomMusic:
         gamelist = ggdb.gamelist
         if not (gamelist.use_filter and gamelist.filter_where):
             return set()
-        ids = sid_set_ids(
+        set_ids = spc_set_ids if kind == KIND_SPC else sid_set_ids
+        ids = set_ids(
             self._settings.settings_folder, gamelist.filter_join,
             gamelist.filter_where, gamelist.filter_where_params)
         if not ids:
-            log("UMSA gui: random SID: the filter leaves no SID, using all", level='info')
+            log(f"UMSA gui: random {kind}: the filter leaves none, using all", level='info')
         return ids
 
-    def _favorite_candidates(self):
-        """Return ``(row, tune)`` of every favourite tune whose file is still known."""
+    def _sid_favorite_candidates(self):
+        """Return ``(row, tune)`` of every favourite SID tune whose file is still known."""
 
         db_path = self._settings.settings_folder
         favorites = load_sid_favorites(db_path)
@@ -409,18 +460,14 @@ class RandomMusic:
             with self._lock:
                 if generation != self._generation or not self._active:
                     return
-                kind = self._next_kind
-                self._next_kind = KIND_SID if kind == KIND_VGM else KIND_VGM
-            if self._stopped_meanwhile(kind):
+                previous = self._mix_last
+                kind = self._next_mix_kind(previous)
+                self._mix_last = kind
+            if self._stopped_meanwhile(previous):
                 self._end(generation)
                 return
             try:
-                if kind == KIND_SID:
-                    started = self._play_in_session(generation, self._source)
-                elif self._vgm_in_session:
-                    started = self._play_in_session(generation, self._vgm_source)
-                else:
-                    started = self._play_vgm(generation)
+                started = self._play_kind(generation, kind)
             except Exception as error:  # noqa: BLE001 - one unusable item must not end the mix
                 log(f"UMSA gui: random {kind} failed: {error}", level='warning')
                 started = False
@@ -431,12 +478,39 @@ class RandomMusic:
                 self._fail(generation)
                 return
 
-    def _stopped_meanwhile(self, kind):
-        """Return whether somebody stopped the music while the mix was between two items."""
+    def _next_mix_kind(self, previous):
+        """Return the kind of the next item: the kinds that can play now take turns.
+
+        The first item is a random one of them; a kind that cannot play any
+        more (a player removed meanwhile) is left out of the turn.
+        """
+
+        kinds = [KIND_VGM]
+        if self.sid_playable():
+            kinds.append(KIND_SID)
+        if self.spc_playable():
+            kinds.append(KIND_SPC)
+        if previous is None:
+            return random.choice(tuple(kinds))
+        later = [kind for kind in kinds if MIX_KINDS.index(kind) > MIX_KINDS.index(previous)]
+        return (later or kinds)[0]
+
+    def _play_kind(self, generation, kind):
+        """Start one item of ``kind`` of the mix; return whether it started."""
+
+        if kind == KIND_VGM and not self._vgm_in_session:
+            return self._play_vgm(generation)
+        return self._play_in_session(generation, self._source_of(kind, self._mode))
+
+    def _stopped_meanwhile(self, previous):
+        """Return whether somebody stopped the music while the mix was between two items.
+
+        A stop request of Core counts only when the item before was a MAME VGM.
+        """
 
         if self._services.music_session.stop_count != self._sid_mark:
             return True
-        return (kind == KIND_SID and not self._vgm_in_session
+        return (previous == KIND_VGM and not self._vgm_in_session
                 and self._services.emulation.vgm_stop_requested)
 
     def _play_in_session(self, generation, source):
@@ -563,8 +637,7 @@ class RandomMusic:
                 return
             self._active = False
             self._kind = None
-        source = self._source
-        if source is not None and source.failed:
+        if self._gave_up():
             self._spawn(self._notify_nothing)
 
     def _end(self, generation):
@@ -588,15 +661,18 @@ class RandomMusic:
         self._hide_info()
         self._notify_nothing()
 
+    def _gave_up(self):
+        """Return whether a source of the playback gave up after too many unusable files."""
+
+        return any(source.failed for source in self._sources.values())
+
     def _notify_nothing(self):
         """Tell the user that nothing could be played (or that there are no favourites)."""
 
         dialog = self._services.dialog
-        if self._mode in FAVORITE_MODES and not (self._source and self._source.failed):
-            if self._mode == VGM_MODE_FAVORITES:
-                heading, message = S.VGM_FAVORITES, S.VGM_FAVORITES_NONE
-            else:
-                heading, message = S.SID_FAVORITES, S.RANDOM_FAVORITES_NONE
+        if self._mode in FAVORITE_MODES and not self._gave_up():
+            heading, message = _NO_FAVORITES.get(
+                self._mode, (S.SID_FAVORITES, S.RANDOM_FAVORITES_NONE))
             dialog.notification(
                 tr(heading), tr(message), xbmcgui.NOTIFICATION_INFO, 3000, False)
             return
@@ -624,6 +700,8 @@ class RandomMusic:
             self._toggle_vgm_favorite({
                 'set_id': collection.set_id, 'member': collection.members[tune - 1],
                 'title': collection.title_of(tune)})
+        elif collection.kind == KIND_SPC:
+            self._toggle_spc_favorite(collection, tune)
         else:
             self._toggle_sid_favorite(collection, tune)
 
@@ -648,8 +726,19 @@ class RandomMusic:
 
         added = toggle_sid_favorite(
             self._settings.settings_folder, sid.set_id, sid.sid_path, tune)
-        title = format_sid_title(sid.name, tune, sid.songs, sid.gamename)
+        self._notify_favorite(S.SID_FAVORITES, sid.title_of(tune), added)
+
+    def _toggle_spc_favorite(self, spc, tune):
+        """Save the SPC track ``tune`` as favourite, or remove it."""
+
+        added = toggle_spc_favorite(
+            self._settings.settings_folder, spc.set_id, spc.members[tune - 1])
+        self._notify_favorite(S.SPC_FAVORITES, spc.title_of(tune), added)
+
+    def _notify_favorite(self, heading, title, added):
+        """Show that ``title`` was added to or removed from the favourites."""
+
         message = (tr(S.VGM_FAVORITE_ADDED, title) if added
                    else tr(S.VGM_FAVORITE_REMOVED, title))
         self._services.dialog.notification(
-            tr(S.SID_FAVORITES), message, xbmcgui.NOTIFICATION_INFO, 3000, False)
+            tr(heading), message, xbmcgui.NOTIFICATION_INFO, 3000, False)

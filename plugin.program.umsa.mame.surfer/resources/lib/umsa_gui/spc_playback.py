@@ -16,8 +16,10 @@ from urllib.parse import quote
 import xbmcvfs
 from umsa_core import ShutdownRequested, log
 from umsa_core.background_call import CallCancelled
+from umsa_core.game_repository import random_spc_batch
 from umsa_core.rsn_archive import archiver_candidates, empty_folder, extract_rsn, rsn_path
 from umsa_core.spc_tunes import SpcTag, format_spc_title, read_id666, spc_members
+from umsa_core.vgm_favorites import load_spc_favorites
 
 from . import error_notify, optional_plugins, progress_call, screensaver_vgm
 from . import gamelist as gamelist_workflows
@@ -232,6 +234,55 @@ def prepare_spc_set(set_info, settings, cache, wait):
         set_id=set_info['id'], set_name=set_info['name'], gamename=set_info['gamename'],
         folder=folder, members=tuple(members),
         tags=tuple(_read_tag(folder, member) for member in members))
+
+
+def load_random_spc(row, settings, cache, wait):
+    """Return the :class:`SpcSet` of a row of ``random_spc_batch``.
+
+    Unpacks the set on its first use, which can take seconds; runs in the
+    picking thread.
+
+    Raises:
+        FileNotFoundError: The set has no ``.rsn`` file.
+        LookupError: The archive cannot be unpacked or holds no track.
+        OSError: The cache folder cannot be used.
+        ShutdownRequested: Kodi shuts down while unpacking.
+    """
+
+    return prepare_spc_set(row, settings, cache, wait)
+
+
+def favorite_spc_candidates(db_path, batch_size):
+    """Return ``(row, None)`` for every favourite SPC track whose set is still known.
+
+    A row is the set (``id``, ``name``, ``gamename``) plus the favourite
+    ``member`` and an ``art_id`` that tells two favourites of one set apart.
+    ``spc_member_tune`` turns the member into the track number.
+    """
+
+    favorites = load_spc_favorites(db_path)
+    if not favorites:
+        return []
+    sets = {row['id']: row for row in random_spc_batch(
+        db_path, batch_size, {fav['set_id'] for fav in favorites})}
+    return [(dict(sets[fav['set_id']], member=fav['member'],
+                  art_id=f"{fav['set_id']}:{fav['member']}"), None)
+            for fav in favorites if fav['set_id'] in sets]
+
+
+def sets_with_archive(rows, spcsets_dir):
+    """Return the set ``rows`` that have an ``.rsn`` file in ``spcsets_dir``."""
+
+    return [row for row in rows if rsn_path(spcsets_dir, row['name'])]
+
+
+def spc_member_tune(collection, row):
+    """Return the 1-based track of the favourite ``row['member']`` in ``collection``, ``None`` when gone."""
+
+    try:
+        return collection.members.index(row['member']) + 1
+    except ValueError:
+        return None
 
 
 def open_spc(ctx, set_name):

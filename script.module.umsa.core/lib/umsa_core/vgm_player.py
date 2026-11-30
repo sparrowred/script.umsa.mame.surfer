@@ -39,16 +39,20 @@ from umsa_core.vgm_random import (
 )
 from umsa_core.vgm_socket import _parse_vgmplay_port, parse_lua_level
 
-# Modes of the frontend's random music that play SIDs: ``VgmPlayer`` itself
-# only knows ``VGM_MODES``. SID: every tune without jingles, every tune,
-# favourite tunes; mix: VGM and SID alternate, over everything or over the
-# favourites of both.
+# Modes of the frontend's random music that play SIDs and SPC tracks:
+# ``VgmPlayer`` itself only knows ``VGM_MODES``. SID and SPC: every tune
+# without jingles, every tune, favourite tunes; mix: VGM, SID and SPC take
+# turns (the kinds that can play), over everything or over the favourites.
 SID_MODE_SKIP_SHORT = 'sid_skip_short'
 SID_MODE_ALL = 'sid_all'
 SID_MODE_FAVORITES = 'sid_favorites'
+SPC_MODE_SKIP_SHORT = 'spc_skip_short'
+SPC_MODE_ALL = 'spc_all'
+SPC_MODE_FAVORITES = 'spc_favorites'
 MIX_MODE_ALL = 'mix_all'
 MIX_MODE_FAVORITES = 'mix_favorites'
 SID_MODES = (SID_MODE_SKIP_SHORT, SID_MODE_ALL, SID_MODE_FAVORITES)
+SPC_MODES = (SPC_MODE_SKIP_SHORT, SPC_MODE_ALL, SPC_MODE_FAVORITES)
 MIX_MODES = (MIX_MODE_ALL, MIX_MODE_FAVORITES)
 VGM_RANDOM_MAX_CONSECUTIVE_UNPLAYABLE = 5
 # Music info countdown: refresh interval and bounded join on stop (seconds).

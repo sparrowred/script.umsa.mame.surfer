@@ -108,7 +108,13 @@ from umsa_gui.constants import (
 from umsa_gui.filter_ui import empty_filter_lists
 from umsa_gui.gamelist import GamelistSettle
 from umsa_gui.music_session import KodiMusicBackend, MusicSession, ProcessMusicBackend
-from umsa_gui.optional_plugins import KODIPDF, sid_playable, vgm_addon_selected, youtube_available
+from umsa_gui.optional_plugins import (
+    KODIPDF,
+    sid_playable,
+    spc_playable,
+    vgm_addon_selected,
+    youtube_available,
+)
 from umsa_gui.paths import ADDON_PATH
 from umsa_gui.random_music import RandomMusic
 from umsa_gui.request_queue import (
@@ -467,7 +473,8 @@ class UMSA(xbmcgui.WindowXML):
             functools.partial(screensaver_vgm.show_vgm_info, self.ctx.screensaver_vgm),
             functools.partial(screensaver_vgm.hide_vgm_info, self.ctx.screensaver_vgm),
             lambda: sid_playable(self.settings),
-            vgm_addon=lambda: vgm_addon_selected(self.settings))
+            vgm_addon=lambda: vgm_addon_selected(self.settings),
+            spc_playable=lambda: spc_playable(self.settings))
         # the end of a VGM track is the cue of a mix; the coordinator clears the info itself
         self.services.emulation.vgm_player.vgm_stopped_callback = (
             self.services.random_music.on_vgm_stopped)

@@ -1054,11 +1054,11 @@ msgid "SID favourites ({0})"
 msgstr ""
 
 msgctxt "#32506"
-msgid "Random VGM + SID"
+msgid "Random music mix"
 msgstr ""
 
 msgctxt "#32507"
-msgid "VGM + SID favourites ({0})"
+msgid "Random favourites mix ({0})"
 msgstr ""
 
 msgctxt "#32508"
@@ -1147,4 +1147,20 @@ msgstr ""
 
 msgctxt "#32389"
 msgid "Install Kodi's vfs.rar add-on or set an archive program (7z) in the settings"
+msgstr ""
+
+msgctxt "#32390"
+msgid "SPC favourites"
+msgstr ""
+
+msgctxt "#32391"
+msgid "Random SPC music (without jingles)"
+msgstr ""
+
+msgctxt "#32392"
+msgid "Random SPC music (all tracks)"
+msgstr ""
+
+msgctxt "#32393"
+msgid "Random SPC favourites ({0})"
 msgstr ""
