@@ -560,6 +560,12 @@ class Emulation:
         """
         return bool(self.playvgm or self.playrandomvgm or self._vgm_workers())
 
+    @property
+    def vgm_stop_requested(self):
+        """Return whether :meth:`stop_vgm` ran since the last VGM start."""
+
+        return self._vgm_stop.is_set()
+
     def _end_vgm_process(self, how):
         """Terminate or kill the MAME process of the running track."""
         process = self._vgm_process

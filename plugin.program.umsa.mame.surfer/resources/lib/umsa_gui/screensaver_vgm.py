@@ -11,7 +11,16 @@ from random import randint
 import xbmc
 import xbmcgui
 from umsa_core.screensaver_request import REQUEST_MODE_ROTATION, encode_request
-from umsa_core.vgm_player import VGM_MODE_ALL, VGM_MODE_FAVORITES, VGM_MODE_SKIP_SHORT
+from umsa_core.vgm_player import (
+    MIX_MODE_ALL,
+    MIX_MODE_FAVORITES,
+    SID_MODE_ALL,
+    SID_MODE_FAVORITES,
+    SID_MODE_SKIP_SHORT,
+    VGM_MODE_ALL,
+    VGM_MODE_FAVORITES,
+    VGM_MODE_SKIP_SHORT,
+)
 from umsa_core.window_properties import (
     SCREENSAVER_MODE_CROSS,
     SCREENSAVER_MODE_NONE,
@@ -200,50 +209,64 @@ def hide_vgm_info(ctx):
         xbmc.log(f"UMSA gui: could not reset VGM label: {error}", xbmc.LOGDEBUG)
 
 
-def choose_random_vgm(ctx):
-    """Ask how to play random VGM (no intros, everything, favourites) and start it.
+def _count(ctx, counter):
+    """Return the number a status.db counter gives, ``0`` when it fails."""
 
-    A running video is stopped before the start.
+    try:
+        return counter()
+    except Exception as error:  # noqa: BLE001 - the choice still works
+        xbmc.log(f"UMSA gui: favourites could not be counted: {error}", xbmc.LOGWARNING)
+        return 0
+
+
+def choose_random_music(ctx):
+    """Ask which random music to play (VGM, SID, both) and start it.
+
+    The SID entries are offered only when a SID player is available. A
+    running video is stopped before the start.
     Returns False when nothing was started (cancelled, no favourites, busy).
     """
 
-    try:
-        favorites = ctx.services.ggdb.status.count_vgm_favorites()
-    except Exception as error:  # noqa: BLE001 - the choice still works
-        xbmc.log(f"UMSA gui: VGM favourites could not be counted: {error}", xbmc.LOGWARNING)
-        favorites = 0
-    modes = (VGM_MODE_SKIP_SHORT, VGM_MODE_ALL, VGM_MODE_FAVORITES)
-    ret = ctx.services.dialog.select(tr(S.VGM_RANDOM_TITLE), [
-        tr(S.VGM_MODE_SKIP_SHORT),
-        tr(S.VGM_MODE_ALL),
-        tr(S.VGM_MODE_FAVORITES, favorites),
-    ])
+    status = ctx.services.ggdb.status
+    vgm_favorites = _count(ctx, status.count_vgm_favorites)
+    entries = [
+        (VGM_MODE_SKIP_SHORT, tr(S.VGM_MODE_SKIP_SHORT), 1),
+        (VGM_MODE_ALL, tr(S.VGM_MODE_ALL), 1),
+        (VGM_MODE_FAVORITES, tr(S.VGM_MODE_FAVORITES, vgm_favorites), vgm_favorites),
+    ]
+    if ctx.services.random_music.sid_playable():
+        sid_favorites = _count(ctx, status.count_sid_favorites)
+        both = vgm_favorites + sid_favorites
+        entries += [
+            (SID_MODE_SKIP_SHORT, tr(S.SID_MODE_SKIP_SHORT), 1),
+            (SID_MODE_ALL, tr(S.SID_MODE_ALL), 1),
+            (SID_MODE_FAVORITES, tr(S.SID_MODE_FAVORITES, sid_favorites), sid_favorites),
+            (MIX_MODE_ALL, tr(S.MIX_MODE_ALL), 1),
+            (MIX_MODE_FAVORITES, tr(S.MIX_MODE_FAVORITES, both), both),
+        ]
+    ret = ctx.services.dialog.select(
+        tr(S.RANDOM_MUSIC_TITLE), [label for _mode, label, _size in entries])
     if ret < 0:
         return False
-    mode = modes[ret]
-    if mode == VGM_MODE_FAVORITES and favorites == 0:
+    mode, _label, size = entries[ret]
+    if size == 0:
+        message = S.VGM_FAVORITES_NONE if mode == VGM_MODE_FAVORITES else S.RANDOM_FAVORITES_NONE
+        heading = S.VGM_FAVORITES if mode == VGM_MODE_FAVORITES else S.SID_FAVORITES
         ctx.services.dialog.notification(
-            tr(S.VGM_FAVORITES), tr(S.VGM_FAVORITES_NONE),
-            xbmcgui.NOTIFICATION_INFO, 3000, False)
+            tr(heading), tr(message), xbmcgui.NOTIFICATION_INFO, 3000, False)
         return False
     _stop_video(ctx)
     return start_random_vgm(ctx, mode)
 
 
 def start_random_vgm(ctx, mode=VGM_MODE_ALL):
-    """Start the random VGM playback in ``mode``; False when a VGM or SID plays already."""
+    """Start the random music in ``mode``; False when a VGM or SID plays already.
 
-    if (ctx.services.emulation.playvgm or ctx.services.emulation.playrandomvgm
-            or _sid_plays(ctx)):
-        return False
-    show_vgm_info(ctx, tr(S.VGM_RANDOM_STARTING))
-    # the check above is no lock: Emulation refuses a start that lost the race
-    # (or while a stopped playback still ends); take the info back then
-    if ctx.services.emulation.play_random_vgm(
-            None, ctx.settings.settings_folder, mode=mode):
-        return True
-    hide_vgm_info(ctx)
-    return False
+    ``mode`` is one of the VGM, SID or mix modes of ``umsa_core.vgm_player``;
+    the coordinator remembers it as the mode the screensaver key repeats.
+    """
+
+    return ctx.services.random_music.start(mode)
 
 
 def _handle_sid_action(ctx, action):
@@ -268,6 +291,10 @@ def _handle_sid_action(ctx, action):
 def handle_vgm_action(ctx, action):
     """Run a VGM control action requested by another add-on."""
 
+    music = ctx.services.random_music
+    if music is not None and music.handle_action(action):
+        xbmc.log(f"UMSA gui: random music action from screensaver: {action}", xbmc.LOGDEBUG)
+        return
     if _sid_plays(ctx):
         xbmc.log(f"UMSA gui: SID action from screensaver: {action}", xbmc.LOGDEBUG)
         _handle_sid_action(ctx, action)
@@ -277,7 +304,7 @@ def handle_vgm_action(ctx, action):
         if is_emulator_running():
             return
         xbmc.log("UMSA gui: VGM action from screensaver: start_random", xbmc.LOGDEBUG)
-        start_random_vgm(ctx)
+        start_random_vgm(ctx, ctx.services.random_music.last_mode)
         return
     # random playback stays active between two tracks (playvgm is off then);
     # a stop must still end it
@@ -304,6 +331,9 @@ def toggle_vgm_favorite(ctx):
     notification. Runs on the window and on the monitor thread.
     """
 
+    music = ctx.services.random_music
+    if music is not None and music.toggle_favorite():
+        return
     try:
         outcome = ctx.services.emulation.toggle_vgm_favorite()
     except Exception as error:  # noqa: BLE001 - reported to the user
@@ -326,7 +356,7 @@ def toggle_vgm_favorite(ctx):
 
 
 def choose_screensaver(ctx):
-    """Let the user pick a screensaver mode, the rotation, a MARP replay or random VGM and start it."""
+    """Let the user pick a screensaver mode, the rotation, a MARP replay or random music and start it."""
 
     ret = ctx.services.dialog.select(
         tr(S.SAVER_WHICH_SHOW), [
@@ -355,7 +385,7 @@ def choose_screensaver(ctx):
     elif ret == 5:
         emulator_setup.marp_replayer(ctx.emulator)
     elif ret == 6:
-        choose_random_vgm(ctx)
+        choose_random_music(ctx)
 
 
 def start_random_screensaver(ctx):
@@ -395,6 +425,10 @@ def on_vgm_key(ctx, action_id):
     Stop also ends a random playback that sits between two tracks.
     """
 
+    music = ctx.services.random_music
+    if music is not None and music.active:
+        music.handle_key(action_id)
+        return
     if _sid_process_plays(ctx):
         _on_sid_process_key(ctx, action_id)
         return

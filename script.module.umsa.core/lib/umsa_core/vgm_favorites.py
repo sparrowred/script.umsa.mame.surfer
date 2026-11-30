@@ -1,6 +1,6 @@
-"""Favourite VGM tracks of the random playback (status.db ``vgm_favorites``).
+"""Favourite VGM tracks and SID tunes of the random playback (status.db).
 
-The VGM worker and the Kodi monitor thread may not use the ``DBMod``
+The VGM worker, the SID ticker and the Kodi monitor thread may not use the ``DBMod``
 connections (they belong to the GUI thread), so every call opens its own
 short-lived connection to the databases of the Core data directory.
 """
@@ -85,5 +85,38 @@ def remove_vgm_favorite(db_path, set_id, member):
     repository = _status_repository(db_path)
     try:
         repository.delete_vgm_favorite(set_id, member)
+    finally:
+        repository.connection.close()
+
+
+def load_sid_favorites(db_path):
+    """Return the favourite SID tunes as ``{'set_id', 'sid_path', 'tune'}``; ``[]`` on a database error."""
+
+    try:
+        repository = _status_repository(db_path)
+        try:
+            rows = repository.get_sid_favorites()
+        finally:
+            repository.connection.close()
+    except sqlite3.Error as error:
+        log(f"UMSA sid favourites: read failed: {error}", level='warning')
+        return []
+    return [{'set_id': row['set_id'], 'sid_path': row['sid_path'], 'tune': row['tune']}
+            for row in rows]
+
+
+def toggle_sid_favorite(db_path, set_id, sid_path, tune):
+    """Remove a favourite SID tune, or save it when it is none.
+
+    Returns:
+        ``True`` if the tune is a favourite afterwards.
+
+    Raises:
+        sqlite3.Error: status.db could not be written.
+    """
+
+    repository = _status_repository(db_path)
+    try:
+        return repository.toggle_sid_favorite(set_id, sid_path, tune)
     finally:
         repository.connection.close()

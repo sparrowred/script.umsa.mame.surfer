@@ -107,8 +107,9 @@ from umsa_gui.constants import (
 )
 from umsa_gui.filter_ui import empty_filter_lists
 from umsa_gui.gamelist import GamelistSettle
-from umsa_gui.optional_plugins import KODIPDF, youtube_available
+from umsa_gui.optional_plugins import KODIPDF, sid_playable, youtube_available
 from umsa_gui.paths import ADDON_PATH
+from umsa_gui.random_music import RandomMusic
 from umsa_gui.request_queue import (
     REQUEST_CLOSE,
     REQUEST_OPEN_SOFTWARE,
@@ -448,6 +449,14 @@ class UMSA(xbmcgui.WindowXML):
                 screensaver_vgm.hide_vgm_info, self.ctx.screensaver_vgm),
             vgm_max_duration=self.settings.vgm_max_duration, rom_cache=self.settings.rom_cache,
             cache_layout=self.settings.cache_layout, vgm_port=self.settings.vgm_port)
+        self.services.random_music = RandomMusic(
+            self.services, self.settings,
+            functools.partial(screensaver_vgm.show_vgm_info, self.ctx.screensaver_vgm),
+            functools.partial(screensaver_vgm.hide_vgm_info, self.ctx.screensaver_vgm),
+            lambda: sid_playable(self.settings))
+        # the end of a VGM track is the cue of a mix; the coordinator clears the info itself
+        self.services.emulation.vgm_player.vgm_stopped_callback = (
+            self.services.random_music.on_vgm_stopped)
         # a failing VGM worker (thread) tells the user; the worker logged it
         self.services.emulation.on_vgm_error = lambda error: error_notify.notify_error(
             self.services.dialog, S.VGM_FAILED, error=error)
@@ -869,6 +878,13 @@ class UMSA(xbmcgui.WindowXML):
             except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
                 xbmc.log(f"UMSA gui: exit: could not save the history position: {exc}",
                          xbmc.LOGERROR)
+
+        random_music = self.services.random_music
+        if random_music is not None and random_music.active:
+            try:
+                random_music.stop()
+            except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
+                xbmc.log(f"UMSA gui: exit: could not stop random music: {exc}", xbmc.LOGERROR)
 
         # random playback sits between two tracks with playvgm off; a window
         # that closed before its first init has no emulation yet

@@ -818,7 +818,7 @@ msgid "the downloaded database holds no software"
 msgstr ""
 
 msgctxt "#32541"
-msgid "Random VGM"
+msgid "Random music"
 msgstr ""
 
 msgctxt "#32542"
@@ -1039,6 +1039,34 @@ msgstr ""
 
 msgctxt "#32597"
 msgid "Tune {0} (start tune)"
+msgstr ""
+
+msgctxt "#32503"
+msgid "Random SID (no jingles)"
+msgstr ""
+
+msgctxt "#32504"
+msgid "Random SID"
+msgstr ""
+
+msgctxt "#32505"
+msgid "SID favourites ({0})"
+msgstr ""
+
+msgctxt "#32506"
+msgid "Random VGM + SID"
+msgstr ""
+
+msgctxt "#32507"
+msgid "VGM + SID favourites ({0})"
+msgstr ""
+
+msgctxt "#32508"
+msgid "SID favourites"
+msgstr ""
+
+msgctxt "#32509"
+msgid "No favourites yet"
 msgstr ""
 
 msgctxt "#32326"

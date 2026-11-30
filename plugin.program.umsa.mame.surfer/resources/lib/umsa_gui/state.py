@@ -35,6 +35,7 @@ class Services:
         manual_viewer: ``ProcessRunner`` of the external PDF viewer.
         archive_cache: ``ArchiveCache`` for members of archives Kodi cannot read.
         sid: ``SidSession``, the SID playback of the window.
+        random_music: ``RandomMusic``, the coordinator of the random modes.
     """
 
     ggdb: object = None
@@ -48,6 +49,7 @@ class Services:
     manual_viewer: object = None
     archive_cache: object = None
     sid: object = None
+    random_music: object = None
 
 
 @dataclass

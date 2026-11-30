@@ -325,7 +325,9 @@ def _play_vgm_track(ctx, set_name, track):
         FileNotFoundError: The zip of the set is missing.
     """
 
-    if ctx.services.sid is not None and ctx.services.sid.active:
+    music = ctx.services.random_music
+    if ((ctx.services.sid is not None and ctx.services.sid.active)
+            or (music is not None and music.active)):
         log("UMSA gui: VGM start refused, a SID plays", level='debug')
         return
     vgm_zipfile = media_list.vgm_archive(ctx.services.emulation, set_name)

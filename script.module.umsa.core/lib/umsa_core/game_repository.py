@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+from urllib.request import pathname2url
 
 from .dat_parser import split_text_lines
 from .data_paths import CoreDataPaths
@@ -779,3 +780,94 @@ def vgm_sets_by_ids(db_path, set_ids):
     finally:
         db_conn.close()
     return result
+
+
+_SID_ROW_COLUMNS = (
+    "art.art_id, art.id, art.source, art.root_key, art.scan_unit, art.type, "
+    "art.extension, art.relative_path, art.archive_member, sets.name, sets.gamename")
+_SID_ROW_FROM = (
+    "FROM art.art_set art JOIN sets ON sets.id = art.id "
+    "WHERE art.source = 'gb64' AND art.type = 'soundtrack' AND art.extension = 'sid'")
+
+
+def _open_sid_connection(db_path, caller):
+    """Return a read-only umsa.db connection with artwork.db attached as ``art``, else ``None``.
+
+    The caller closes the connection; a failure is logged with ``caller``.
+    """
+
+    db_paths = CoreDataPaths(os.path.abspath(db_path))
+    connection = None
+    try:
+        connection = connect_sqlite_readonly(db_paths.umsa_db)
+        uri = f"file:{pathname2url(os.fspath(db_paths.artwork_db))}?mode=ro"
+        connection.execute("ATTACH DATABASE ? AS art", (uri,))
+    except sqlite3.Error as error:
+        log(f"UMSA database {caller}: open failed: {error}", level='warning')
+        if connection is not None:
+            connection.close()
+        return None
+    return connection
+
+
+def random_sid_batch(db_path, limit=100, set_ids=None):
+    """Return up to ``limit`` random GameBase64 SID rows, optionally of the sets ``set_ids``.
+
+    ``db_path`` is the Core data directory. A row is the artwork row
+    (``art_id``, ``id`` = ``set_id`` = set id, ``source``, ``root_key``, ``scan_unit``,
+    ``type``, ``extension``, ``relative_path``, ``archive_member``) plus the
+    set's ``name`` and ``gamename``, so it resolves like any artwork row.
+    ``set_ids`` (any container of set ids; ``None`` = every set) is applied
+    in Python, so its size has no SQLite variable limit. Uses its own
+    short-lived read-only connection and returns ``[]`` on a database error.
+    """
+
+    connection = _open_sid_connection(db_path, "random_sid_batch")
+    if connection is None:
+        return []
+    rows = []
+    try:
+        cursor = connection.execute(
+            f"SELECT {_SID_ROW_COLUMNS} {_SID_ROW_FROM} ORDER BY RANDOM()")
+        names = [column[0].split(".")[-1] for column in cursor.description]
+        for values in cursor:
+            row = dict(zip(names, values))
+            if set_ids is not None and row['id'] not in set_ids:
+                continue
+            row['set_id'] = row['id']
+            rows.append(row)
+            if len(rows) >= limit:
+                break
+    except sqlite3.Error as error:
+        log(f"UMSA database random_sid_batch: read failed: {error}", level='warning')
+        return []
+    finally:
+        connection.close()
+    return rows
+
+
+def sid_set_ids(db_path, filter_join=(), filter_where=(), filter_params=()):
+    """Return the ids of the sets with a GameBase64 SID that the filter clauses let through.
+
+    ``filter_join``, ``filter_where`` and ``filter_params`` are the clauses of
+    the game list filter (``Gamelist.filter_join`` ...); without conditions
+    every set with a SID is returned. A database error gives an empty set.
+    """
+
+    connection = _open_sid_connection(db_path, "sid_set_ids")
+    if connection is None:
+        return set()
+    join = " ".join(filter_join) if filter_join and filter_where else ""
+    where = f" AND {' AND '.join(filter_where)}" if join else ""
+    params = list(filter_params) if join else []
+    try:
+        statement = (f"SELECT DISTINCT art.id FROM art.art_set art "
+                     f"JOIN sets ON sets.id = art.id {join} "
+                     f"WHERE art.source = 'gb64' AND art.type = 'soundtrack' "
+                     f"AND art.extension = 'sid'{where}")
+        return {row[0] for row in connection.execute(statement, params)}
+    except sqlite3.Error as error:
+        log(f"UMSA database sid_set_ids: read failed: {error}", level='warning')
+        return set()
+    finally:
+        connection.close()

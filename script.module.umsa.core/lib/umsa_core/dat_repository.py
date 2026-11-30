@@ -7,14 +7,17 @@ records which import produced a row. Writes use
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Iterable
 
 from .dat_parser import DRIVER_WIP
+from .data_paths import CoreDataPaths
 from .gb64_names import DAT_FILE
+from .logging import log
 from .scan_coordinator import scan_coordinator
 from .sid_tunes import format_lengths, split_lengths
-from .sqlite import require_row_connection, write_savepoint
+from .sqlite import connect_sqlite_readonly, require_row_connection, write_savepoint
 
 ORIGIN_MAME_SUPPORT = "mame_support"
 ORIGIN_EXODOS = "exodos"
@@ -748,3 +751,26 @@ class DatRepository:
             return published
         finally:
             reader.close()
+
+
+def read_sid_lengths(db_path, sid_path) -> tuple:
+    """Return the song lengths of ``sid_path`` from dat.db, ``()`` when unknown.
+
+    ``db_path`` is the Core data directory. Uses its own short-lived
+    read-only connection (SID ticker and monitor threads); a database error
+    gives ``()``.
+    """
+
+    paths = CoreDataPaths(os.path.abspath(db_path))
+    try:
+        connection = connect_sqlite_readonly(paths.dat_db, row_factory=sqlite3.Row)
+    except sqlite3.Error as error:
+        log(f"UMSA dat read_sid_lengths: open failed: {error}", level='warning')
+        return ()
+    try:
+        return DatRepository(connection).get_sid_tune(sid_path) or ()
+    except sqlite3.Error as error:
+        log(f"UMSA dat read_sid_lengths: read failed: {error}", level='warning')
+        return ()
+    finally:
+        connection.close()

@@ -40,6 +40,17 @@ VGM_MODE_ALL = 'all'
 VGM_MODE_SKIP_SHORT = 'skip_short'
 VGM_MODE_FAVORITES = 'favorites'
 VGM_MODES = (VGM_MODE_ALL, VGM_MODE_SKIP_SHORT, VGM_MODE_FAVORITES)
+# Modes of the frontend's random music that play SIDs: ``VgmPlayer`` itself
+# only knows ``VGM_MODES``. SID: every tune without jingles, every tune,
+# favourite tunes; mix: VGM and SID alternate, over everything or over the
+# favourites of both.
+SID_MODE_SKIP_SHORT = 'sid_skip_short'
+SID_MODE_ALL = 'sid_all'
+SID_MODE_FAVORITES = 'sid_favorites'
+MIX_MODE_ALL = 'mix_all'
+MIX_MODE_FAVORITES = 'mix_favorites'
+SID_MODES = (SID_MODE_SKIP_SHORT, SID_MODE_ALL, SID_MODE_FAVORITES)
+MIX_MODES = (MIX_MODE_ALL, MIX_MODE_FAVORITES)
 VGM_RANDOM_MAX_CONSECUTIVE_UNPLAYABLE = 5
 # Music info countdown: refresh interval and bounded join on stop (seconds).
 VGM_INFO_TICK_SECONDS = 1.0
