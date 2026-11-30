@@ -18,6 +18,7 @@ import xbmc
 import xbmcgui
 from umsa_core import calculate_playback_plan, log, parse_vgm_header
 from umsa_core.game_repository import random_sid_batch, random_vgm_batch, sid_set_ids
+from umsa_core.music_lists import VGMPLAY_LIST
 from umsa_core.sid_tunes import format_sid_title
 from umsa_core.vgm_favorites import (
     add_vgm_favorite,
@@ -462,7 +463,7 @@ class RandomMusic:
             if not self._vgm_candidates:
                 return None
             candidate = self._vgm_candidates.pop()
-        archive = self._services.emulation.find_roms('vgmplay', candidate['name'])
+        archive = self._services.emulation.find_roms(VGMPLAY_LIST, candidate['name'])
         if archive is None:
             log(f"UMSA gui: random VGM {candidate['name']}.zip not found", level='warning')
             return None

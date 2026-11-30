@@ -20,7 +20,7 @@ from umsa_core import ShutdownRequested, set_log
 from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.emulation import Emulation
-from umsa_core.music_process import MusicProcessPlayer, sidplay_command
+from umsa_core.music_process import MusicProcessPlayer, sidplay_command, spcplay_command
 from umsa_core.scans import Scans
 from umsa_core.settings import EmulationPaths
 from umsa_core.window_properties import (
@@ -415,6 +415,15 @@ class UMSA(xbmcgui.WindowXML):
                 (FILTER_OPTION_NONE, S.FILTER_OPTION_NONE),
                 (FILTER_OPTION_INVERT, S.FILTER_OPTION_INVERT))])
 
+    def _use_process_player(self, kind):
+        """Return whether music of ``kind`` plays through its command line player."""
+
+        if kind == 'sid':
+            return bool(self.settings.sidplay_exe)
+        if kind == 'spc':
+            return bool(self.settings.spcplay_exe)
+        return False
+
     def _init_once(self):
         """Create player, dialogs, emulation, monitor, database and history.
 
@@ -425,9 +434,12 @@ class UMSA(xbmcgui.WindowXML):
         self.services.player = xbmc.Player()
         self.services.music_session = MusicSession(
             KodiMusicBackend(self.services.player, xbmc.PlayList), xbmc.Monitor,
-            process_backends={'sid': ProcessMusicBackend(
-                MusicProcessPlayer(sidplay_command), lambda: self.settings.sidplay_exe)},
-            use_process=lambda kind: kind == 'sid' and bool(self.settings.sidplay_exe))
+            process_backends={
+                'sid': ProcessMusicBackend(
+                    MusicProcessPlayer(sidplay_command), lambda: self.settings.sidplay_exe),
+                'spc': ProcessMusicBackend(
+                    MusicProcessPlayer(spcplay_command), lambda: self.settings.spcplay_exe)},
+            use_process=self._use_process_player)
         self.retroplayer_watch = RetroplayerWatch()
 
         self.services.dialog = xbmcgui.Dialog()

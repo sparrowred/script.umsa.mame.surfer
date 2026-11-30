@@ -1,4 +1,4 @@
-"""Favourite VGM tracks and SID tunes of the random playback (status.db).
+"""Favourite VGM tracks, SID tunes and SPC tracks of the random playback (status.db).
 
 The VGM worker, the SID ticker and the Kodi monitor thread may not use the ``DBMod``
 connections (they belong to the GUI thread), so every call opens its own
@@ -118,5 +118,36 @@ def toggle_sid_favorite(db_path, set_id, sid_path, tune):
     repository = _status_repository(db_path)
     try:
         return repository.toggle_sid_favorite(set_id, sid_path, tune)
+    finally:
+        repository.connection.close()
+
+
+def load_spc_favorites(db_path):
+    """Return the favourite SPC tracks as ``{'set_id', 'member'}``; ``[]`` on a database error."""
+
+    try:
+        repository = _status_repository(db_path)
+        try:
+            return repository.list_spc_favorites()
+        finally:
+            repository.connection.close()
+    except sqlite3.Error as error:
+        log(f"UMSA spc favourites: read failed: {error}", level='warning')
+        return []
+
+
+def toggle_spc_favorite(db_path, set_id, member):
+    """Remove a favourite SPC track, or save it when it is none.
+
+    Returns:
+        ``True`` if the track is a favourite afterwards.
+
+    Raises:
+        sqlite3.Error: status.db could not be written.
+    """
+
+    repository = _status_repository(db_path)
+    try:
+        return repository.toggle_spc_favorite(set_id, member)
     finally:
         repository.connection.close()

@@ -26,6 +26,7 @@ from umsa_core.media_files import (
     media_kind,
     youtube_video_id,
 )
+from umsa_core.music_lists import VGMPLAY_LIST
 from umsa_core.vgm_favorites import favorite_tracks
 from umsa_core.vgm_header import track_member, vgm_track_lengths
 
@@ -36,6 +37,7 @@ from .constants import (
     ENTRY_MEDIA_FILE,
     ENTRY_SEARCH,
     ENTRY_SID,
+    ENTRY_SPC,
     ENTRY_VGM_TRACK,
     KIND_MEDIA,
     KIND_VGM_TRACKS,
@@ -156,6 +158,14 @@ def choose_media(ctx):
             key=lambda entry: entry[0].lower())
         for title, vgmitem in titled:
             vgm.append({'name': title, 'id': "vgm::" + vgmitem, 'year': '', 'maker': ''})
+    if ctx.software.spcs and optional_plugins.spc_playable(ctx.settings):
+        spc_titles = ctx.software.spc_titles or {}
+        titled = sorted(
+            ((spc_titles.get(spcitem) or spcitem, spcitem) for spcitem in ctx.software.spcs),
+            key=lambda entry: entry[0].lower())
+        for title, spcitem in titled:
+            vgm.append({'name': tr(S.SPC_ENTRY, title), 'id': f"{ENTRY_SPC}::{spcitem}",
+                        'year': '', 'maker': ''})
     xbmc.log(f"UMSA gui: choose media - vgmlist {vgm}", xbmc.LOGDEBUG)
     _add_media_files(ctx, video, manual, vgm, extras)
     media = ctx.services.ggdb.status.get_further_media(ctx.software.actset['id'])
@@ -250,7 +260,7 @@ def vgm_archive(emulation, set_name):
         FileNotFoundError: The archive is not in the ROM folders.
     """
 
-    archive = emulation.find_roms('vgmplay', set_name)
+    archive = emulation.find_roms(VGMPLAY_LIST, set_name)
     if archive is None:
         raise FileNotFoundError(set_name)
     return archive

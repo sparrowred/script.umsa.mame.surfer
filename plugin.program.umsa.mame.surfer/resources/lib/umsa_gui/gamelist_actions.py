@@ -36,6 +36,7 @@ from . import (
     progress_call,
     sid_playback,
     software_selector,
+    spc_playback,
     youtube,
 )
 from . import gamelist as gamelist_workflows
@@ -56,12 +57,15 @@ from .constants import (
     ENTRY_SERIES,
     ENTRY_SID,
     ENTRY_SID_TUNE,
+    ENTRY_SPC,
+    ENTRY_SPC_TRACK,
     ENTRY_VGM_TRACK,
     GAME_LIST,
     KIND_MACHINES,
     KIND_MEDIA,
     KIND_SELECT,
     KIND_SID_TUNES,
+    KIND_SPC_TRACKS,
     KIND_VGM_TRACKS,
     LISTMODE_MENU,
     M_ALLEMUS,
@@ -110,6 +114,7 @@ class GamelistActionsCtx:
         artwork: Context of the artwork presenter, which an entry leads to.
         selector: Context of the software selector, which an entry leads to.
         sid: Context of the SID playback, which a SID entry leads to.
+        spc: Context of the SPC playback, which an SPC entry leads to.
     """
 
     view: object = None
@@ -124,6 +129,7 @@ class GamelistActionsCtx:
     artwork: object = None
     selector: object = None
     sid: object = None
+    spc: object = None
 
 
 def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch per list kind and click target
@@ -220,12 +226,16 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
             _report(ctx, S.VGM_FAILED, f'VGM {set_name}:{list_id}', error)
     elif kind == KIND_SID_TUNES and what == ENTRY_SID_TUNE:
         sid_playback.play_sid_tune(ctx.sid, int(list_id))
+    elif kind == KIND_SPC_TRACKS and what == ENTRY_SPC_TRACK:
+        spc_playback.play_spc_track(ctx.spc, int(list_id))
     elif kind == KIND_MEDIA:
         extension = os.path.splitext(list_id)[1].lower()
         if what == ENTRY_MEDIA_FILE:
             open_media_file(ctx, int(list_id), select_label)
         elif what == ENTRY_SID:
             open_sid_file(ctx, int(list_id))
+        elif what == ENTRY_SPC:
+            spc_playback.open_spc(ctx.spc, list_id)
         elif extension == '.zip':
             emulator_setup.marp_replayer(ctx.emulator, dl_file=list_id, set_name=what)
         elif what == "vgm":
@@ -328,7 +338,7 @@ def _play_vgm_track(ctx, set_name, track):
     music = ctx.services.random_music
     if ((ctx.services.music_session is not None and ctx.services.music_session.active)
             or (music is not None and music.active)):
-        log("UMSA gui: VGM start refused, a SID plays", level='debug')
+        log("UMSA gui: VGM start refused, music plays", level='debug')
         return
     vgm_zipfile = media_list.vgm_archive(ctx.services.emulation, set_name)
     xbmc.log(f"UMSA gui: get vgmfile - {vgm_zipfile}")
@@ -556,6 +566,11 @@ def gamelist_context(ctx):
             sid_playback.toggle_sid_tune_favorite(ctx.sid, int(list_id))
         except Exception as error:  # noqa: BLE001 - reported to the user
             _report(ctx, S.FAVORITE_FAILED, f'SID favourite {list_id}', error)
+    elif what == ENTRY_SPC_TRACK:
+        try:
+            spc_playback.toggle_spc_track_favorite(ctx.spc, int(list_id))
+        except Exception as error:  # noqa: BLE001 - reported to the user
+            _report(ctx, S.FAVORITE_FAILED, f'SPC favourite {list_id}', error)
     elif what == "emu_conn":
         if ctx.services.dialog.yesno(
                 tr(S.EMU_TITLE, label), tr(S.EMU_WHAT_TO_DO),
@@ -602,7 +617,7 @@ def delete_favorite(ctx, set_id, label):
 def on_gamelist_action(ctx, action_id):
     """Handle a key on the game list.
 
-    OK runs the entry, left goes back (the VGM track and SID tune lists to the media list,
+    OK runs the entry, left goes back (the VGM track, SID tune and SPC track lists to the media list,
     every other list to the list-mode submenu), the context key opens the
     context actions, scrolling shows the entry and reloads it once the list
     settled.
@@ -611,7 +626,7 @@ def on_gamelist_action(ctx, action_id):
     if action_id in ACTION_ENTER:
         gamelist_click(ctx)
     elif action_id in ACTION_MOVEMENT_LEFT:
-        if ctx.listing.gamelist_kind in (KIND_VGM_TRACKS, KIND_SID_TUNES):
+        if ctx.listing.gamelist_kind in (KIND_VGM_TRACKS, KIND_SID_TUNES, KIND_SPC_TRACKS):
             media_list.choose_media(ctx.gamelist.media)
         else:
             ctx.view.setFocus(ctx.view.getControl(LISTMODE_MENU))

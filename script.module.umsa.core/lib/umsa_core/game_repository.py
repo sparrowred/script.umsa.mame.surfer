@@ -14,6 +14,7 @@ from urllib.request import pathname2url
 from .dat_parser import split_text_lines
 from .data_paths import CoreDataPaths
 from .logging import log
+from .music_lists import SPCSETS_LIST, VGMPLAY_LIST
 from .sqlite import connect_sqlite_readonly, require_row_connection
 
 # Ids per ``IN (...)`` statement, below the 999-variable limit of older SQLite.
@@ -727,7 +728,7 @@ def random_vgm_batch(db_path, limit=100):
     try:
         dbc = db_conn.cursor()
         vgmplay_row = dbc.execute(
-            "SELECT id FROM swl WHERE name = 'vgmplay'").fetchone()
+            "SELECT id FROM swl WHERE name = ?", (VGMPLAY_LIST,)).fetchone()
         if vgmplay_row is None:
             log("UMSA database random_vgm_batch: no vgmplay software list",
                 level='warning')
@@ -868,6 +869,70 @@ def sid_set_ids(db_path, filter_join=(), filter_where=(), filter_params=()):
         return {row[0] for row in connection.execute(statement, params)}
     except sqlite3.Error as error:
         log(f"UMSA database sid_set_ids: read failed: {error}", level='warning')
+        return set()
+    finally:
+        connection.close()
+
+
+def random_spc_batch(db_path, limit=100, set_ids=None):
+    """Return up to ``limit`` random ``{'id', 'name', 'gamename'}`` sets of the SPC list.
+
+    ``db_path`` is the Core data directory. ``set_ids`` (any container of set
+    ids; ``None`` = every set) is applied in Python, so its size has no SQLite
+    variable limit. Uses its own short-lived read-only connection and returns
+    ``[]`` on a database error. Callers check which sets have an archive.
+    """
+
+    db_paths = CoreDataPaths(os.path.abspath(db_path))
+    try:
+        connection = connect_sqlite_readonly(db_paths.umsa_db)
+    except sqlite3.Error as error:
+        log(f"UMSA database random_spc_batch: open failed: {error}", level='warning')
+        return []
+    rows = []
+    try:
+        cursor = connection.execute(
+            "SELECT sets.id, sets.name, sets.gamename FROM sets "
+            "WHERE sets.swllink_id IN (SELECT id FROM swl WHERE name = ?) "
+            "ORDER BY RANDOM()", (SPCSETS_LIST,))
+        for row in cursor:
+            if set_ids is not None and row[0] not in set_ids:
+                continue
+            rows.append({'id': row[0], 'name': row[1], 'gamename': row[2]})
+            if len(rows) >= limit:
+                break
+    except sqlite3.Error as error:
+        log(f"UMSA database random_spc_batch: read failed: {error}", level='warning')
+        return []
+    finally:
+        connection.close()
+    return rows
+
+
+def spc_set_ids(db_path, filter_join=(), filter_where=(), filter_params=()):
+    """Return the ids of the SPC sets that the filter clauses let through.
+
+    ``filter_join``, ``filter_where`` and ``filter_params`` are the clauses of
+    the game list filter (``Gamelist.filter_join`` ...); without conditions
+    every SPC set is returned. The list is selected by a subquery, because
+    the filter may join ``swl`` itself. A database error gives an empty set.
+    """
+
+    db_paths = CoreDataPaths(os.path.abspath(db_path))
+    try:
+        connection = connect_sqlite_readonly(db_paths.umsa_db)
+    except sqlite3.Error as error:
+        log(f"UMSA database spc_set_ids: open failed: {error}", level='warning')
+        return set()
+    join = " ".join(filter_join) if filter_join and filter_where else ""
+    where = f" AND {' AND '.join(filter_where)}" if join else ""
+    params = [SPCSETS_LIST] + (list(filter_params) if join else [])
+    try:
+        statement = (f"SELECT DISTINCT sets.id FROM sets {join} "
+                     f"WHERE sets.swllink_id IN (SELECT id FROM swl WHERE name = ?){where}")
+        return {row[0] for row in connection.execute(statement, params)}
+    except sqlite3.Error as error:
+        log(f"UMSA database spc_set_ids: read failed: {error}", level='warning')
         return set()
     finally:
         connection.close()

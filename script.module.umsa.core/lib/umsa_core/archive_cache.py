@@ -198,13 +198,54 @@ class ArchiveCache:
                 self._worker.start()
             self._warm_cond.notify()
 
-    def prune(self) -> int:
-        """Delete old files until the folder is within the size limit.
+    def extract_tree(self, archive_path, fill) -> str:
+        """Return a cache folder filled by ``fill(part_dir)`` for ``archive_path``.
 
-        Starts when the folder is larger than ``max_bytes`` and deletes the
-        least recently used files until it is at 90 % of it. Files used within
-        ``keep_recent_s`` stay (a playing video), as do ``.part`` files of a
-        running extraction. Returns the bytes removed.
+        The folder is named like the files of :meth:`extract` (path, size and
+        modification time of the archive) and reused, with its modification
+        time refreshed, while it exists. Otherwise ``fill`` writes into a
+        ``.part`` folder that is renamed to the target when it succeeds; a
+        concurrent winner keeps its folder and ours is dropped. When ``fill``
+        raises, the ``.part`` folder is removed and the error propagates.
+
+        ``fill`` may take long (a copy through Kodi's VFS, an archive
+        program): call this from a thread that may wait.
+
+        Raises:
+            OSError: The archive or the cache folder cannot be used.
+        """
+
+        key = _key_of(archive_path, os.stat(archive_path))
+        target = self._target(key, "\0tree")
+        if self._reuse_tree(target):
+            return target
+        os.makedirs(self._cache_dir, exist_ok=True)
+        part = f"{target}.{os.getpid()}.{uuid.uuid4().hex[:8]}{PART_SUFFIX}"
+        os.mkdir(part)
+        try:
+            fill(part)
+            try:
+                os.replace(part, target)
+            except OSError:
+                # another process published the folder first
+                if not os.path.isdir(target):
+                    raise
+                _remove_tree_quietly(part)
+        except BaseException:
+            _remove_tree_quietly(part)
+            raise
+        self.prune()
+        return target
+
+    def prune(self) -> int:
+        """Delete old files and folders until the cache is within the size limit.
+
+        Starts when the cache is larger than ``max_bytes`` and deletes the
+        least recently used entries until it is at 90 % of it; a folder (an
+        :meth:`extract_tree` result) counts with the sum of its file sizes
+        and the age of the folder. Entries used within ``keep_recent_s`` stay
+        (a playing video), as do ``.part`` entries of a running extraction.
+        Returns the bytes removed.
         """
 
         now = self._clock()
@@ -221,12 +262,13 @@ class ArchiveCache:
                 stat = os.stat(full)
             except OSError:
                 continue
+            size = _tree_size(full) if os.path.isdir(full) else stat.st_size
             if name.endswith(PART_SUFFIX):
-                if now - stat.st_mtime > STALE_PART_SECONDS and _remove_quietly(full):
-                    removed += stat.st_size
+                if now - stat.st_mtime > STALE_PART_SECONDS and _remove_entry(full):
+                    removed += size
                 continue
-            total += stat.st_size
-            candidates.append((stat.st_mtime, full, stat.st_size))
+            total += size
+            candidates.append((stat.st_mtime, full, size))
 
         if total <= self._max_bytes:
             return removed
@@ -237,7 +279,7 @@ class ArchiveCache:
                 break
             if now - mtime < self._keep_recent_s:
                 continue
-            if _remove_quietly(full):
+            if _remove_entry(full):
                 total -= size
                 removed += size
         return removed
@@ -282,6 +324,18 @@ class ArchiveCache:
         """Return whether ``target`` exists; refresh its modification time."""
 
         if not os.path.isfile(target):
+            return False
+        now = self._clock()
+        try:
+            os.utime(target, (now, now))
+        except OSError as error:
+            log(f"UMSA archive cache: cannot touch {target}: {error}", level="debug")
+        return True
+
+    def _reuse_tree(self, target) -> bool:
+        """Return whether the folder ``target`` exists; refresh its modification time."""
+
+        if not os.path.isdir(target):
             return False
         now = self._clock()
         try:
@@ -405,6 +459,34 @@ def _remove_quietly(path) -> bool:
     except OSError:
         return False
     return True
+
+
+def _remove_tree_quietly(path) -> bool:
+    """Delete a folder with its content; return whether it is gone. Errors are ignored."""
+
+    shutil.rmtree(path, ignore_errors=True)
+    return not os.path.exists(path)
+
+
+def _remove_entry(path) -> bool:
+    """Delete a file or a folder; return whether it is gone."""
+
+    if os.path.isdir(path) and not os.path.islink(path):
+        return _remove_tree_quietly(path)
+    return _remove_quietly(path)
+
+
+def _tree_size(path) -> int:
+    """Return the summed size of the files below the folder ``path``."""
+
+    total = 0
+    for root, _dirs, files in os.walk(path):
+        for name in files:
+            try:
+                total += os.stat(os.path.join(root, name)).st_size
+            except OSError:
+                continue
+    return total
 
 
 def kodi_reads_zip(archive_path, zip64_ok=False) -> bool:

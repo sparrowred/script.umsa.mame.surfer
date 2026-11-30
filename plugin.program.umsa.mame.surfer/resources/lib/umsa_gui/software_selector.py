@@ -21,6 +21,7 @@ from umsa_core.artwork import (
     resolve_artwork_path,
 )
 from umsa_core.game_labels import split_gamename
+from umsa_core.music_lists import MUSIC_LISTS, SPCSETS_LIST, VGMPLAY_LIST
 from umsa_core_kodi import is_emulator_running, is_screensaver_running
 
 from . import artwork_presenter, menu
@@ -139,8 +140,8 @@ def select_software(ctx, software_id, set_id=None):
     """Load all machines and sets of a software and fill the skin.
 
     ``set_id`` (search result) selects that set instead of the latest played
-    one; a requested ``vgmplay`` set that ``vgm_show_machine_list`` hides
-    falls back to the first visible set. Text, machines and pictures are
+    one; a requested music set (``vgmplay``, ``snes_spcsets``) that
+    ``vgm_show_machine_list`` hides falls back to the first visible set. Text, machines and pictures are
     shown before the automatic video or intro VGM starts, as resolving the
     video may cost file access on a share.
 
@@ -186,7 +187,7 @@ def select_software(ctx, software_id, set_id=None):
     text_shown = artwork_presenter.show_text(ctx.artwork)
     _fill_machine_list(ctx, pos_machine, pos_set)
     artwork_presenter.create_artworklist(ctx.artwork)
-    _remember_vgm_sets(ctx.software, all_info)
+    _remember_music_sets(ctx.software, all_info)
 
     artwork_presenter.show_artwork(ctx.artwork)
     # the main menu counts the media of the artwork list
@@ -216,11 +217,13 @@ def _stop_previous_media(ctx):
 
 
 def _visible_machines(all_info, pos_machine, pos_set, show_vgm):
-    """Return ``(machines, pos_machine, pos_set)`` without the hidden ``vgmplay`` sets.
+    """Return ``(machines, pos_machine, pos_set)`` without the hidden music sets.
+
+    Music sets are the sets of the ``MUSIC_LISTS`` (``vgmplay``, ``snes_spcsets``).
 
     With ``show_vgm`` nothing is hidden. A selected set that is hidden moves
-    the selection to the first visible set; a software with only ``vgmplay``
-    sets keeps showing them.
+    the selection to the first visible set; a software with only music sets
+    keeps showing them.
     """
 
     if show_vgm:
@@ -229,7 +232,8 @@ def _visible_machines(all_info, pos_machine, pos_set, show_vgm):
     visible = []
     selection = (0, 0)
     for machine in all_info:
-        sets = [set_info for set_info in machine if set_info['swl_name'] != 'vgmplay']
+        sets = [set_info for set_info in machine
+                if set_info['swl_name'] not in MUSIC_LISTS]
         if not sets:
             continue
         for index, set_info in enumerate(sets):
@@ -292,24 +296,29 @@ def _fill_machine_list(ctx, pos_machine, pos_set):
     wraplist.setWidth(min(count, _MACHINE_TILES_SHOWN) * _MACHINE_TILE_WIDTH)
 
 
-def _remember_vgm_sets(software, all_info):
-    """Keep the ``vgmplay`` sets of the software, also those hidden from the machine list.
+def _remember_music_sets(software, all_info):
+    """Keep the ``vgmplay`` and ``snes_spcsets`` sets of the software, also hidden ones.
 
-    ``vgm_titles`` maps the short set name to the title shown in the media
-    list, ``vgm_ids`` to the set id; ``vgms`` is ``None`` without such sets.
+    ``vgm_titles`` / ``spc_titles`` map the short set name to the title shown
+    in the media list, ``vgm_ids`` / ``spc_ids`` to the set id; ``vgms`` /
+    ``spcs`` are ``None`` without such sets.
     """
 
-    titles = {}
-    ids = {}
+    titles = {VGMPLAY_LIST: {}, SPCSETS_LIST: {}}
+    ids = {VGMPLAY_LIST: {}, SPCSETS_LIST: {}}
     for machine in all_info:
         for set_info in machine:
-            if set_info['swl_name'] == 'vgmplay':
-                titles[set_info['name']] = set_info['gamename']
-                ids[set_info['name']] = set_info['id']
-    software.vgms = set(titles) or None
-    software.vgm_titles = titles
-    software.vgm_ids = ids
-    xbmc.log(f"UMSA gui: {software.vgms}", xbmc.LOGDEBUG)
+            swl_name = set_info['swl_name']
+            if swl_name in titles:
+                titles[swl_name][set_info['name']] = set_info['gamename']
+                ids[swl_name][set_info['name']] = set_info['id']
+    software.vgms = set(titles[VGMPLAY_LIST]) or None
+    software.vgm_titles = titles[VGMPLAY_LIST]
+    software.vgm_ids = ids[VGMPLAY_LIST]
+    software.spcs = set(titles[SPCSETS_LIST]) or None
+    software.spc_titles = titles[SPCSETS_LIST]
+    software.spc_ids = ids[SPCSETS_LIST]
+    xbmc.log(f"UMSA gui: vgm sets {software.vgms}, spc sets {software.spcs}", xbmc.LOGDEBUG)
 
 
 def _show_labels(ctx, software_id, machines):

@@ -21,6 +21,7 @@ from .scan_orchestrator import ScanCtx
 from .screensaver_vgm import ScreensaverCtx
 from .sid_playback import SidPlaybackCtx
 from .software_selector import SoftwareCtx
+from .spc_playback import SpcPlaybackCtx
 from .startup_import import ImportCtx
 
 
@@ -41,6 +42,7 @@ class Contexts:
     scan_orchestrator: ScanCtx
     default_emulator: DefaultEmulatorCtx
     sid_playback: SidPlaybackCtx
+    spc_playback: SpcPlaybackCtx
 
 
 def build_contexts(*, view, services, history, software, filters, listing,  # noqa: PLR0913 - wires one context per workflow module
@@ -86,6 +88,9 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
         emulator=emulator)
     sid = SidPlaybackCtx(
         services=services, settings=settings, gamelist=gamelist, music=screensaver)
+    spc = SpcPlaybackCtx(
+        services=services, settings=settings, software=software, gamelist=gamelist,
+        music=screensaver)
     filter_ctx = FilterCtx(
         view=view, services=services, filters=filters, listing=listing)
     scan = ScanCtx(
@@ -114,8 +119,9 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
             view=view, services=services, software=software, listing=listing,
             settings=settings, run_emulator=run_emulator, exit=exit,
             emulator=emulator, gamelist=gamelist, artwork=artwork,
-            selector=selector, sid=sid),
+            selector=selector, sid=sid, spc=spc),
         scan_orchestrator=scan,
         default_emulator=default,
         sid_playback=sid,
+        spc_playback=spc,
     )

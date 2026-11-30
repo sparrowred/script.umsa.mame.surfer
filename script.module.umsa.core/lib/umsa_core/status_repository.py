@@ -100,6 +100,24 @@ def create_sid_favorite_tables(cursor: sqlite3.Cursor) -> None:
     )
 
 
+def create_spc_favorite_tables(cursor: sqlite3.Cursor) -> None:
+    """Create the ``spc_favorites`` table if it does not exist.
+
+    One row per favourite SPC track: the ``snes_spcsets`` set (``sets.id`` of
+    umsa.db) and the member path of the track inside the archive.
+    """
+
+    cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS spc_favorites(
+            set_id         INT NOT NULL,
+            member         TEXT NOT NULL,
+            PRIMARY KEY (set_id, member)
+        )
+        """
+    )
+
+
 class StatusRepository:
     """Play-history and further-media operations on a caller-owned connection.
 
@@ -481,5 +499,55 @@ class StatusRepository:
         cursor = self._conn.cursor()
         try:
             return cursor.execute("SELECT COUNT(*) FROM sid_favorites").fetchone()[0]
+        finally:
+            cursor.close()
+
+    def toggle_spc_favorite(self, set_id, member) -> bool:
+        """Remove a favourite SPC track, or save it when it is none.
+
+        Returns:
+            ``True`` if the track is a favourite afterwards.
+        """
+
+        with write_savepoint(self._conn, "umsa_status_write") as cursor:
+            cursor.execute(
+                "DELETE FROM spc_favorites WHERE set_id = ? AND member = ?",
+                (set_id, member),
+            )
+            if cursor.rowcount == 1:
+                return False
+            cursor.execute(
+                "INSERT INTO spc_favorites (set_id, member) VALUES (?, ?)",
+                (set_id, member),
+            )
+            return True
+
+    def get_spc_favorite_members(self, set_id) -> set:
+        """Return the member paths of the favourite tracks of one SPC set."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                "SELECT member FROM spc_favorites WHERE set_id = ?", (set_id,))
+            return {row[0] for row in cursor.fetchall()}
+        finally:
+            cursor.close()
+
+    def list_spc_favorites(self) -> list:
+        """Return the favourite SPC tracks as dicts ``set_id``, ``member``."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute("SELECT set_id, member FROM spc_favorites")
+            return [{'set_id': row[0], 'member': row[1]} for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
+    def count_spc_favorites(self) -> int:
+        """Return the number of favourite SPC tracks."""
+
+        cursor = self._conn.cursor()
+        try:
+            return cursor.execute("SELECT COUNT(*) FROM spc_favorites").fetchone()[0]
         finally:
             cursor.close()

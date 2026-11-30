@@ -123,7 +123,9 @@ def _header_fields(local_path, stem):
     return max(header.songs, 1), header.start_song, header.name or stem, header.author
 
 
-def _minutes(seconds):
+def format_minutes(seconds):
+    """Return ``seconds`` as ``m:ss``."""
+
     seconds = round(seconds)
     return f"{seconds // 60}:{seconds % 60:02d}"
 
@@ -201,7 +203,7 @@ def _tune_label(sid, tune, start, favorite):
     label = tr(S.SID_TUNE_START, tune) if tune == start else tr(S.SID_TUNE, tune)
     length = sid.length_of(tune)
     if length:
-        label = tr(S.VGM_TRACK_LENGTH, label, _minutes(length))
+        label = tr(S.VGM_TRACK_LENGTH, label, format_minutes(length))
     return f"[COLOR red]{label}[/COLOR]" if favorite else label
 
 

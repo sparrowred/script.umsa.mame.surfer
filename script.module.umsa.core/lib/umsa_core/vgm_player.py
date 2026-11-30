@@ -15,6 +15,7 @@ from zipfile import BadZipFile, ZipFile
 from umsa_core import log
 from umsa_core import process as process_module
 from umsa_core.game_repository import random_vgm_batch
+from umsa_core.music_lists import VGMPLAY_LIST
 from umsa_core.rom_finder import find_roms
 from umsa_core.vgm_favorites import (
     add_vgm_favorite,
@@ -351,7 +352,7 @@ class VgmPlayer:
                                 level='warning')
                             break
                     random_vgm = candidates.popleft()
-                emurun.swl_name = 'vgmplay'
+                emurun.swl_name = VGMPLAY_LIST
                 emurun.set_name = random_vgm['name']
                 if find_roms_func:
                     find_roms_func(emurun, self.rom_paths)

@@ -1,0 +1,337 @@
+"""SPC side of the music playback: the set of tracks, the unpacking and the track list.
+
+A set is one ``<set>.rsn`` archive of ``.spc`` files. Its tracks are made
+local in a cache folder (through Kodi's ``vfs.rar``, else an archive program),
+so Kodi's GME decoder and the command line player play the same files.
+:class:`SpcSet` is the tune collection the generic session of
+``music_session`` plays.
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+from urllib.parse import quote
+
+import xbmcvfs
+from umsa_core import ShutdownRequested, log
+from umsa_core.background_call import CallCancelled
+from umsa_core.rsn_archive import archiver_candidates, empty_folder, extract_rsn, rsn_path
+from umsa_core.spc_tunes import SpcTag, format_spc_title, read_id666, spc_members
+
+from . import error_notify, optional_plugins, progress_call, screensaver_vgm
+from . import gamelist as gamelist_workflows
+from . import strings as S
+from .constants import ENTRY_SPC_TRACK, KIND_SPC_TRACKS
+from .sid_playback import format_minutes
+from .strings import tr
+
+
+@dataclass
+class SpcPlaybackCtx:
+    """Services, settings and lists the SPC workflows use.
+
+    Attributes:
+        software: State block with the SPC sets of the shown software.
+        gamelist: Context of the game list the tracks are shown in.
+        music: Context of the music info (``screensaver_vgm``).
+    """
+
+    services: object = None
+    settings: object = None
+    software: object = None
+    gamelist: object = None
+    music: object = None
+
+
+@dataclass(frozen=True)
+class SpcSet:
+    """The unpacked tracks of one SPC set with their ID666 tags.
+
+    Implements the tune collection protocol of ``music_session``.
+
+    Attributes:
+        folder: Local folder the tracks were unpacked into.
+        members: Track files relative to ``folder``, in play order.
+        tags: ID666 tag of every member.
+    """
+
+    set_id: int
+    set_name: str
+    gamename: str
+    folder: str
+    members: tuple
+    tags: tuple
+
+    kind = 'spc'
+
+    @property
+    def songs(self):
+        """Return the number of tracks."""
+
+        return len(self.members)
+
+    @property
+    def artist(self):
+        """Return the first artist of the tags, empty when none has one."""
+
+        return next((tag.artist for tag in self.tags if tag.artist), '')
+
+    @property
+    def log_name(self):
+        """Return the set name used in log lines."""
+
+        return self.set_name
+
+    def length_of(self, tune):
+        """Return the length of the 1-based ``tune`` before its fade in seconds, ``0`` when unknown."""
+
+        return self.tags[tune - 1].seconds if 0 < tune <= len(self.tags) else 0
+
+    def title_of(self, tune):
+        """Return the music info title of the 1-based ``tune``."""
+
+        return format_spc_title(self.tags[tune - 1], tune, self.songs, self.gamename)
+
+    def label_of(self, tune):
+        """Return the playlist label of the 1-based ``tune``."""
+
+        return tr(S.SPC_TRACK, tune)
+
+    def process_file(self, tune):
+        """Return the local file of the 1-based ``tune``."""
+
+        return os.path.join(self.folder, self.members[tune - 1])
+
+    def kodi_url(self, tune):
+        """Return what Kodi's player opens for the 1-based ``tune``: the local file."""
+
+        return self.process_file(tune)
+
+    def tune_of_url(self, url):
+        """Return the tune of a playing ``url``, ``None`` for a file of another set.
+
+        A decoder with track support may report ``<file>/<stem>-1.spc_adecstrm``;
+        that counts as the file.
+        """
+
+        for tune in range(1, self.songs + 1):
+            path = self.process_file(tune)
+            if url == path or url.startswith(path + '/'):
+                return tune
+        return None
+
+
+def _vfs_url(archive):
+    """Return the ``rar://`` URL of the root of ``archive`` (Kodi encodes the archive path)."""
+
+    return f"rar://{quote(archive, safe='')}/"
+
+
+def _copy_through_vfs(archive, target, wait):
+    """Copy the ``.spc`` files of ``archive`` into ``target`` with Kodi's VFS.
+
+    Folders inside the archive are recreated below ``target``. A copy that
+    fails or gives an empty file is dropped.
+
+    Returns:
+        The number of files that arrived.
+
+    Raises:
+        ShutdownRequested: ``wait(0)`` reports that Kodi shuts down.
+    """
+
+    copied = 0
+    pending = [('', _vfs_url(archive))]
+    while pending:
+        relative, url = pending.pop()
+        folders, files = xbmcvfs.listdir(url)
+        pending.extend((os.path.join(relative, name), f"{url}{name}/") for name in folders)
+        for name in spc_members(files):
+            if wait is not None and wait(0):
+                raise ShutdownRequested()
+            destination = os.path.join(target, relative, name)
+            os.makedirs(os.path.dirname(destination), exist_ok=True)
+            if xbmcvfs.copy(f"{url}{name}", destination) and os.path.getsize(destination) > 0:
+                copied += 1
+            else:
+                log(f"UMSA gui: vfs.rar could not copy {url}{name}", level='debug')
+                if os.path.exists(destination):
+                    os.remove(destination)
+    return copied
+
+
+def _unpack(archive, target, settings, wait):
+    """Fill ``target`` with the ``.spc`` files of ``archive``: ``vfs.rar`` first, then a program.
+
+    Raises:
+        LookupError: Neither way unpacked a track.
+        ShutdownRequested: Kodi shuts down while copying.
+    """
+
+    if optional_plugins.rar_vfs_available():
+        try:
+            if _copy_through_vfs(archive, target, wait):
+                return
+        except ShutdownRequested:
+            raise
+        except Exception as error:  # noqa: BLE001 - any vfs.rar failure falls back to the archive program
+            log(f"UMSA gui: vfs.rar failed for {archive!r}: {error}", level='warning')
+        log(f"UMSA gui: vfs.rar gave no tracks of {archive!r}", level='debug')
+        empty_folder(target)
+    candidates = archiver_candidates(settings.archiver_exe)
+    if candidates and extract_rsn(archive, target, candidates, wait=wait):
+        return
+    raise LookupError(f"no way to unpack {archive!r}")
+
+
+def _members_below(folder):
+    """Return the ``.spc`` files below ``folder`` relative to it, in natural order."""
+
+    names = []
+    for root, _folders, files in os.walk(folder):
+        names.extend(os.path.relpath(os.path.join(root, name), folder) for name in files)
+    return spc_members(names)
+
+
+def _read_tag(folder, member):
+    """Return the ID666 tag of a member; an unreadable file gets an empty tag with its stem."""
+
+    try:
+        return read_id666(os.path.join(folder, member))
+    except (OSError, ValueError) as error:
+        log(f"UMSA gui: SPC tag of {member!r} unreadable: {error}", level='warning')
+        stem = os.path.splitext(os.path.basename(member))[0]
+        return SpcTag(stem, '', '', '', 0, 0.0)
+
+
+def prepare_spc_set(set_info, settings, cache, wait):
+    """Make the tracks of an SPC set local and read their tags.
+
+    ``set_info`` has ``id``, ``name`` and ``gamename``. The archive is
+    unpacked once into a folder of ``cache`` and the folder is reused. Runs in
+    a worker thread; ``wait(milliseconds) -> bool`` is the abort-aware wait of
+    the window.
+
+    Raises:
+        FileNotFoundError: The set has no ``.rsn`` file in ``spcsets_dir``.
+        LookupError: No way to unpack the archive worked, or it holds no track.
+        OSError: The cache folder cannot be used.
+        ShutdownRequested: Kodi shuts down while unpacking.
+    """
+
+    archive = rsn_path(settings.spcsets_dir, set_info['name'])
+    if archive is None:
+        raise FileNotFoundError(f"{set_info['name']}.rsn")
+    folder = cache.extract_tree(
+        archive, lambda part: _unpack(archive, part, settings, wait))
+    members = _members_below(folder)
+    if not members:
+        raise LookupError(f"no track in {archive!r}")
+    return SpcSet(
+        set_id=set_info['id'], set_name=set_info['name'], gamename=set_info['gamename'],
+        folder=folder, members=tuple(members),
+        tags=tuple(_read_tag(folder, member) for member in members))
+
+
+def open_spc(ctx, set_name):
+    """Unpack the SPC set ``set_name`` behind the progress dialog and show its tracks.
+
+    A failure is reported with one notification; a cancel and a Kodi shutdown
+    stay silent.
+    """
+
+    set_info = {
+        'id': ctx.software.spc_ids.get(set_name), 'name': set_name,
+        'gamename': ctx.software.spc_titles.get(set_name) or set_name}
+    settings = ctx.settings
+    cache = ctx.services.archive_cache
+    wait = ctx.services.abort_wait
+    try:
+        spc = progress_call.call_with_progress(
+            ctx.services, S.CHOOSE_MEDIA, S.LOADING,
+            lambda: prepare_spc_set(set_info, settings, cache, wait))
+    except CallCancelled:
+        log('UMSA gui: SPC unpacking cancelled', level='debug')
+        return
+    except ShutdownRequested:
+        log('UMSA gui: SPC unpacking stopped by Kodi shutdown')
+        return
+    except LookupError as error:
+        log(f"UMSA gui: SPC set {set_name} failed: {error}", level='error')
+        error_notify.notify_error(
+            ctx.services.dialog, S.SPC_FAILED, reason_id=S.REASON_SPC_NO_ARCHIVER, error=error)
+        return
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        log(f"UMSA gui: SPC set {set_name} failed: {error}", level='error')
+        error_notify.notify_error(ctx.services.dialog, S.SPC_FAILED, error=error)
+        return
+    ctx.gamelist.listing.spc_set = spc
+    show_spc_tracks(ctx)
+
+
+def _track_label(spc, number, favorite):
+    """Return the list label of a track: number, title, length, favourites in red."""
+
+    tag = spc.tags[number - 1]
+    label = f"{number}. {tag.title or tr(S.SPC_TRACK, number)}"
+    length = spc.length_of(number)
+    if length:
+        label = tr(S.VGM_TRACK_LENGTH, label, format_minutes(length))
+    return f"[COLOR red]{label}[/COLOR]" if favorite else label
+
+
+def show_spc_tracks(ctx, pos=0):
+    """Show the tracks of the remembered SPC set in the game list.
+
+    Raises:
+        sqlite3.Error: status.db could not be read.
+    """
+
+    spc = ctx.gamelist.listing.spc_set
+    favorites = ctx.services.ggdb.status.get_spc_favorite_members(spc.set_id)
+    rows = [{'id': f"{ENTRY_SPC_TRACK}::{number}",
+             'name': _track_label(spc, number, member in favorites),
+             'year': '', 'maker': ''}
+            for number, member in enumerate(spc.members, start=1)]
+    gamelist_workflows.popup_gamelist(
+        ctx.gamelist, rows, tr(S.LIST_SPC_TRACKS, spc.gamename),
+        pos=pos, kind=KIND_SPC_TRACKS)
+
+
+def play_spc_track(ctx, number):
+    """Play the 1-based track ``number`` of the remembered SPC set.
+
+    A VGM that plays or a random music playback refuses the start silently.
+    A failure is reported with one notification.
+    """
+
+    emulation = ctx.services.emulation
+    music = ctx.services.random_music
+    if ((emulation is not None and (emulation.playvgm or emulation.playrandomvgm))
+            or (music is not None and music.active)):
+        log("UMSA gui: SPC start refused, music plays", level='debug')
+        return
+    spc = ctx.gamelist.listing.spc_set
+    try:
+        ctx.services.music_session.start(
+            spc, number, ctx.settings.vgm_max_duration,
+            on_info=lambda text: screensaver_vgm.show_vgm_info(ctx.music, text),
+            on_end=lambda: screensaver_vgm.hide_vgm_info(ctx.music))
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        log(f"UMSA gui: SPC {spc.set_name} track {number} failed: {error}", level='error')
+        error_notify.notify_error(ctx.services.dialog, S.SPC_FAILED, error=error)
+
+
+def toggle_spc_track_favorite(ctx, number):
+    """Add the 1-based track ``number`` of the shown SPC set to the favourites, or remove it.
+
+    The list is shown again at the same position with the new colour.
+
+    Raises:
+        sqlite3.Error: status.db could not be written.
+    """
+
+    spc = ctx.gamelist.listing.spc_set
+    ctx.services.ggdb.status.toggle_spc_favorite(spc.set_id, spc.members[number - 1])
+    show_spc_tracks(ctx, pos=number - 1)

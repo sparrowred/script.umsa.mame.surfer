@@ -1128,3 +1128,23 @@ msgstr ""
 msgctxt "#32377"
 msgid "Not played yet"
 msgstr ""
+
+msgctxt "#32385"
+msgid "{0} (SPC)"
+msgstr ""
+
+msgctxt "#32386"
+msgid "SPC tracks: {0}"
+msgstr ""
+
+msgctxt "#32387"
+msgid "Track {0}"
+msgstr ""
+
+msgctxt "#32388"
+msgid "SPC music could not be played"
+msgstr ""
+
+msgctxt "#32389"
+msgid "Install Kodi's vfs.rar add-on or set an archive program (7z) in the settings"
+msgstr ""

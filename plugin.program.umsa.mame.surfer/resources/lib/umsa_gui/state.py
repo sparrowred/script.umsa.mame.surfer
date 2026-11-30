@@ -73,6 +73,8 @@ class SoftwareState:
             extras, the eXoDOS YouTube video).
         vgms: The vgmplay sets of the software; ``vgm_titles`` holds their titles,
             ``vgm_ids`` their set ids.
+        spcs: The ``snes_spcsets`` sets of the software (``None`` without one);
+            ``spc_titles`` holds their titles, ``spc_ids`` their set ids.
         machine_cabinets: Scanned machine cabinets (machine wraplist).
         software_id: The software that was selected; the machines of software
             with the same name (other games) are marked against it.
@@ -93,6 +95,9 @@ class SoftwareState:
     vgms: object = None
     vgm_titles: dict = field(default_factory=dict)
     vgm_ids: dict = field(default_factory=dict)
+    spcs: object = None
+    spc_titles: dict = field(default_factory=dict)
+    spc_ids: dict = field(default_factory=dict)
     machine_cabinets: dict = field(default_factory=dict)
     software_id: object = None
     already_playing: object = None
@@ -129,6 +134,7 @@ class ListState:
         vgm_set: vgmplay set whose tracks the game list shows (``KIND_VGM_TRACKS``).
         sid_tune: ``SidTune`` whose tunes the game list shows (``KIND_SID_TUNES``).
         sid_start: Start tune (1-based) of the SID file in ``sid_tune``.
+        spc_set: ``SpcSet`` whose tracks the game list shows (``KIND_SPC_TRACKS``).
         main_focus: Control to return to when the game list is left.
     """
 
@@ -141,4 +147,5 @@ class ListState:
     vgm_set: object = None
     sid_tune: object = None
     sid_start: int = 1
+    spc_set: object = None
     main_focus: int = SOFTWARE_BUTTON
