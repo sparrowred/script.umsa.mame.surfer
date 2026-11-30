@@ -197,7 +197,8 @@ def run_retroplayer(ctx):
                  xbmc.LOGWARNING)
 
     ctx.emulation.emurun = new_emurun(
-        ctx.actset, ctx.ggdb.games if ctx.ggdb else None, 0, '')
+        ctx.actset, ctx.ggdb.games if ctx.ggdb else None, 0, '',
+        dats=ctx.ggdb.dats if ctx.ggdb else None)
     try:
         playfile = prepare_playfile(ctx)
     except ShutdownRequested:

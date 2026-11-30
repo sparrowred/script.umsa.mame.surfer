@@ -16,7 +16,7 @@ from umsa_core.cmdline import get_cmd_line_options
 from umsa_core.emurun import EmuRun
 from umsa_core.rom_cache import CacheLayout, cache_archives
 from umsa_core.rom_extractor import extract_rom
-from umsa_core.rom_finder import NONMAME, find_nonmame_roms, find_roms
+from umsa_core.rom_finder import NONMAME, find_nonmame_roms, find_roms, gb64_archive
 from umsa_core.savestates import state_subdir
 from umsa_core.support import marp_download
 
@@ -229,8 +229,8 @@ class LaunchPreparer:
         if actset['swl_name'] == 'mame':
             emurun.args = actset['name']
         elif actset['swl_name'].startswith('gb64_'):
-            filename = os.path.join(
-                self.nonmame['gb64'], 'Games', actset['name'] + '.zip')
+            filename = gb64_archive(
+                self.nonmame['gb64'], actset['name'], emurun.gb64_zip_path)
             emurun.args = [
                 'c64p', f"-{actset['swl_name'][-4:]}", filename]
         else:

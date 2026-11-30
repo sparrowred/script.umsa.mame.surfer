@@ -44,6 +44,8 @@ class EmuRun:
         exodos_app_path: ``ApplicationPath`` of the eXoDOS game from the
             stored mapping (``/`` separators, relative to the eXoDOS root);
             empty without a mapping.
+        gb64_zip_path: Archive of the GB64 game stored by the GB64 scan
+            (relative to the GB64 root); empty without a row.
     """
 
     launch_id: str = ''
@@ -70,6 +72,7 @@ class EmuRun:
     hide_console: bool = False
     chd_directory_symlink: tuple | None = None
     exodos_app_path: str = ''
+    gb64_zip_path: str = ''
 
 
 def new_emurun(
@@ -78,8 +81,9 @@ def new_emurun(
 
     ``games`` is the game repository (``DBMod.games``); without one the
     clone name and the disks stay empty. ``dats`` (``DBMod.dats``) supplies the
-    eXoDOS script of an eXoDOS set; a missing mapping or a read error leaves
-    ``exodos_app_path`` empty.
+    eXoDOS script of an eXoDOS set and the stored archive of a GB64 set; a
+    missing row or a read error leaves ``exodos_app_path`` or
+    ``gb64_zip_path`` empty.
     """
 
     emurun = EmuRun(
@@ -99,4 +103,9 @@ def new_emurun(
             emurun.exodos_app_path = (dats.get_exodos_game(actset['id']) or {}).get('app_path') or ''
         except sqlite3.Error as error:
             log(f'UMSA emurun: eXoDOS mapping not readable, using the folder listing: {error}', level='warning')
+    elif (actset.get('swl_name') or '').startswith('gb64_') and dats is not None:
+        try:
+            emurun.gb64_zip_path = (dats.get_gb64_game(actset['id']) or {}).get('zip_path') or ''
+        except sqlite3.Error as error:
+            log(f'UMSA emurun: GB64 archive not readable, using Games/<set>.zip: {error}', level='warning')
     return emurun

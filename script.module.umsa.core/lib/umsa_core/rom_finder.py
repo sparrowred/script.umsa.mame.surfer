@@ -121,6 +121,20 @@ def _exodos_script(dospath, app_path):
     return ''
 
 
+def gb64_archive(root, set_name, zip_path=''):
+    """Return the archive of a GB64 game below the GB64 ``root``.
+
+    ``zip_path`` is the archive stored by the GB64 scan (relative to
+    ``root``); it wins when the file exists, else ``Games/<set_name>.zip``.
+    """
+    if zip_path:
+        stored = os.path.join(root, zip_path)
+        if os.path.isfile(stored):
+            return stored
+        log(f'UMSA rom_finder: stored GB64 archive {stored} missing, using Games/{set_name}.zip')
+    return os.path.join(root, 'Games', set_name + '.zip')
+
+
 def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
     """Set ``emurun.zips`` (and for eXoDOS ``emu_exe``) for a non-MAME set.
 
@@ -150,7 +164,7 @@ def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
         else:
             pass
     elif 'gb64_' in swl_name:
-        filename = os.path.join(nonmame_paths.get('gb64', ''), 'Games/', set_name + '.zip')
+        filename = gb64_archive(nonmame_paths.get('gb64', ''), set_name, emurun.gb64_zip_path)
     elif 'whdload' in swl_name:
         description = emurun.description or ''
         publisher = emurun.publisher or ''
