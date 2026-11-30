@@ -85,6 +85,8 @@ def handle_action(saver, action, kodi, vgm_active, send_vgm_action,
         # Kodi raises it itself when the silent videos mute or unmute.
         kodi.log("UMSA SSaver: mute changed, saver stays active", kodi.LOGDEBUG)
         return
+    # The second key after Kodi's wake-up arrived; it decides alone.
+    saver.wake_deadline = None
     if saver.running == MODE_VIDEOS:
         if action.getId() in ACTION_PLAY_NEXTITEM+ACTION_MOVEMENT_RIGHT:
             if not saver.add_video_to_playlist():

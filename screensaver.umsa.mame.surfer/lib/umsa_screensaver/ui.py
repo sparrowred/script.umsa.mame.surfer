@@ -60,6 +60,7 @@ from .constants import (
     SAVER_XML,
     SKIN_NAME,
     SKIN_RESOLUTION,
+    WAKE_WINDOW_SECONDS,
     WINDOW_ID,
 )
 from .image_validator import PIL
@@ -165,6 +166,8 @@ class Saver(xbmcgui.WindowXMLDialog):
         self._pending_mode = None
         self._video_fallback_requested = False
         self._aborting = False
+        # Monotonic end of the wait for the second key after Kodi woke the saver.
+        self.wake_deadline = None
         self._video_mute = video_mute.VideoMute(xbmc.executeJSONRPC, _log)
         self._video_volume = video_mute.VideoVolume(xbmc.executeJSONRPC, _log)
         self._overlay = Overlay(
@@ -656,6 +659,7 @@ class Saver(xbmcgui.WindowXMLDialog):
         self._pending_mode = None
         self._video_fallback_requested = False
         self._aborting = False
+        self.wake_deadline = None
 
     def next_rotation_mode(self):
         """Return the image mode the timed mode switch continues with.
@@ -1084,10 +1088,17 @@ class Monitor(xbmc.Monitor):
             self.inhibits_kodi_screensaver = True
 
     def onScreensaverDeactivated(self):
-        """Stop the screensaver, except for the video mode and VGM commands."""
+        """Stop the screensaver, except for the video mode, VGM and the wake key.
+
+        Kodi swallows the key that wakes its screensaver. With
+        ``ssaver_wake_second_key`` an image mode waits
+        ``WAKE_WINDOW_SECONDS`` for a second key, which ``onAction``
+        dispatches; the render loop stops the saver when none comes.
+        """
 
         xbmc.log("UMSA SSaver Monitor: screensaver deactivated", xbmc.LOGINFO)
-        if self.saver.running == MODE_VIDEOS:
+        saver = self.saver
+        if saver.running == MODE_VIDEOS:
             xbmc.log("UMSA SSaver Monitor: video screensaver stays active", xbmc.LOGINFO)
             self.keep_script_running()
         elif self.vgmaction:
@@ -1096,6 +1107,10 @@ class Monitor(xbmc.Monitor):
             self.keep_script_running()
         elif vgm_active():
             xbmc.log("UMSA SSaver Monitor: dont stop as random vgm plays and it could be a command", xbmc.LOGDEBUG)
+            self.keep_script_running()
+        elif saver.running in IMAGE_MODES and saver.settings.get('wake_second_key'):
+            xbmc.log("UMSA SSaver Monitor: woken, waiting for a second key", xbmc.LOGINFO)
+            saver.wake_deadline = monotonic() + WAKE_WINDOW_SECONDS
             self.keep_script_running()
         else:
             xbmc.log("UMSA SSaver Monitor: no vgm playing, stopping screensaver", xbmc.LOGDEBUG)
@@ -1114,6 +1129,13 @@ class Monitor(xbmc.Monitor):
         xbmcgui.Window(WINDOW_ID).setProperty(MODE_PROPERTY, MODE_NONE)
 
     def onDPMSActivated(self):
-        """Stop the screensaver when the display goes to sleep."""
+        """Stop the screensaver when the display goes to sleep, whatever runs.
 
-        self.onScreensaverDeactivated()
+        Kodi ends its own screensaver right after this callback; a saver that
+        stayed would keep reading the share for a dark display. A VGM track
+        belongs to the frontend and keeps playing.
+        """
+
+        xbmc.log("UMSA SSaver Monitor: display sleeps, stopping screensaver", xbmc.LOGINFO)
+        self.vgmaction = False
+        self.reallyDeactivateScreensaver()

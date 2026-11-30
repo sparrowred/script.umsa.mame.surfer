@@ -18,6 +18,7 @@ from umsa_core_kodi import (
 from . import strings as S
 from .availability import REASON_NO_VIDEOS, AvailabilityError, plan_request
 from .constants import (
+    DPMS_ACTIVE_CONDITION,
     MODE_PROPERTY,
     MODE_STARTING,
     RUNNING_PROPERTY,
@@ -99,6 +100,10 @@ class ScreensaverRuntime:
         # An external emulator must not be interrupted by the screensaver.
         if is_emulator_running():
             xbmc.log("UMSA saver: emulator running, not starting", xbmc.LOGINFO)
+            return
+        # Nobody sees a saver on a sleeping display; it would only read the share.
+        if xbmc.getCondVisibility(DPMS_ACTIVE_CONDITION):
+            xbmc.log("UMSA saver: display sleeps (DPMS), not starting", xbmc.LOGINFO)
             return
 
         manual = request is not None

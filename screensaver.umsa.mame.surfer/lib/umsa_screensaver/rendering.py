@@ -256,6 +256,25 @@ class RenderSession:
         self._stop_saver()
         return True
 
+    def _wake_window_expired(self):
+        """Stop the screensaver when no second key followed Kodi's wake-up.
+
+        Returns ``True`` when the render loop has to end.
+        """
+
+        deadline = getattr(self.saver, 'wake_deadline', None)
+        if deadline is None or self._clock() < deadline:
+            return False
+        self.saver.wake_deadline = None
+        self.kodi.log("UMSA SSaver: no second key after the wake-up, stopping", self.kodi.LOGINFO)
+        self._stop_saver()
+        return True
+
+    def _must_end(self):
+        """Return whether Kodi's abort or the expired wake window ends the loop."""
+
+        return self._abort_requested() or self._wake_window_expired()
+
     def _stop_saver(self):
         parent = getattr(self.saver, 'parent', None)
         deactivate = getattr(parent, 'reallyDeactivateScreensaver', None)
@@ -326,7 +345,7 @@ class RenderSession:
 
         remaining = ARTWORK_RETRY_DELAY
         while remaining > 0:
-            if self.saver.running == MODE_NONE or self._abort_requested():
+            if self.saver.running == MODE_NONE or self._must_end():
                 return
             step = min(WAIT_POLL_INTERVAL, remaining)
             self.kodi.sleep(step)
@@ -385,7 +404,7 @@ class RenderSession:
 
             while saver.running != MODE_NONE:
                 # Safe point: the previous artwork is complete.
-                if self._abort_requested():
+                if self._must_end():
                     break
                 if self._mode_expired() and self._switch_mode():
                     break
@@ -459,7 +478,7 @@ class RenderSession:
                     count += 1
                     kodi.sleep(1000)
                     # The mode switch does not wait for the whole ssaver_time.
-                    if (saver.running == MODE_NONE or self._abort_requested()
+                    if (saver.running == MODE_NONE or self._must_end()
                             or self._mode_expired()):
                         break
 

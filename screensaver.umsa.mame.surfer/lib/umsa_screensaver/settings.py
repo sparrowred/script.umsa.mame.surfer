@@ -17,6 +17,7 @@ SETTING_ROTATION = 'ssaver_rotation'
 SETTING_INFO = 'ssaver_info'
 SETTING_INFO_DELAY = 'ssaver_info_delay'
 SETTING_MUSIC_INFO = 'ssaver_music_info'
+SETTING_WAKE_SECOND_KEY = 'ssaver_wake_second_key'
 SETTING_VIDEOS = 'ssaver_videos'
 SETTING_VIDEO_VOLUME = 'ssaver_video_volume'
 SETTING_VIDEO_MUTE_ROTATION = 'ssaver_video_mute_rotation'
@@ -43,6 +44,7 @@ SETTING_DEFAULTS = {
     SETTING_INFO: True,
     SETTING_INFO_DELAY: 1,
     SETTING_MUSIC_INFO: True,
+    SETTING_WAKE_SECOND_KEY: False,
     SETTING_VIDEOS: True,
     SETTING_VIDEO_VOLUME: 100,
     SETTING_VIDEO_MUTE_ROTATION: True,
@@ -141,6 +143,7 @@ class ScreensaverSettings:
     video_volume: int = 100
     video_mute_rotation: bool = False
     music_info: bool = True
+    wake_second_key: bool = False
     wall: WallSettings = WallSettings()
 
     @classmethod
@@ -199,6 +202,7 @@ class ScreensaverSettings:
             video_volume=min(100, max(0, _read(values, SETTING_VIDEO_VOLUME))),
             video_mute_rotation=_read(values, SETTING_VIDEO_MUTE_ROTATION),
             music_info=_read(values, SETTING_MUSIC_INFO),
+            wake_second_key=_read(values, SETTING_WAKE_SECOND_KEY),
             wall=wall,
         )
 
@@ -225,6 +229,7 @@ class ScreensaverSettings:
             'video_volume': self.video_volume,
             'video_mute_rotation': self.video_mute_rotation,
             'music_info': self.music_info,
+            'wake_second_key': self.wake_second_key,
             'wall': self.wall.as_dict(),
         }
 

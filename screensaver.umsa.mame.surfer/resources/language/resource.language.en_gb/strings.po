@@ -73,6 +73,14 @@ msgctxt "#30177"
 msgid "Show title and system of the playing music (Kodi music and UMSA VGM) in the screensaver. Only the music line is hidden, the game info has its own switch."
 msgstr ""
 
+msgctxt "#30079"
+msgid "Close on second key press"
+msgstr ""
+
+msgctxt "#30179"
+msgid "When Kodi started the screensaver in a picture mode, the first key press only wakes it. The second key press within 10 seconds works like in a screensaver started from UMSA: the context menu opens the game, next starts random VGM, any other key closes the screensaver. Without a second key press it closes after 10 seconds."
+msgstr ""
+
 msgctxt "#30078"
 msgid "Rotation mode"
 msgstr ""
