@@ -340,7 +340,7 @@ msgid "Command line SID player (sidplayfp). When set it plays the SID music inst
 msgstr ""
 
 msgctxt "#30236"
-msgid "ffplay or mpv (built with libgme). When set it plays SPC music instead of the Kodi add-on audiodecoder.gme. Leave empty to use the add-on."
+msgid "gme-pulse, or ffplay or mpv (both only when built with libgme). When set it plays SPC music instead of the Kodi add-on audiodecoder.gme. Leave empty to use the add-on."
 msgstr ""
 
 msgctxt "#30237"

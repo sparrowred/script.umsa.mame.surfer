@@ -1,4 +1,4 @@
-"""Play one music track through a command line player (``sidplayfp``, ffplay, mpv).
+"""Play one music track through a command line player (``sidplayfp``, ffplay, mpv, gme-pulse).
 
 Kodi-free: the process handling is :class:`umsa_core.process.ProcessRunner`.
 """
@@ -11,11 +11,13 @@ import threading
 import time
 from typing import Callable
 
-from .process import ProcessRunner, ProcessState
+from .process import ProcessRunner, ProcessState, ProcessStatus
 
 # a stopped process gets this long to end before it is killed
 KILL_GRACE_SECONDS = 2.0
 EXIT_TAIL_LINES = 5
+# a process that ends this much before its play length counts as failed
+EARLY_END_SECONDS = 1.0
 
 
 def sidplay_command(exe, path, tune, seconds) -> list:
@@ -34,16 +36,19 @@ def spcplay_command(exe, path, tune, seconds) -> list:
 
     ``tune`` is ignored: one SPC file is one track. Only this function knows
     the arguments of the players; the lower-cased program name without
-    extension picks the player: ``mpv`` gets ``--no-video --no-terminal
-    --length=<s>``, everything else is taken for ffplay and gets ``-nodisp
-    -autoexit -loglevel error -t <s>``. ``<s>`` is whole seconds, rounded up,
-    at least 1.
+    extension picks the player: ``mpv`` gets ``--no-video
+    --msg-level=all=error --length=<s>``, ``gme-pulse`` gets only the file
+    (it has no length option, the music session ends it), everything else
+    is taken for ffplay and gets ``-nodisp -autoexit -loglevel error -t <s>``.
+    ``<s>`` is whole seconds, rounded up, at least 1.
     """
 
     length = max(1, math.ceil(seconds))
     name = os.path.splitext(str(exe).replace('\\', '/').rsplit('/', 1)[-1])[0].lower()
     if name.startswith('mpv'):
-        return [exe, '--no-video', '--no-terminal', f'--length={length}', path]
+        return [exe, '--no-video', '--msg-level=all=error', f'--length={length}', path]
+    if name.startswith('gme-pulse'):
+        return [exe, path]
     return [exe, '-nodisp', '-autoexit', '-loglevel', 'error', '-t', str(length), path]
 
 
@@ -66,6 +71,8 @@ class MusicProcessPlayer:
         self._lock = threading.Lock()
         self._runner: ProcessRunner | None = None
         self._started = 0.0
+        self._seconds = 0.0
+        self._ended: float | None = None
         self._tune = 0
         self._dying: list = []
 
@@ -87,6 +94,8 @@ class MusicProcessPlayer:
                          hide_console=True, stdin_devnull=True)
             self._runner = runner
             self._started = self._clock()
+            self._seconds = seconds
+            self._ended = None
             self._tune = tune
 
     def stop(self) -> None:
@@ -119,8 +128,8 @@ class MusicProcessPlayer:
         """Return whether the current process runs."""
 
         with self._lock:
-            return (self._runner is not None
-                    and self._runner.status().state is ProcessState.RUNNING)
+            runner = self._runner
+            return runner is not None and self._status(runner).state is ProcessState.RUNNING
 
     @property
     def tune(self) -> int:
@@ -134,25 +143,43 @@ class MusicProcessPlayer:
         return self._clock() - self._started if self._runner is not None else 0.0
 
     def exit_tail(self) -> str:
-        """Return the last output lines of a process that ended with a code other than 0.
+        """Return the exit code and last output lines of a process that failed.
 
-        Empty while it runs, after a clean end and after :meth:`stop`.
+        A process failed when it ended with a code other than 0, or with 0
+        more than :data:`EARLY_END_SECONDS` before its play length (ffplay
+        ends with 0 on a file it cannot open). The end time is the first
+        time :attr:`running` or this method saw the process stopped. Empty
+        while it runs, after a clean end and after :meth:`stop`.
         """
 
         with self._lock:
             runner = self._runner
             if runner is None:
                 return ''
-            status = runner.status()
-            if status.state is not ProcessState.STOPPED or status.exit_code == 0:
+            status = self._status(runner)
+            if status.state is not ProcessState.STOPPED:
+                return ''
+            played = (self._ended if self._ended is not None else self._clock()) - self._started
+            if status.exit_code == 0 and played >= self._seconds - EARLY_END_SECONDS:
                 return ''
             try:
                 out, err = runner.read_output()
             except (RuntimeError, OSError, ValueError):
-                return ''
+                out, err = b'', b''
         text = (out + b'\n' + err).decode('utf-8', 'replace')
         lines = [line.strip() for line in text.splitlines() if line.strip()]
-        return '\n'.join(lines[-EXIT_TAIL_LINES:])
+        head = f'exit code {status.exit_code} after {played:.1f} s'
+        if not lines:
+            return f'{head}, no output'
+        return '\n'.join([head, *lines[-EXIT_TAIL_LINES:]])
+
+    def _status(self, runner: ProcessRunner) -> ProcessStatus:
+        """Return the status of the current ``runner`` and note its end time (lock held)."""
+
+        status = runner.status()
+        if status.state is ProcessState.STOPPED and self._ended is None:
+            self._ended = self._clock()
+        return status
 
     def _retire(self) -> None:
         """Ask the current process to end and remember it for the kill (lock held)."""
