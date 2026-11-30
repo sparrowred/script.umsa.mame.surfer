@@ -1,4 +1,4 @@
-"""Play one SID tune through a command line player (``sidplayfp``).
+"""Play one music track through a command line player (``sidplayfp``, ffplay, mpv).
 
 Kodi-free: the process handling is :class:`umsa_core.process.ProcessRunner`.
 """
@@ -6,6 +6,7 @@ Kodi-free: the process handling is :class:`umsa_core.process.ProcessRunner`.
 from __future__ import annotations
 
 import math
+import os
 import threading
 import time
 from typing import Callable
@@ -28,17 +29,37 @@ def sidplay_command(exe, path, tune, seconds) -> list:
     return [exe, f'-o{tune}', '-os', f'-t{max(1, math.ceil(seconds))}', '-q', path]
 
 
-class SidProcessPlayer:
-    """Own the player process of one SID tune; a new tune ends the old one.
+def spcplay_command(exe, path, tune, seconds) -> list:
+    """Return the command line that plays the SPC file ``path`` for ``seconds``.
+
+    ``tune`` is ignored: one SPC file is one track. Only this function knows
+    the arguments of the players; the lower-cased program name without
+    extension picks the player: ``mpv`` gets ``--no-video --no-terminal
+    --length=<s>``, everything else is taken for ffplay and gets ``-nodisp
+    -autoexit -loglevel error -t <s>``. ``<s>`` is whole seconds, rounded up,
+    at least 1.
+    """
+
+    length = max(1, math.ceil(seconds))
+    name = os.path.splitext(str(exe).replace('\\', '/').rsplit('/', 1)[-1])[0].lower()
+    if name.startswith('mpv'):
+        return [exe, '--no-video', '--no-terminal', f'--length={length}', path]
+    return [exe, '-nodisp', '-autoexit', '-loglevel', 'error', '-t', str(length), path]
+
+
+class MusicProcessPlayer:
+    """Own the player process of one music track; a new track ends the old one.
 
     ``stop`` and ``play`` never wait (they run in Kodi callbacks): a process
     that was asked to end is remembered and killed by :meth:`kill_if_alive`
     once its grace time is over. Safe to call from several threads.
     """
 
-    def __init__(self, runner_factory: Callable[[], ProcessRunner] = ProcessRunner,
+    def __init__(self, command: Callable[..., list],
+                 runner_factory: Callable[[], ProcessRunner] = ProcessRunner,
                  clock: Callable[[], float] = time.monotonic,
                  grace: float = KILL_GRACE_SECONDS) -> None:
+        self._command = command
         self._runner_factory = runner_factory
         self._clock = clock
         self._grace = grace
@@ -51,12 +72,14 @@ class SidProcessPlayer:
     def play(self, exe, path, tune, seconds) -> None:
         """Start the player for ``tune`` after asking a running one to end.
 
+        The command line comes from the ``command`` builder of the player.
+
         Raises:
             ProcessLaunchError: The program is missing or cannot be started;
                 a running tune was ended anyway.
         """
 
-        command = sidplay_command(exe, path, tune, seconds)
+        command = self._command(exe, path, tune, seconds)
         with self._lock:
             self._retire()
             runner = self._runner_factory()

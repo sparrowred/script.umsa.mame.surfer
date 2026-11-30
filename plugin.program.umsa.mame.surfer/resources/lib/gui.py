@@ -20,9 +20,9 @@ from umsa_core import ShutdownRequested, set_log
 from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.emulation import Emulation
+from umsa_core.music_process import MusicProcessPlayer, sidplay_command
 from umsa_core.scans import Scans
 from umsa_core.settings import EmulationPaths
-from umsa_core.sid_process import SidProcessPlayer
 from umsa_core.window_properties import (
     SCREENSAVER_IMAGE_MODES,
     SCREENSAVER_MODE_NONE,
@@ -425,7 +425,7 @@ class UMSA(xbmcgui.WindowXML):
         self.services.player = xbmc.Player()
         self.services.sid = SidSession(
             KodiSidBackend(self.services.player, xbmc.PlayList), xbmc.Monitor,
-            ProcessSidBackend(SidProcessPlayer(), lambda: self.settings.sidplay_exe),
+            ProcessSidBackend(MusicProcessPlayer(sidplay_command), lambda: self.settings.sidplay_exe),
             use_process=lambda: bool(self.settings.sidplay_exe))
         self.retroplayer_watch = RetroplayerWatch()
 

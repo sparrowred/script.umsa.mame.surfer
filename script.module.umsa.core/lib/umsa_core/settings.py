@@ -35,6 +35,11 @@ EMULATION_START_FALLBACK = 2
 EMULATION_START_MODES = (
     EMULATION_START_NORMAL, EMULATION_START_WATCH, EMULATION_START_FALLBACK)
 
+# vgm_backend values (settings.xml integer list).
+VGM_BACKEND_MAME = 0
+VGM_BACKEND_ADDON = 1
+VGM_BACKENDS = (VGM_BACKEND_MAME, VGM_BACKEND_ADDON)
+
 DEFAULT_VGM_PORT = 22713
 COUNTRIES = ("USA", "Europe", "Japan")
 
@@ -70,6 +75,10 @@ class SharedSettings:
     support_files_dir: str = ""
     vgmplay_exe: str = ""
     sidplay_exe: str = ""
+    spcplay_exe: str = ""
+    vgm_backend: int = VGM_BACKEND_MAME
+    spcsets_dir: str = ""
+    archiver_exe: str = ""
     vgm_port: int = DEFAULT_VGM_PORT
     show_music_info: bool = True
     vgm_show_machine_list: bool = False
@@ -119,6 +128,8 @@ class SharedSettings:
             values["vgm_intro_duration"] = defaults.vgm_intro_duration
         if values["media_cache_mode"] not in MEDIA_CACHE_MODES:
             values["media_cache_mode"] = defaults.media_cache_mode
+        if values["vgm_backend"] not in VGM_BACKENDS:
+            values["vgm_backend"] = defaults.vgm_backend
         if not 100 <= values["media_cache_mb"] <= 20000:
             values["media_cache_mb"] = defaults.media_cache_mb
         if values["pref_country"] not in COUNTRIES:

@@ -22,7 +22,7 @@ from umsa_core import log
 from umsa_core.artwork import copies_media, local_media_path, resolve_artwork_path
 from umsa_core.dat_repository import read_sid_lengths
 from umsa_core.gb64_names import C64MUSIC_DIR
-from umsa_core.sid_process import KILL_GRACE_SECONDS
+from umsa_core.music_process import KILL_GRACE_SECONDS
 from umsa_core.sid_tunes import (
     format_sid_title,
     play_seconds,

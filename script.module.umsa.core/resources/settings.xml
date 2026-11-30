@@ -180,6 +180,52 @@
 						<heading>30135</heading>
 					</control>
 				</setting>
+				<setting id="spcplay_exe" type="path" label="30136" help="30236">
+					<level>0</level>
+					<default/>
+					<constraints>
+						<writable>false</writable>
+						<allowempty>true</allowempty>
+					</constraints>
+					<control type="button" format="file">
+						<heading>30136</heading>
+					</control>
+				</setting>
+				<setting id="vgm_backend" type="integer" label="30137" help="30237">
+					<level>0</level>
+					<default>0</default>
+					<constraints>
+						<options>
+							<option label="30317">0</option>
+							<option label="30318">1</option>
+						</options>
+					</constraints>
+					<control type="list" format="integer">
+						<heading>30137</heading>
+					</control>
+				</setting>
+				<setting id="spcsets_dir" type="path" label="30138" help="30238">
+					<level>0</level>
+					<default/>
+					<constraints>
+						<writable>false</writable>
+						<allowempty>true</allowempty>
+					</constraints>
+					<control type="button" format="path">
+						<heading>30138</heading>
+					</control>
+				</setting>
+				<setting id="archiver_exe" type="path" label="30139" help="30239">
+					<level>0</level>
+					<default/>
+					<constraints>
+						<writable>false</writable>
+						<allowempty>true</allowempty>
+					</constraints>
+					<control type="button" format="file">
+						<heading>30139</heading>
+					</control>
+				</setting>
 				<setting id="vgm_port" type="integer" label="30115" help="30215">
 					<level>0</level>
 					<default>22713</default>

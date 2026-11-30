@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 from umsa_core import SharedSettings
 from umsa_core.rom_cache import CacheLayout
-from umsa_core.settings import EmulationPaths
+from umsa_core.settings import VGM_BACKEND_MAME, EmulationPaths
 from umsa_core.vgm_header import MAX_PLAYBACK_SECONDS
 
 
@@ -38,6 +38,10 @@ class FrontendSettings:
     datdir: str = ''
     vgmplay_exe: str = ''
     sidplay_exe: str = ''
+    spcplay_exe: str = ''
+    vgm_backend: int = VGM_BACKEND_MAME
+    spcsets_dir: str = ''
+    archiver_exe: str = ''
     musicinfo: bool = False
     vgm_show_machine_list: bool = False
     vgm_max_duration: int = MAX_PLAYBACK_SECONDS
@@ -70,6 +74,10 @@ class FrontendSettings:
         self.datdir = core.support_files_dir
         self.vgmplay_exe = core.vgmplay_exe
         self.sidplay_exe = core.sidplay_exe
+        self.spcplay_exe = core.spcplay_exe
+        self.vgm_backend = core.vgm_backend
+        self.spcsets_dir = core.spcsets_dir
+        self.archiver_exe = core.archiver_exe
         self.musicinfo = core.show_music_info
         self.vgm_show_machine_list = core.vgm_show_machine_list
         self.vgm_max_duration = core.vgm_max_duration

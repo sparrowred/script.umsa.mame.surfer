@@ -8,6 +8,8 @@
     <import addon="plugin.image.pdfreader" optional="true"/>
     <import addon="plugin.video.youtube" optional="true"/>
     <import addon="audiodecoder.sidplay" optional="true"/>
+    <import addon="audiodecoder.gme" optional="true"/>
+    <import addon="vfs.rar" optional="true"/>
   </requires>
   <extension point="xbmc.python.script" library="addon.py">
     <provides>executable game</provides>

@@ -1,10 +1,12 @@
 """Optional Kodi plugin bridges.
 
-The PDF reader, the YouTube plugin and the SID decoder are optional add-on dependencies: the
-frontend must start when they are missing.
+The PDF reader, the YouTube plugin, the SID decoder, the GME decoder (SPC and VGM) and
+Kodi's RAR VFS (``vfs.rar``, SPC archives) are optional add-on dependencies: the frontend must
+start when they are missing.
 """
 
 import xbmc
+from umsa_core.settings import VGM_BACKEND_ADDON
 
 try:
     from pdf import play_pdf
@@ -20,7 +22,16 @@ except Exception as error:  # noqa: BLE001 - a broken optional plugin must not s
 
 YOUTUBE_ADDON_ID = "plugin.video.youtube"
 SIDPLAY_ADDON_ID = "audiodecoder.sidplay"
+GME_ADDON_ID = "audiodecoder.gme"
+VFSRAR_ADDON_ID = "vfs.rar"
 YOUTUBE_PLAY_URL = f"plugin://{YOUTUBE_ADDON_ID}/play/?video_id={{}}"
+
+
+def _addon_enabled(addon_id):
+    """Return whether the add-on is installed and enabled."""
+
+    return bool(xbmc.getCondVisibility(
+        f"System.HasAddon({addon_id}) + System.AddonIsEnabled({addon_id})"))
 
 
 def youtube_available():
@@ -29,8 +40,7 @@ def youtube_available():
     Checked at call time, so a plugin installed while UMSA runs is found.
     """
 
-    return bool(xbmc.getCondVisibility(
-        f"System.HasAddon({YOUTUBE_ADDON_ID}) + System.AddonIsEnabled({YOUTUBE_ADDON_ID})"))
+    return _addon_enabled(YOUTUBE_ADDON_ID)
 
 
 def sidplay_available():
@@ -39,8 +49,25 @@ def sidplay_available():
     Checked at call time, like :func:`youtube_available`.
     """
 
-    return bool(xbmc.getCondVisibility(
-        f"System.HasAddon({SIDPLAY_ADDON_ID}) + System.AddonIsEnabled({SIDPLAY_ADDON_ID})"))
+    return _addon_enabled(SIDPLAY_ADDON_ID)
+
+
+def gme_available():
+    """Return ``True`` when the GME decoder add-on (SPC, VGM) is installed and enabled.
+
+    Checked at call time, like :func:`youtube_available`.
+    """
+
+    return _addon_enabled(GME_ADDON_ID)
+
+
+def rar_vfs_available():
+    """Return ``True`` when Kodi's RAR VFS (``vfs.rar``) is installed and enabled.
+
+    Checked at call time, like :func:`youtube_available`.
+    """
+
+    return _addon_enabled(VFSRAR_ADDON_ID)
 
 
 def sid_playable(settings):
@@ -50,3 +77,21 @@ def sid_playable(settings):
     """
 
     return bool(settings.sidplay_exe) or sidplay_available()
+
+
+def spc_playable(settings):
+    """Return ``True`` when SPC music can be played: a command line player is set or the add-on is there.
+
+    The command line player (``spcplay_exe``) has priority over the add-on.
+    """
+
+    return bool(settings.spcplay_exe) or gme_available()
+
+
+def vgm_addon_selected(settings):
+    """Return ``True`` when VGMs are to be played by the GME add-on.
+
+    The setting must choose the add-on and the add-on must be there; otherwise MAME plays.
+    """
+
+    return settings.vgm_backend == VGM_BACKEND_ADDON and gme_available()

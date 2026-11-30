@@ -187,6 +187,22 @@ msgctxt "#30135"
 msgid "SID player executable (optional)"
 msgstr ""
 
+msgctxt "#30136"
+msgid "SPC command line player"
+msgstr ""
+
+msgctxt "#30137"
+msgid "VGM player"
+msgstr ""
+
+msgctxt "#30138"
+msgid "SPC sets folder"
+msgstr ""
+
+msgctxt "#30139"
+msgid "Archive program for .rsn"
+msgstr ""
+
 msgctxt "#30200"
 msgid "The MAME program (mame or mame.exe). Empty: UMSA looks for mame in the PATH; without MAME, games start in Kodi RetroPlayer."
 msgstr ""
@@ -323,6 +339,22 @@ msgctxt "#30235"
 msgid "Command line SID player (sidplayfp). When set it plays the SID music instead of the Kodi add-on audiodecoder.sidplay. Leave empty to use the add-on."
 msgstr ""
 
+msgctxt "#30236"
+msgid "ffplay or mpv (built with libgme). When set it plays SPC music instead of the Kodi add-on audiodecoder.gme. Leave empty to use the add-on."
+msgstr ""
+
+msgctxt "#30237"
+msgid "MAME plays VGM logs with leveling, silence detection and fade-out. The Kodi add-on audiodecoder.gme plays them without those; MAME is used when the add-on is missing."
+msgstr ""
+
+msgctxt "#30238"
+msgid "Folder with the .rsn files of the software list snes_spcsets (snesmusic.org), one file per set: <set>.rsn."
+msgstr ""
+
+msgctxt "#30239"
+msgid "7z or unrar. Only needed when Kodi's vfs.rar add-on is missing and no 7z/7zz/7za/unrar is found, or when the found one cannot unpack the .rsn files."
+msgstr ""
+
 msgctxt "#30300"
 msgid "Normal"
 msgstr ""
@@ -361,6 +393,14 @@ msgstr ""
 
 msgctxt "#30316"
 msgid "Videos only"
+msgstr ""
+
+msgctxt "#30317"
+msgid "MAME"
+msgstr ""
+
+msgctxt "#30318"
+msgid "Kodi add-on (audiodecoder.gme)"
 msgstr ""
 
 msgctxt "#30400"
