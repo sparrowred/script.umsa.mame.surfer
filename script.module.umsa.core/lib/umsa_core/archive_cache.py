@@ -23,11 +23,14 @@ from .logging import log
 
 PART_SUFFIX = ".part"
 
-# Values of the setting ``media_cache_mode``.
+# Values of the setting ``media_cache_mode``. VIDEOS comes last so stored values
+# keep their meaning; the settings list shows it second.
 MEDIA_CACHE_NEEDED = 0
 MEDIA_CACHE_ARCHIVES = 1
 MEDIA_CACHE_ALWAYS = 2
-MEDIA_CACHE_MODES = (MEDIA_CACHE_NEEDED, MEDIA_CACHE_ARCHIVES, MEDIA_CACHE_ALWAYS)
+MEDIA_CACHE_VIDEOS = 3
+MEDIA_CACHE_MODES = (
+    MEDIA_CACHE_NEEDED, MEDIA_CACHE_ARCHIVES, MEDIA_CACHE_ALWAYS, MEDIA_CACHE_VIDEOS)
 
 # The stat of a source file (or that it is missing) is remembered this long, so
 # showing a software again does not stat a network share again.

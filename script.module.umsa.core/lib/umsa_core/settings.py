@@ -14,6 +14,7 @@ from .archive_cache import (  # noqa: F401 - the MEDIA_CACHE_* constants are par
     MEDIA_CACHE_ARCHIVES,
     MEDIA_CACHE_MODES,
     MEDIA_CACHE_NEEDED,
+    MEDIA_CACHE_VIDEOS,
 )
 from .artwork import cabinet_dir
 from .logging import log

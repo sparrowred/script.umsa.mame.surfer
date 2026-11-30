@@ -18,8 +18,7 @@ from umsa_core import (
     log,
     parse_vgm_header,
 )
-from umsa_core.archive_cache import MEDIA_CACHE_NEEDED
-from umsa_core.artwork import archive_location, local_media_path, resolve_artwork_path
+from umsa_core.artwork import archive_location, copies_media, local_media_path, resolve_artwork_path
 from umsa_core.background_call import CallCancelled
 from umsa_core.emulation import format_vgm_title
 from umsa_core.emulator_choice import BUILTIN_EMULATORS
@@ -399,7 +398,7 @@ def _open_media(ctx, art, set_info, label):
         return
     roots = ctx.settings.artwork_source_roots()
     cache = ctx.services.archive_cache
-    if cache is not None and cache.mode != MEDIA_CACHE_NEEDED:
+    if copies_media(cache, art):
         path = progress_call.call_with_progress(
             ctx.services, S.CHOOSE_MEDIA, S.LOADING,
             lambda: local_media_path(art, set_info, roots, cache))
@@ -433,7 +432,8 @@ def _open_media(ctx, art, set_info, label):
 def open_media_file(ctx, art_id, label):
     """Open the media row ``art_id`` (text viewer, PDF viewer, picture, player).
 
-    With a media cache mode other than *needed* the file is copied into the
+    When the media cache mode copies the row (``copies_media``: not in mode
+    *needed*, only videos in mode *videos*) the file is copied into the
     cache first, behind the progress dialog. A failure is reported with one
     notification; a cancelled copy or extraction stays silent.
     """
@@ -452,8 +452,8 @@ def open_media_file(ctx, art_id, label):
 def _sid_file(ctx, art, set_info):
     """Return the local path of the SID file of a media row.
 
-    With a media cache mode other than *needed* the file is copied first,
-    behind the progress dialog.
+    When the media cache mode copies the row (not in modes *needed* and
+    *videos*) the file is copied first, behind the progress dialog.
 
     Raises:
         LookupError: The file of the row cannot be located.
@@ -462,7 +462,7 @@ def _sid_file(ctx, art, set_info):
 
     roots = ctx.settings.artwork_source_roots()
     cache = ctx.services.archive_cache
-    if cache is not None and cache.mode != MEDIA_CACHE_NEEDED:
+    if copies_media(cache, art):
         path = progress_call.call_with_progress(
             ctx.services, S.CHOOSE_MEDIA, S.LOADING,
             lambda: local_media_path(art, set_info, roots, cache))

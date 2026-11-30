@@ -12,10 +12,12 @@ from .archive_cache import (
     MEDIA_CACHE_ALWAYS,
     MEDIA_CACHE_ARCHIVES,
     MEDIA_CACHE_NEEDED,
+    MEDIA_CACHE_VIDEOS,
     ArchiveCache,
     kodi_reads_zip,
 )
 from .logging import log
+from .media_files import art_file_name, media_kind
 
 
 def check_image_aspect(set_info: dict) -> str:
@@ -225,7 +227,8 @@ def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
     is returned; otherwise the call queues a background copy (``warm``) and
     returns the original at once, so the next call is served from the cache:
     ``MEDIA_CACHE_ARCHIVES`` does this for members Kodi reads, ``MEDIA_CACHE_ALWAYS``
-    also for single files.
+    also for single files; ``MEDIA_CACHE_VIDEOS`` behaves like ``MEDIA_CACHE_NEEDED``
+    here, it copies only in :func:`local_media_path`.
 
     Args:
         art: Artwork row (``source``, ``root_key``, ``type``, ``extension``,
@@ -255,7 +258,8 @@ def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
             if archive_cache is not None and not kodi_reads_zip(
                     archive_full, archive_cache.kodi_reads_zip64):
                 return _extract_member(archive_cache, archive_full, archive_member)
-            if (archive_cache is not None and archive_cache.mode >= MEDIA_CACHE_ARCHIVES
+            if (archive_cache is not None
+                    and archive_cache.mode in (MEDIA_CACHE_ARCHIVES, MEDIA_CACHE_ALWAYS)
                     and _safe_relative(archive_member)):
                 local = archive_cache.cached(archive_full, archive_member)
                 if local:
@@ -307,6 +311,20 @@ def _lazy_cached_file(archive_cache: ArchiveCache | None, path: str) -> str:
     return path
 
 
+def copies_media(archive_cache: ArchiveCache | None, art: dict[str, Any]) -> bool:
+    """Return whether the cache mode lets :func:`local_media_path` copy the artwork row.
+
+    ``False`` without a cache and in ``MEDIA_CACHE_NEEDED``; in
+    ``MEDIA_CACHE_VIDEOS`` only for a video file or member.
+    """
+
+    if archive_cache is None or archive_cache.mode == MEDIA_CACHE_NEEDED:
+        return False
+    if archive_cache.mode == MEDIA_CACHE_VIDEOS:
+        return media_kind(art_file_name(art)) == 'video'
+    return True
+
+
 def local_media_path(art: dict[str, Any], set_info: dict[str, Any],
                      source_roots: dict[str, str], archive_cache: ArchiveCache) -> str:
     """Return a local path of the artwork row, copying it into the cache first if the mode asks for it.
@@ -314,18 +332,20 @@ def local_media_path(art: dict[str, Any], set_info: dict[str, Any],
     Meant for what is opened or played (videos, manuals, extras). Mode
     ``MEDIA_CACHE_NEEDED`` gives what :func:`resolve_artwork_path` gives; with
     ``MEDIA_CACHE_ARCHIVES`` every archive member is extracted into the cache,
-    with ``MEDIA_CACHE_ALWAYS`` single files are copied too. Returns ``''``
-    when the row cannot be resolved or the copy fails. The call may take long:
-    run it in a worker or behind a progress dialog.
+    with ``MEDIA_CACHE_ALWAYS`` single files are copied too, and
+    ``MEDIA_CACHE_VIDEOS`` does what *always* does, but only for videos (see
+    :func:`copies_media`). Returns ``''`` when the row cannot be resolved or
+    the copy fails. The call may take long: run it in a worker or behind a
+    progress dialog.
     """
 
-    if archive_cache.mode == MEDIA_CACHE_NEEDED:
+    if not copies_media(archive_cache, art):
         return resolve_artwork_path(art, set_info, source_roots, archive_cache)
     location = archive_location(art, source_roots)
     if location is not None:
         return _extract_member(archive_cache, location[0], location[1])
     path = resolve_artwork_path(art, set_info, source_roots)
-    if not path or archive_cache.mode != MEDIA_CACHE_ALWAYS:
+    if not path or archive_cache.mode == MEDIA_CACHE_ARCHIVES:
         return path
     try:
         return archive_cache.copy_file(path)

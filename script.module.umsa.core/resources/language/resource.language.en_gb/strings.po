@@ -292,7 +292,7 @@ msgid "Size of the media cache in Kodi's temp folder. Above this size the oldest
 msgstr ""
 
 msgctxt "#30228"
-msgid "Only when needed: only archive members Kodi cannot read. Archives: every file inside an archive. Always: archive members and single files - for artwork on a slow network share. Images are copied in the background the first time they are shown; videos, manuals and extras before they open."
+msgid "Only when needed: only archive members Kodi cannot read. Videos only: videos are copied before they play - recommended for media on a network share; images load directly and use Kodi's own image cache. Archives: every file inside an archive. Always (experimental): archive members and single files; images are copied in the background the first time they are shown, which can slow down artwork on slow devices. Videos, manuals and extras are copied before they open."
 msgstr ""
 
 msgctxt "#30230"
@@ -348,7 +348,11 @@ msgid "Archives"
 msgstr ""
 
 msgctxt "#30315"
-msgid "Always"
+msgid "Always (experimental)"
+msgstr ""
+
+msgctxt "#30316"
+msgid "Videos only"
 msgstr ""
 
 msgctxt "#30400"

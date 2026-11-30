@@ -12,8 +12,14 @@ from random import choice
 
 import xbmc
 import xbmcgui
-from umsa_core.archive_cache import MEDIA_CACHE_ALWAYS, MEDIA_CACHE_NEEDED
-from umsa_core.artwork import archive_location, local_media_path, machine_set_name, resolve_artwork_path
+from umsa_core.archive_cache import MEDIA_CACHE_ARCHIVES
+from umsa_core.artwork import (
+    archive_location,
+    copies_media,
+    local_media_path,
+    machine_set_name,
+    resolve_artwork_path,
+)
 from umsa_core.game_labels import split_gamename
 from umsa_core_kodi import is_emulator_running, is_screensaver_running
 
@@ -373,13 +379,14 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
 def _video_is_copied(cache, art):
     """Return whether the cache mode copies the video row before it plays.
 
-    Mode *archives* copies only archive members: a single file plays from
-    its path at once, as in mode *needed*.
+    Modes *always* and *videos* copy every video. Mode *archives* copies only
+    archive members: a single file plays from its path at once, as in mode
+    *needed*.
     """
 
-    if cache is None or art is None or cache.mode == MEDIA_CACHE_NEEDED:
+    if art is None or not copies_media(cache, art):
         return False
-    return bool(art.get('archive_member')) or cache.mode == MEDIA_CACHE_ALWAYS
+    return bool(art.get('archive_member')) or cache.mode != MEDIA_CACHE_ARCHIVES
 
 
 def _cached_video(ctx, art, set_info):
