@@ -173,7 +173,6 @@ def create_artworklist(ctx):
             set_info['right_pics'] = []
             set_info['left_pics'] = []
             set_info['media'] = []
-            set_info.pop('video', None)
             set_info.pop('video_art', None)
             set_info.pop('manual', None)
 
@@ -183,12 +182,13 @@ def create_artworklist(ctx):
                 continue
             for art in ctx.software.all_art[set_info['id']]:
 
-                source_roots = ctx.settings.artwork_source_roots()
-                filename = resolve_artwork_path(
-                    art, set_info, source_roots,
-                    archive_cache=ctx.services.archive_cache)
-
                 art_category = categorize_art_type(art['type'])
+                # only pictures are resolved here: resolving a media row lets the
+                # cache extract or copy it, which the media menu does on demand
+                if art_category in ('right', 'left'):
+                    filename = resolve_artwork_path(
+                        art, set_info, ctx.settings.artwork_source_roots(),
+                        archive_cache=ctx.services.archive_cache)
                 if art_category == 'right':
                     list_item = xbmcgui.ListItem()
                     list_item.setLabel("{}: {} ({})".format(
@@ -207,10 +207,8 @@ def create_artworklist(ctx):
                              or (sidplay and is_sid(art_file_name(art))))
                     if art_category == 'video':
                         # the automatic video on selection plays the first one;
-                        # its row lets the cache modes copy it first
-                        if 'video' not in set_info:
-                            set_info['video'] = filename[:-4] + '.' + art['extension']
-                            set_info['video_art'] = art
+                        # it is resolved only when it is chosen
+                        set_info.setdefault('video_art', art)
                         vid += shown
                     elif art_category == 'manual':
                         man += shown
@@ -226,10 +224,10 @@ def create_artworklist(ctx):
             and media_list.exodos_youtube_id(ctx.services, actset)):
         other += 1
     ctx.software.media_other = other
-    _sum_played(ctx)
+    sum_played(ctx)
 
 
-def _sum_played(ctx):
+def sum_played(ctx):
     """Sum play count and time played of all sets into ``software.played``."""
 
     count = 0
@@ -258,7 +256,7 @@ def refresh_played(ctx):
 
     actset = ctx.software.actset
     actset['last_played'] = ctx.services.ggdb.software.get_status_for_set(actset['id'])
-    _sum_played(ctx)
+    sum_played(ctx)
     ctx.software.oldset = ()
     show_artwork(ctx, 'set')
 
@@ -323,10 +321,20 @@ def show_artwork(ctx, howmuch='all'):
         ctx.view.getControl(IMAGE_LIST).reset()
         ctx.view.getControl(IMAGE_LIST).addItem(list_item)
 
-    # show infos from datfiles only when changed
-    if ctx.software.oldset == (ctx.software.actset['swl_name'], ctx.software.actset['name']):
-        return
+    if show_text(ctx):
+        menu.build_main_menu(ctx.menu)
+    xbmc.log("UMSA gui: show_artwork: pics, dats done")
 
+
+def show_text(ctx):
+    """Fill the text list of the current set unless it shows that set already.
+
+    Needs only the software data, no artwork, so a new software shows its
+    text before the pictures. Returns ``True`` when the list was filled.
+    """
+
+    if ctx.software.oldset == (ctx.software.actset['swl_name'], ctx.software.actset['name']):
+        return False
     stattext = ''
     if ctx.software.played['count'] > 0:
         if ctx.software.actset['last_played']:
@@ -371,8 +379,7 @@ def show_artwork(ctx, howmuch='all'):
     ctx.view.getControl(SHADOW_DAT).setVisible(True)
 
     ctx.software.oldset = (ctx.software.actset['swl_name'], ctx.software.actset['name'])
-    menu.build_main_menu(ctx.menu)
-    xbmc.log("UMSA gui: show_artwork: pics, dats done")
+    return True
 
 
 def play_status_text(ctx):

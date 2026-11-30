@@ -26,6 +26,8 @@ from .constants import (
     ACTION_MOVEMENT_RIGHT,
     ACTION_MOVEMENT_UP,
     COMPILATION_LABEL,
+    IMAGE_BIG_LIST,
+    IMAGE_LIST,
     M_ALL,
     M_MACHINE,
     M_SOURCE,
@@ -177,6 +179,10 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
             xbmcgui.NOTIFICATION_ERROR, 4000)
         return False
 
+    # the software will be shown: its old text and pictures go at once
+    for control_id in (TEXTLIST, IMAGE_BIG_LIST, IMAGE_LIST):
+        ctx.view.getControl(control_id).reset()
+
     ctx.software.info = all_info
     ctx.software.software_id = software_id
     if not ctx.settings.vgm_show_machine_list:
@@ -203,6 +209,10 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
 
     no_machines = len(ctx.software.info)
     ctx.software.actset = ctx.software.info[pos_machine][pos_set]
+    # text first: cabinets, machine pictures and artwork may cost file
+    # access on a share
+    artwork_presenter.sum_played(ctx.artwork)
+    text_shown = artwork_presenter.show_text(ctx.artwork)
 
     # scanned cabinets for the machine wraplist (own artwork before progettosnaps)
     ctx.software.machine_cabinets = ctx.services.ggdb.art_queries.get_machine_cabinets(
@@ -261,7 +271,6 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
     else:
         ctx.view.getControl(SYSTEM_WRAPLIST).setWidth(no_machines * 180)
 
-    ctx.view.getControl(TEXTLIST).reset()
     artwork_presenter.create_artworklist(ctx.artwork)
 
     # Keep database-linked VGM sets available even when hidden from the machine list.
@@ -292,22 +301,27 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
         video = []
         for j in ctx.software.info:
             for i in j:
-                if 'video' in i:
+                if 'video_art' in i:
                     video.append(
                         {'label': f"{i['gamename']} ({i['swl_name']})",
-                         'id': i['video'],
-                         'art': i.get('video_art'),
+                         'art': i['video_art'],
                          'set_info': i,
                          }
                         )
         if video:
             video_rand = choice(video)
-            video_file = video_rand['id']
             video_selected = True
+            # only the chosen video is resolved; a copying cache mode serves it
+            # from the cache or copies it in a thread instead
             if _video_is_copied(ctx.services.archive_cache, video_rand['art']):
                 video_file = _cached_video(ctx, video_rand['art'], video_rand['set_info'])
                 if not video_file:
                     _copy_video_later(ctx, software_id, video_rand)
+            else:
+                video_file = resolve_artwork_path(
+                    video_rand['art'], video_rand['set_info'],
+                    ctx.settings.artwork_source_roots(),
+                    archive_cache=ctx.services.archive_cache)
             if video_file and (not ctx.services.player.isPlayingVideo()
                                or video_file != ctx.services.player.getPlayingFile()):
                 list_item = xbmcgui.ListItem(video_rand['label'])
@@ -330,6 +344,9 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
                 xbmcgui.NOTIFICATION_INFO, 3000, False)
 
     artwork_presenter.show_artwork(ctx.artwork)
+    # the main menu counts the media of the artwork list
+    if text_shown:
+        menu.build_main_menu(ctx.menu)
 
     if ctx.software.vidman == (0, 0) and not ctx.software.media_other:
         ctx.view.getControl(MEDIA_LABEL).setVisible(False)
@@ -405,7 +422,7 @@ def _copy_video(ctx, generation, software_id, video, roots, cache):
             xbmc.log(f"UMSA gui: video copy failed: {error}", xbmc.LOGWARNING)
             return
     if not path:
-        xbmc.log(f"UMSA gui: video copy gave no file for {video['id']}", xbmc.LOGDEBUG)
+        xbmc.log(f"UMSA gui: video copy gave no file for set {set_info.get('name')}", xbmc.LOGDEBUG)
         return
     if ctx.software.video_generation != generation:
         return
