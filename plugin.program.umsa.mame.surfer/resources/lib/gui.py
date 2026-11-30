@@ -326,9 +326,11 @@ class UMSA(xbmcgui.WindowXML):
     def onInit(self):
         """Kodi onInit.
 
-        Kodi runs it again whenever the window is initialised anew, so only
-        the controls are set up every time; objects, databases and the
-        history are created once (``_init_once``).
+        Kodi runs it again whenever the window is initialised anew (after a
+        fullscreen video, the video screensaver or a RetroPlayer game), so
+        only the controls are set up every time; objects, databases and the
+        history are created once (``_init_once``). A later run restores the
+        shown software without reloading it.
         """
 
         self._init_controls()
@@ -337,18 +339,21 @@ class UMSA(xbmcgui.WindowXML):
             if not self._init_once():
                 return
             self._initialized = True
-        self._after_retroplayer_game()
+        played = self._after_retroplayer_game()
         screensaver_vgm.apply_music_info_setting(self.ctx.screensaver_vgm)
         self.getControl(FILTER_LABEL2).setLabel(tr(S.FILTER_NAME, self.filters.act_filter))
 
         if first_run and self.initial_software_id is not None:
             software_selector.remember_and_select(
                 self.ctx.software_selector, self.initial_software_id)
-        else:
-            # a later run only fills the controls again, no history entry
+        elif first_run:
             software_selector.select_software(
                 self.ctx.software_selector,
                 self.history.last[self.history.lastptr])
+        else:
+            # no history entry, no new video or intro: the shown set stays
+            software_selector.restore_software(
+                self.ctx.software_selector, refresh_text=played)
 
         xbmc.log("UMSA gui: onInit: done")
         xbmc.log(f"UMSA gui: PDF Reader import: {KODIPDF}")
@@ -359,12 +364,16 @@ class UMSA(xbmcgui.WindowXML):
 
         Kodi opens the game window over this one and runs ``onInit`` again
         when the game ends; while the player still plays nothing happens.
-        ``actset`` is still the set that ran: ``select_software`` runs after.
+        ``actset`` is still the set that ran: the text list is built after.
+
+        Returns:
+            Whether a play time was recorded, so the text list needs its new
+            statistics.
         """
 
         watch = self.retroplayer_watch
         if not watch.armed or self.services.player.isPlaying():
-            return
+            return False
         emu_infos, seconds = watch.take()
         recorded = False
         if seconds > PLAYTIME_MIN_SECONDS:
@@ -383,8 +392,9 @@ class UMSA(xbmcgui.WindowXML):
                      xbmc.LOGWARNING)
         if recorded:
             # After the question, which may redraw the text list with the old
-            # statistics: select_software then builds it with the new ones.
+            # statistics: the caller then builds it with the new ones.
             self.software.oldset = ()
+        return recorded
 
     def _init_controls(self):
         """Set the skin controls up; safe to repeat on every onInit."""

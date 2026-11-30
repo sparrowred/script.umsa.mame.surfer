@@ -2,7 +2,8 @@
 
 ``select_software`` loads the sets of a software, fills the skin controls and
 starts the optional intro video or VGM. ``remember_and_select`` adds it to the
-history (in memory, persisted in ``status.db``).
+history (in memory, persisted in ``status.db``). ``restore_software`` shows
+the current software again after a repeated ``onInit`` without reloading it.
 """
 
 import threading
@@ -47,6 +48,7 @@ from .constants import (
     MAIN_MENU,
     MEDIA_LABEL,
     SET_LIST,
+    SHADOW_DAT,
     SOFTWARE_BUTTON,
     SYSTEM_BORDER,
     SYSTEM_WRAPLIST,
@@ -174,6 +176,9 @@ def select_software(ctx, software_id, set_id=None):
     # the software will be shown: its old text, pictures and machines go at once
     for control_id in (TEXTLIST, IMAGE_BIG_LIST, IMAGE_LIST, SYSTEM_WRAPLIST):
         ctx.view.getControl(control_id).reset()
+    # the text list is empty now: show_text must fill it also for the same set
+    # (a repeated onInit selects the shown software again)
+    ctx.software.oldset = ()
 
     info, pos_machine, pos_set = _visible_machines(
         all_info, pos_machine, pos_set, ctx.settings.vgm_show_machine_list)
@@ -283,8 +288,13 @@ def _fill_machine_list(ctx, pos_machine, pos_set):
     wraplist.addItems(tiles)
     wraplist.selectItem(pos_machine)
     artwork_presenter.mark_machines(ctx.artwork)
+    _show_machine_frame(ctx, len(machines))
 
-    count = len(machines)
+
+def _show_machine_frame(ctx, count):
+    """Size the machine wraplist and its frame for ``count`` machines."""
+
+    wraplist = ctx.view.getControl(SYSTEM_WRAPLIST)
     width, image, separators = _MACHINE_FRAMES.get(count, _MACHINE_FRAME_MANY)
     border = ctx.view.getControl(SYSTEM_BORDER)
     border.setWidth(width)
@@ -334,10 +344,28 @@ def _show_labels(ctx, software_id, machines):
     ctx.view.getControl(MACHINE_COUNT).setLabel(str(machines) if machines >= 6 else '')
 
 
-def _start_intro_media(ctx, software_id):
-    """Start the automatic video, else the intro VGM, unless audio or a VGM plays."""
+def _music_plays(ctx):
+    """Return whether any music plays: Kodi audio, a VGM or the frontend's music.
 
-    if ctx.services.player.isPlayingAudio() or ctx.services.emulation.playvgm:
+    The frontend's music counts also between two tracks of a random playback
+    and when a command line player plays it outside Kodi.
+    """
+
+    services = ctx.services
+    emulation = services.emulation
+    session = services.music_session
+    random_music = services.random_music
+    return bool(
+        services.player.isPlayingAudio()
+        or emulation.playvgm or emulation.playrandomvgm
+        or (session is not None and session.active)
+        or (random_music is not None and random_music.active))
+
+
+def _start_intro_media(ctx, software_id):
+    """Start the automatic video, else the intro VGM, unless music plays."""
+
+    if _music_plays(ctx):
         return
     if (ctx.settings.playvideo and not ctx.software.already_playing
             and _auto_video(ctx, software_id)):
@@ -546,6 +574,47 @@ def _select(ctx, software_id, set_id):
     if set_id is None:
         return select_software(ctx, software_id)
     return select_software(ctx, software_id, set_id)
+
+
+def restore_software(ctx, refresh_text=False):
+    """Show the current software again after a repeated ``onInit``, without reloading it.
+
+    Kodi runs ``onInit`` again when a fullscreen window over the frontend
+    closes (video screensaver, fullscreen video, RetroPlayer game) and keeps
+    the list contents; only the markers ``onInit`` hid are set again. The
+    chosen set and the list positions stay, a playing video or intro VGM
+    plays on, nothing new starts. ``refresh_text`` builds the text list again
+    (new play statistics). Without a shown software, or when the lists are
+    empty, the software of the history is selected as on a new choice.
+
+    Returns:
+        Like :func:`select_software`.
+    """
+
+    software = ctx.software
+    shown = software.software_id
+    lists_filled = (ctx.view.getControl(TEXTLIST).size() > 0
+                    and ctx.view.getControl(SYSTEM_WRAPLIST).size() > 0)
+    if shown is None or not software.actset or not software.info or not lists_filled:
+        software_id = ctx.history.last[ctx.history.lastptr]
+        set_id = None
+        if software.actset and str(shown) == str(software_id):
+            set_id = software.actset.get('id')
+        xbmc.log(f"UMSA gui: restore_software: nothing to restore, selecting {software_id}")
+        if set_id is None:
+            return select_software(ctx, software_id)
+        return select_software(ctx, software_id, set_id)
+    if refresh_text:
+        artwork_presenter.sum_played(ctx.artwork)
+        software.oldset = ()
+        artwork_presenter.show_text(ctx.artwork)
+    else:
+        # the text list always holds the status entry
+        ctx.view.getControl(SHADOW_DAT).setVisible(True)
+    menu.build_main_menu(ctx.menu)
+    _show_machine_frame(ctx, len(software.info))
+    _show_labels(ctx, shown, len(software.info))
+    return True
 
 
 def remember_and_select(ctx, software_id, set_id=None):
