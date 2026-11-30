@@ -184,7 +184,7 @@ def apply_music_info_setting(ctx):
 
     emulation = ctx.services.emulation
     vgm_playing = ((emulation is not None and (emulation.playvgm or emulation.playrandomvgm))
-                   or _sid_plays(ctx))
+                   or _music_plays(ctx))
     try:
         control = ctx.view.getControl(MUSIC_INFO)
         control.setVisibleCondition(
@@ -193,10 +193,10 @@ def apply_music_info_setting(ctx):
         xbmc.log(f"UMSA gui: could not apply the music info setting: {error}", xbmc.LOGDEBUG)
 
 
-def _sid_plays(ctx):
-    """Return whether the SID session of the window plays."""
+def _music_plays(ctx):
+    """Return whether the music session of the window plays."""
 
-    return ctx.services.sid is not None and ctx.services.sid.active
+    return ctx.services.music_session is not None and ctx.services.music_session.active
 
 
 def hide_vgm_info(ctx):
@@ -269,19 +269,19 @@ def start_random_vgm(ctx, mode=VGM_MODE_ALL):
     return ctx.services.random_music.start(mode)
 
 
-def _handle_sid_action(ctx, action):
-    """Run a control action of the screensaver on the playing SID.
+def _handle_music_action(ctx, action):
+    """Run a control action of the screensaver on the playing music.
 
     ``favorite`` does nothing (a single tune has no random playback) and a
     random start is refused.
     """
 
-    sid = ctx.services.sid
+    session = ctx.services.music_session
     if action == VGM_ACTION_STOP:
-        sid.stop()
+        session.stop()
         clear_vgm_info()
     elif action == VGM_ACTION_NEXT:
-        sid.next()
+        session.next()
     elif action == VGM_ACTION_VOLUME_UP:
         xbmc.executebuiltin('Action(VolumeUp)')
     elif action == VGM_ACTION_VOLUME_DOWN:
@@ -295,9 +295,9 @@ def handle_vgm_action(ctx, action):
     if music is not None and music.handle_action(action):
         xbmc.log(f"UMSA gui: random music action from screensaver: {action}", xbmc.LOGDEBUG)
         return
-    if _sid_plays(ctx):
+    if _music_plays(ctx):
         xbmc.log(f"UMSA gui: SID action from screensaver: {action}", xbmc.LOGDEBUG)
-        _handle_sid_action(ctx, action)
+        _handle_music_action(ctx, action)
         return
     if action == VGM_ACTION_START_RANDOM:
         # the screensaver asks for music ("." without a running VGM)
@@ -400,10 +400,11 @@ def start_random_screensaver(ctx):
         start_screensaver(ctx, SCREENSAVER_MODE_CROSS, ['snap'])
 
 
-def _sid_process_plays(ctx):
-    """Return whether a SID plays through the command line player."""
+def _music_process_plays(ctx):
+    """Return whether music plays through a command line player."""
 
-    return ctx.services.sid is not None and ctx.services.sid.process_active
+    return (ctx.services.music_session is not None
+            and ctx.services.music_session.process_active)
 
 
 def _on_sid_process_key(ctx, action_id):
@@ -414,9 +415,9 @@ def _on_sid_process_key(ctx, action_id):
     """
 
     if action_id in ACTION_STOP:
-        ctx.services.sid.stop()
+        ctx.services.music_session.stop()
     elif action_id in ACTION_PLAY_NEXTITEM:
-        ctx.services.sid.next()
+        ctx.services.music_session.next()
 
 
 def on_vgm_key(ctx, action_id):
@@ -429,7 +430,7 @@ def on_vgm_key(ctx, action_id):
     if music is not None and music.active:
         music.handle_key(action_id)
         return
-    if _sid_process_plays(ctx):
+    if _music_process_plays(ctx):
         _on_sid_process_key(ctx, action_id)
         return
     emulation = ctx.services.emulation

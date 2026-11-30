@@ -34,7 +34,7 @@ class Services:
         abort_wait: Abort-aware wait for long Core loops (``umsa_core.abort.Wait``).
         manual_viewer: ``ProcessRunner`` of the external PDF viewer.
         archive_cache: ``ArchiveCache`` for members of archives Kodi cannot read.
-        sid: ``SidSession``, the SID playback of the window.
+        music_session: ``MusicSession``, the music playback of the window.
         random_music: ``RandomMusic``, the coordinator of the random modes.
     """
 
@@ -48,7 +48,7 @@ class Services:
     abort_wait: object = None
     manual_viewer: object = None
     archive_cache: object = None
-    sid: object = None
+    music_session: object = None
     random_music: object = None
 
 

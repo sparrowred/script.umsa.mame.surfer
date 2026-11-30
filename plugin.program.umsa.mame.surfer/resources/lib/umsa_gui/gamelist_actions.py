@@ -326,7 +326,7 @@ def _play_vgm_track(ctx, set_name, track):
     """
 
     music = ctx.services.random_music
-    if ((ctx.services.sid is not None and ctx.services.sid.active)
+    if ((ctx.services.music_session is not None and ctx.services.music_session.active)
             or (music is not None and music.active)):
         log("UMSA gui: VGM start refused, a SID plays", level='debug')
         return

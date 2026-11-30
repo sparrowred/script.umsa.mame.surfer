@@ -107,6 +107,7 @@ from umsa_gui.constants import (
 )
 from umsa_gui.filter_ui import empty_filter_lists
 from umsa_gui.gamelist import GamelistSettle
+from umsa_gui.music_session import KodiMusicBackend, MusicSession, ProcessMusicBackend
 from umsa_gui.optional_plugins import KODIPDF, sid_playable, youtube_available
 from umsa_gui.paths import ADDON_PATH
 from umsa_gui.random_music import RandomMusic
@@ -116,7 +117,6 @@ from umsa_gui.request_queue import (
     REQUEST_PLAY_VIDEO,
     RequestQueue,
 )
-from umsa_gui.sid_playback import KodiSidBackend, ProcessSidBackend, SidSession
 from umsa_gui.state import (
     FilterState,
     History,
@@ -423,10 +423,11 @@ class UMSA(xbmcgui.WindowXML):
         """
 
         self.services.player = xbmc.Player()
-        self.services.sid = SidSession(
-            KodiSidBackend(self.services.player, xbmc.PlayList), xbmc.Monitor,
-            ProcessSidBackend(MusicProcessPlayer(sidplay_command), lambda: self.settings.sidplay_exe),
-            use_process=lambda: bool(self.settings.sidplay_exe))
+        self.services.music_session = MusicSession(
+            KodiMusicBackend(self.services.player, xbmc.PlayList), xbmc.Monitor,
+            process_backends={'sid': ProcessMusicBackend(
+                MusicProcessPlayer(sidplay_command), lambda: self.settings.sidplay_exe)},
+            use_process=lambda kind: kind == 'sid' and bool(self.settings.sidplay_exe))
         self.retroplayer_watch = RetroplayerWatch()
 
         self.services.dialog = xbmcgui.Dialog()
@@ -735,7 +736,7 @@ class UMSA(xbmcgui.WindowXML):
         """Prepare commandline options for emulator and start emulator."""
 
         if emu_infos.get('exe') == 'kodi':
-            self.services.sid.stop()
+            self.services.music_session.stop()
             rp_ctx = RetroplayerCtx(
                 actset=self.software.actset,
                 emulation=self.services.emulation,
@@ -766,7 +767,7 @@ class UMSA(xbmcgui.WindowXML):
             emulation_start=self.settings.emulation_start,
             keep_video=bool(self.software.already_playing),
             stop_screensaver=screensaver_vgm.stop_screensaver,
-            stop_sid=self.services.sid.stop,
+            stop_sid=self.services.music_session.stop,
             get_screensaver_mode=screensaver_vgm.get_screensaver_mode,
             set_emulator_running=set_emulator_running,
             search_snaps=functools.partial(
@@ -906,12 +907,12 @@ class UMSA(xbmcgui.WindowXML):
         except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
             xbmc.log(f"UMSA gui: exit: could not request scan stop: {exc}", xbmc.LOGERROR)
 
-        sid = self.services.sid
-        if sid is not None:
+        music_session = self.services.music_session
+        if music_session is not None:
             try:
-                sid.stop()
+                music_session.stop()
             except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
-                xbmc.log(f"UMSA gui: exit: could not stop SID playback: {exc}", xbmc.LOGERROR)
+                xbmc.log(f"UMSA gui: exit: could not stop music playback: {exc}", xbmc.LOGERROR)
 
         scan_alive = False
         try:

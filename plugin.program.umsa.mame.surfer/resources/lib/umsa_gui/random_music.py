@@ -2,7 +2,7 @@
 
 ``RandomMusic`` starts, steers and stops the random modes. The VGM modes
 run in Core (``Emulation.play_random_vgm``); the SID and mix modes are
-driven from here, one item after the other: a SID through ``SidSession``
+driven from here, one item after the other: a SID through ``MusicSession``
 (``sid_playback``), a VGM track of a mix through ``Emulation.play_vgm``.
 Picking reads files and databases, so it runs in a thread of its own; a Kodi
 callback only starts that thread.
@@ -53,7 +53,8 @@ from .constants import (
     ACTION_VOLUME_DOWN,
     ACTION_VOLUME_UP,
 )
-from .sid_playback import RandomSidSource, load_random_sid, relative_sid_path
+from .music_session import RandomTuneSource
+from .sid_playback import load_random_sid, relative_sid_path
 from .strings import tr
 
 BATCH_SIZE = 100
@@ -140,7 +141,7 @@ class RandomMusic:
             self._kind = None
             self._track = None
             self._starting = False
-            self._sid_mark = self._services.sid.stop_count
+            self._sid_mark = self._services.music_session.stop_count
             self._next_kind = random.choice((KIND_VGM, KIND_SID))
             self._source = None
             self._vgm_candidates = []
@@ -158,7 +159,7 @@ class RandomMusic:
             self._active = False
             self._generation += 1
             self._kind = None
-        sid = self._services.sid
+        sid = self._services.music_session
         if sid.active:
             sid.stop()
         emulation = self._services.emulation
@@ -175,7 +176,7 @@ class RandomMusic:
         if kind == KIND_VGM:
             self._services.emulation.send_vgmaction(b'exit')
         elif kind == KIND_SID:
-            self._services.sid.next()
+            self._services.music_session.next()
 
     def toggle_favorite(self):
         """Save the playing item as favourite, or remove it; show the result.
@@ -230,7 +231,7 @@ class RandomMusic:
         elif action_id in ACTION_VOLUME_DOWN:
             self._change_volume(VGM_ACTION_VOLUME_DOWN, builtin=False)
         elif action_id in ACTION_PLAYER_FORWARD and (
-                self._kind == KIND_VGM or self._services.sid.process_active):
+                self._kind == KIND_VGM or self._services.music_session.process_active):
             self.toggle_favorite()
 
     def on_vgm_stopped(self):
@@ -258,7 +259,7 @@ class RandomMusic:
 
         emulation = self._services.emulation
         return bool(emulation.playvgm or emulation.playrandomvgm or self._active
-                    or self._services.sid.active)
+                    or self._services.music_session.active)
 
     def _start_vgm(self, mode):
         """Start Core's random VGM playback in ``mode``."""
@@ -285,7 +286,7 @@ class RandomMusic:
             source = self._make_source(
                 favorites=mode == SID_MODE_FAVORITES, skip_short=mode == SID_MODE_SKIP_SHORT)
             self._source = source
-            started = self._services.sid.start_random(
+            started = self._services.music_session.start_random(
                 source, self._settings.vgm_max_duration, self._show_info,
                 lambda: self._sid_ended(generation))
             if not started and self._current(generation):
@@ -295,7 +296,7 @@ class RandomMusic:
             self._fail(generation)
 
     def _make_source(self, favorites, skip_short=False):
-        """Return the :class:`RandomSidSource` of the mode (pool or favourites)."""
+        """Return the :class:`RandomTuneSource` of the mode (pool or favourites)."""
 
         db_path = self._settings.settings_folder
         services = self._services
@@ -305,8 +306,8 @@ class RandomMusic:
                 row, self._settings.artwork_source_roots(), services.archive_cache, db_path)
 
         if favorites:
-            return RandomSidSource(self._favorite_candidates, open_file, reload=True)
-        return RandomSidSource(self._pool_candidates, open_file, skip_short=skip_short)
+            return RandomTuneSource(self._favorite_candidates, open_file, reload=True)
+        return RandomTuneSource(self._pool_candidates, open_file, skip_short=skip_short)
 
     def _pool_candidates(self):
         """Return a batch of ``(row, None)`` of the SIDs the default filter lets through."""
@@ -378,7 +379,7 @@ class RandomMusic:
     def _stopped_meanwhile(self, kind):
         """Return whether somebody stopped the music while the mix was between two items."""
 
-        if self._services.sid.stop_count != self._sid_mark:
+        if self._services.music_session.stop_count != self._sid_mark:
             return True
         return kind == KIND_SID and self._services.emulation.vgm_stop_requested
 
@@ -395,11 +396,11 @@ class RandomMusic:
             self._kind = KIND_SID
             self._track = None
         try:
-            self._services.sid.start(
-                pick.sid, pick.tune, self._settings.vgm_max_duration, self._show_info,
+            self._services.music_session.start(
+                pick.collection, pick.tune, self._settings.vgm_max_duration, self._show_info,
                 lambda: self._mix_sid_ended(generation), single=True)
         except Exception as error:  # noqa: BLE001 - one unusable pick must not end the mix
-            log(f"UMSA gui: random SID {pick.sid.sid_path} failed: {error}", level='warning')
+            log(f"UMSA gui: random SID {pick.collection.sid_path} failed: {error}", level='warning')
             source.note_failure()
             with self._lock:
                 self._kind = None
@@ -491,7 +492,7 @@ class RandomMusic:
         """End of a SID tune of a mix (ticker thread or stop): go on or end the mix."""
 
         self._hide_info()
-        sid = self._services.sid
+        sid = self._services.music_session
         with self._lock:
             if generation != self._generation or not self._active:
                 return
@@ -589,7 +590,7 @@ class RandomMusic:
     def _toggle_sid_favorite(self):
         """Save the playing SID tune as favourite, or remove it."""
 
-        current = self._services.sid.current
+        current = self._services.music_session.current
         if current is None:
             return
         sid, tune = current
