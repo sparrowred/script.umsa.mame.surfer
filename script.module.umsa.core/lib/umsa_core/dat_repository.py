@@ -152,8 +152,17 @@ def _ensure_columns(db_cursor: sqlite3.Cursor, table: str, names) -> None:
 
 
 def _backfill_origin(db_cursor: sqlite3.Cursor) -> None:
-    """Assign an origin to rows without one; an existing origin is never overwritten."""
+    """Assign an origin to rows without one; an existing origin is never overwritten.
 
+    Nothing is written when every row has an origin.
+    """
+
+    # An UPDATE takes the write lock even when it matches no row; a running
+    # scan holds that lock, so every reader opening dat.db would fail with
+    # "database is locked".
+    if db_cursor.execute(
+            "SELECT 1 FROM dat WHERE origin IS NULL LIMIT 1").fetchone() is None:
+        return
     db_cursor.execute(
         "UPDATE dat SET origin = ? "
         "WHERE origin IS NULL AND file = 'eXoDOS'",
