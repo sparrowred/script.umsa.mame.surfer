@@ -370,12 +370,34 @@ def start_random_screensaver(ctx):
         start_screensaver(ctx, SCREENSAVER_MODE_CROSS, ['snap'])
 
 
+def _sid_process_plays(ctx):
+    """Return whether a SID plays through the command line player."""
+
+    return ctx.services.sid is not None and ctx.services.sid.process_active
+
+
+def _on_sid_process_key(ctx, action_id):
+    """Answer the player keys for a SID of the command line player: stop and next.
+
+    Kodi's player does not play it, so Kodi ignores these keys. The player
+    has no volume control; every other key does nothing.
+    """
+
+    if action_id in ACTION_STOP:
+        ctx.services.sid.stop()
+    elif action_id in ACTION_PLAY_NEXTITEM:
+        ctx.services.sid.next()
+
+
 def on_vgm_key(ctx, action_id):
     """Answer the player keys while VGM plays: stop, next track, volume, favourite.
 
     Stop also ends a random playback that sits between two tracks.
     """
 
+    if _sid_process_plays(ctx):
+        _on_sid_process_key(ctx, action_id)
+        return
     emulation = ctx.services.emulation
     if action_id in ACTION_STOP and emulation.playrandomvgm and not emulation.playvgm:
         emulation.stop_vgm(timeout=0)

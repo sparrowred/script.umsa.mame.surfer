@@ -183,6 +183,10 @@ msgctxt "#30134"
 msgid "Retry legacy import"
 msgstr ""
 
+msgctxt "#30135"
+msgid "SID player executable (optional)"
+msgstr ""
+
 msgctxt "#30200"
 msgid "The MAME program (mame or mame.exe). Empty: UMSA looks for mame in the PATH; without MAME, games start in Kodi RetroPlayer."
 msgstr ""
@@ -313,6 +317,10 @@ msgstr ""
 
 msgctxt "#30234"
 msgid "Import history and filters of the old add-on again after a failed import. A running UMSA frontend is closed first."
+msgstr ""
+
+msgctxt "#30235"
+msgid "Command line SID player (sidplayfp). When set it plays the SID music instead of the Kodi add-on audiodecoder.sidplay. Leave empty to use the add-on."
 msgstr ""
 
 msgctxt "#30300"

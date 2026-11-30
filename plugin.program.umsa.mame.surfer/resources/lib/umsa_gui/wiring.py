@@ -78,7 +78,8 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
         history=history, settings=settings, settle=settle, menu=menu,
         selector=selector)
     # the media list fills the game list, the game list opens the media list
-    media = MediaCtx(services=services, software=software, gamelist=gamelist)
+    media = MediaCtx(
+        services=services, software=software, gamelist=gamelist, settings=settings)
     gamelist.media = media
     screensaver = ScreensaverCtx(
         view=view, services=services, settings=settings, software=software,

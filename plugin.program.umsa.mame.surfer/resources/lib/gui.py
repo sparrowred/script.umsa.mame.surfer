@@ -22,6 +22,7 @@ from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.emulation import Emulation
 from umsa_core.scans import Scans
 from umsa_core.settings import EmulationPaths
+from umsa_core.sid_process import SidProcessPlayer
 from umsa_core.window_properties import (
     SCREENSAVER_IMAGE_MODES,
     SCREENSAVER_MODE_NONE,
@@ -114,7 +115,7 @@ from umsa_gui.request_queue import (
     REQUEST_PLAY_VIDEO,
     RequestQueue,
 )
-from umsa_gui.sid_playback import SidSession
+from umsa_gui.sid_playback import KodiSidBackend, ProcessSidBackend, SidSession
 from umsa_gui.state import (
     FilterState,
     History,
@@ -421,7 +422,10 @@ class UMSA(xbmcgui.WindowXML):
         """
 
         self.services.player = xbmc.Player()
-        self.services.sid = SidSession(self.services.player, xbmc.PlayList, xbmc.Monitor)
+        self.services.sid = SidSession(
+            KodiSidBackend(self.services.player, xbmc.PlayList), xbmc.Monitor,
+            ProcessSidBackend(SidProcessPlayer(), lambda: self.settings.sidplay_exe),
+            use_process=lambda: bool(self.settings.sidplay_exe))
         self.retroplayer_watch = RetroplayerWatch()
 
         self.services.dialog = xbmcgui.Dialog()

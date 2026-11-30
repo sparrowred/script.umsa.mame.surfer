@@ -60,6 +60,7 @@ class MediaCtx:
     services: object = None
     software: object = None
     gamelist: object = None
+    settings: object = None
 
 
 def _file_label(set_info, art):
@@ -93,11 +94,11 @@ def _add_media_files(ctx, video, manual, music, extras):
     """Append the media rows of every shown set to their groups.
 
     Only files Kodi can open are listed; the others stay in the database.
-    SID files are listed only with the SID decoder add-on.
+    SID files are listed only when a SID player is available.
     """
 
     groups = {'video': video, 'manual': manual, 'audio': music, 'extra': extras}
-    sidplay = optional_plugins.sidplay_available()
+    sidplay = optional_plugins.sid_playable(ctx.settings)
     for machine in ctx.software.info:
         for set_info in machine:
             for art in set_info.get('media', ()):

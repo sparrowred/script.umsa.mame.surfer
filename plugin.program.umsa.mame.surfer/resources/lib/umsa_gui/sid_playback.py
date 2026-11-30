@@ -1,8 +1,9 @@
-"""SID playback of the frontend: tune list, Kodi playlist and the ticker that ends a tune.
+"""SID playback of the frontend: tune list, the two player backends and the ticker.
 
-Kodi's ``audiodecoder.sidplay`` plays every tune for 4 minutes, so the
-session stops a tune at its HVSC length (capped by ``vgm_max_duration``) and
-shows the same music info as a VGM track.
+A SID plays through a command line player (setting ``sidplay_exe``) or
+through Kodi's ``audiodecoder.sidplay``, which plays every tune for 4
+minutes. The session ends a tune at its HVSC length (capped by
+``vgm_max_duration``) and shows the same music info as a VGM track.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import xbmc
 import xbmcgui
 from umsa_core import log
 from umsa_core.gb64_names import C64MUSIC_DIR
+from umsa_core.sid_process import KILL_GRACE_SECONDS
 from umsa_core.sid_tunes import (
     format_sid_title,
     play_seconds,
@@ -34,6 +36,7 @@ from .strings import tr
 START_POLLS = 20
 START_POLL_SECONDS = 0.25
 TICK_SECONDS = 1.0
+REAP_POLL_SECONDS = 0.1
 
 
 @dataclass
@@ -92,21 +95,160 @@ def _tune_item(sid, tune):
     return item
 
 
-class SidSession:
-    """The SID playback of the frontend: one playlist, one ticker thread.
+class KodiSidBackend:
+    """Play a SID through Kodi's player and ``audiodecoder.sidplay``.
 
-    A new start replaces the running one; the ``on_end`` callback of a
-    replaced or stopped start is never called by its ticker.
+    All tunes go into the music playlist, so Kodi's own keys move between
+    them. The decoder plays every tune 4 minutes; the ticker of the session
+    stops it earlier.
     """
 
-    def __init__(self, player, playlist_factory, monitor_factory):
+    def __init__(self, player, playlist_factory):
         self._player = player
         self._playlist_factory = playlist_factory
+
+    def start(self, sid, tune, max_seconds):
+        """Fill the music playlist with every tune and play from ``tune`` on."""
+
+        playlist = self._playlist_factory(xbmc.PLAYLIST_MUSIC)
+        playlist.clear()
+        for number in range(1, sid.songs + 1):
+            playlist.add(tune_url(sid.local_path, number), _tune_item(sid, number))
+        self._player.play(playlist, startpos=tune - 1)
+
+    def playing_tune(self, sid):
+        """Return the tune of ``sid`` that Kodi plays, ``None`` for any other file."""
+
+        try:
+            url = self._player.getPlayingFile()
+        except RuntimeError:
+            return None
+        if not url or not url.startswith(sid.local_path):
+            return None
+        return tune_of_url(url)
+
+    def elapsed(self):
+        """Return the play time of the current tune in seconds."""
+
+        return self._player.getTime()
+
+    def is_playing(self):
+        """Return whether Kodi plays audio."""
+
+        return self._player.isPlayingAudio()
+
+    def next(self, sid):
+        """Let Kodi play the next playlist item."""
+
+        self._player.playnext()
+
+    def stop(self):
+        """Stop Kodi's player."""
+
+        self._player.stop()
+
+    def exit_note(self):
+        """Return no exit note: Kodi's player has no exit code."""
+
+        return ''
+
+    def reap(self, wait=None):
+        """Do nothing: Kodi owns its player."""
+
+
+class ProcessSidBackend:
+    """Play one tune at a time through a command line player.
+
+    Every tune is its own process that ends at its play length; the player
+    has no volume control and no playlist, so ``next`` starts the next tune.
+    """
+
+    def __init__(self, process_player, exe_getter):
+        self._player = process_player
+        self._exe_getter = exe_getter
+        self._max_seconds = 0
+
+    def start(self, sid, tune, max_seconds):
+        """Play ``tune`` for its HVSC length, capped by ``max_seconds``.
+
+        Raises:
+            ProcessLaunchError: The player cannot be started.
+        """
+
+        self._max_seconds = max_seconds
+        self._player.play(self._exe_getter(), sid.local_path, tune,
+                          play_seconds(sid.length_of(tune), max_seconds))
+
+    def playing_tune(self, sid):
+        """Return the tune of the running process, ``None`` when none runs."""
+
+        return self._player.tune if self._player.running else None
+
+    def elapsed(self):
+        """Return the seconds since the tune started."""
+
+        return self._player.elapsed()
+
+    def is_playing(self):
+        """Return whether the player process runs."""
+
+        return self._player.running
+
+    def next(self, sid):
+        """Play the next tune of ``sid``; after the last one stop."""
+
+        tune = self._player.tune
+        if not tune:
+            return
+        if tune >= sid.songs:
+            self._player.stop()
+            return
+        self.start(sid, tune + 1, self._max_seconds)
+
+    def stop(self):
+        """Ask the player process to end; never waits."""
+
+        self._player.stop()
+
+    def exit_note(self):
+        """Return the output tail of a process that failed, else an empty text."""
+
+        return self._player.exit_tail()
+
+    def reap(self, wait=None):
+        """Kill stopped processes that did not end in time.
+
+        With ``wait(seconds) -> bool`` (the abort-aware wait of a thread that
+        may block) the grace time is waited for first.
+        """
+
+        if wait is not None:
+            for _ in range(int(KILL_GRACE_SECONDS / REAP_POLL_SECONDS)):
+                if not self._player.kill_if_alive() or wait(REAP_POLL_SECONDS):
+                    break
+        self._player.kill_if_alive(force=wait is not None)
+
+
+class SidSession:
+    """The SID playback of the frontend: one backend, one ticker thread.
+
+    ``use_process()`` is evaluated at every start: true plays through the
+    process backend, else through Kodi's player. A new start replaces the
+    running one; the ``on_end`` callback of a replaced or stopped start is
+    never called by its ticker.
+    """
+
+    def __init__(self, kodi_backend, monitor_factory, process_backend=None, use_process=None):
+        self._kodi = kodi_backend
+        self._process = process_backend
+        self._use_process = use_process or (lambda: False)
         self._monitor_factory = monitor_factory
+        self._backend = kodi_backend
         self._lock = threading.Lock()
         self._token = 0
         self._active = False
         self._current = None
+        self._sid = None
         self._on_end = None
 
     @property
@@ -114,6 +256,12 @@ class SidSession:
         """Return whether a SID of this session is started or plays."""
 
         return self._active
+
+    @property
+    def process_active(self):
+        """Return whether the active SID plays through the command line player."""
+
+        return self._active and self._backend is self._process
 
     @property
     def current(self):
@@ -124,30 +272,31 @@ class SidSession:
     def start(self, sid, tune, max_seconds, on_info, on_end):
         """Play ``sid`` from the 1-based ``tune`` on and start the ticker.
 
-        All tunes go into Kodi's music playlist, so Kodi's own keys move
-        between them. ``on_info(text)`` gets the music info once per second,
-        ``on_end()`` once when the playback ended on its own or by a foreign
-        player; ``max_seconds`` caps every tune. An error of Kodi's playlist
-        or player propagates, the session is then not active.
+        ``on_info(text)`` gets the music info once per second, ``on_end()``
+        once when the playback ended on its own or by a foreign player;
+        ``max_seconds`` caps every tune. An error of the backend propagates,
+        the session is then not active.
         """
 
+        backend = self._process if self._use_process() else self._kodi
         with self._lock:
             self._token += 1
             token = self._token
+            previous = self._backend if self._active else None
+            self._backend = backend
             self._active = True
             self._current = None
+            self._sid = sid
             self._on_end = on_end
         try:
-            playlist = self._playlist_factory(xbmc.PLAYLIST_MUSIC)
-            playlist.clear()
-            for number in range(1, sid.songs + 1):
-                playlist.add(tune_url(sid.local_path, number), _tune_item(sid, number))
-            self._player.play(playlist, startpos=tune - 1)
+            if previous is not None and previous is not backend:
+                previous.stop()
+            backend.start(sid, tune, max_seconds)
         except Exception:
             self._deactivate(token)
             raise
         threading.Thread(
-            target=self._run, args=(token, sid, max_seconds, on_info),
+            target=self._run, args=(token, backend, sid, max_seconds, on_info),
             name="umsa-sid-ticker", daemon=True).start()
 
     def stop(self):
@@ -158,18 +307,27 @@ class SidSession:
                 return
             self._token += 1
             on_end = self._take_end()
+            backend = self._backend
         try:
-            self._player.stop()
-        except Exception as error:  # noqa: BLE001 - Kodi player call; the info must still go
+            backend.stop()
+        except Exception as error:  # noqa: BLE001 - player call; the info must still go
             log(f"UMSA gui: could not stop the SID playback: {error}", level='warning')
         if on_end is not None:
             on_end()
 
     def next(self):
-        """Play the next tune of the playlist when a SID plays."""
+        """Play the next tune when a SID plays.
 
-        if self._active:
-            self._player.playnext()
+        After the last tune of the process backend the playback ends and the
+        ticker calls ``on_end``.
+        """
+
+        if not self._active:
+            return
+        try:
+            self._backend.next(self._sid)
+        except Exception as error:  # noqa: BLE001 - reported to the log, the key must not fail
+            log(f"UMSA gui: could not play the next SID tune: {error}", level='warning')
 
     def _take_end(self):
         """Mark the session as ended and return the ``on_end`` callback (lock held)."""
@@ -187,54 +345,56 @@ class SidSession:
             if token == self._token:
                 self._take_end()
 
-    def _playing_tune(self, sid):
-        """Return the tune of ``sid`` that Kodi plays, ``None`` for any other file."""
-
-        try:
-            url = self._player.getPlayingFile()
-        except RuntimeError:
-            return None
-        if not url or not url.startswith(sid.local_path):
-            return None
-        return tune_of_url(url)
-
-    def _run(self, token, sid, max_seconds, on_info):
+    def _run(self, token, backend, sid, max_seconds, on_info):
         """Ticker thread: show the info and stop the tune at its length."""
 
         monitor = self._monitor_factory()
         try:
-            if self._wait_for_start(token, sid, monitor):
-                self._tick(token, sid, max_seconds, on_info, monitor)
+            if self._wait_for_start(token, backend, sid, monitor):
+                self._tick(token, backend, sid, max_seconds, on_info, monitor)
         except Exception as error:  # noqa: BLE001 - a ticker thread must end quietly, logged
             log(f"UMSA gui: SID ticker failed: {error}", level='error')
         finally:
-            with self._lock:
-                on_end = self._take_end() if token == self._token else None
-            if on_end is not None:
-                on_end()
+            self._finish(token, backend, monitor)
 
-    def _wait_for_start(self, token, sid, monitor):
+    def _finish(self, token, backend, monitor):
+        """End the session when ``token`` is current; log a failed player; reap it."""
+
+        with self._lock:
+            current = token == self._token
+            on_end = self._take_end() if current else None
+        try:
+            note = backend.exit_note() if current else ''
+            if note:
+                log(f"UMSA gui: SID player ended early:\n{note}", level='warning')
+            backend.reap(monitor.waitForAbort)
+        except Exception as error:  # noqa: BLE001 - cleanup of a ticker thread, logged
+            log(f"UMSA gui: SID player cleanup failed: {error}", level='warning')
+        if on_end is not None:
+            on_end()
+
+    def _wait_for_start(self, token, backend, sid, monitor):
         """Wait until a tune of ``sid`` plays; ``False`` on a new start, abort or timeout."""
 
         for _ in range(START_POLLS):
             if token != self._token:
                 return False
-            if self._player.isPlayingAudio() and self._playing_tune(sid) is not None:
+            if backend.is_playing() and backend.playing_tune(sid) is not None:
                 return True
             if monitor.waitForAbort(START_POLL_SECONDS):
                 return False
         return False
 
-    def _tick(self, token, sid, max_seconds, on_info, monitor):
+    def _tick(self, token, backend, sid, max_seconds, on_info, monitor):
         """Update the info once per second until the tune ends or something else plays."""
 
         seen = None
         while token == self._token:
-            tune = self._playing_tune(sid)
+            tune = backend.playing_tune(sid)
             if tune is None:
                 return
             remaining = (play_seconds(sid.length_of(tune), max_seconds)
-                         - self._player.getTime())
+                         - backend.elapsed())
             with self._lock:
                 if token != self._token:
                     return
@@ -243,9 +403,10 @@ class SidSession:
             on_info(format_vgm_status(title, remaining))
             # right after a change of tune the time can still be the old one
             if remaining <= 0 and tune == seen:
-                self._player.stop()
+                backend.stop()
                 return
             seen = tune
+            backend.reap()
             if monitor.waitForAbort(TICK_SECONDS):
                 return
 

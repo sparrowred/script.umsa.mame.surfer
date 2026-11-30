@@ -69,6 +69,7 @@ class SharedSettings:
     own_artwork_dir: str = ""
     support_files_dir: str = ""
     vgmplay_exe: str = ""
+    sidplay_exe: str = ""
     vgm_port: int = DEFAULT_VGM_PORT
     show_music_info: bool = True
     vgm_show_machine_list: bool = False

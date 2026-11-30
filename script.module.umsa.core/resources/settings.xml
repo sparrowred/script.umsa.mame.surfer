@@ -169,6 +169,17 @@
 						<heading>30114</heading>
 					</control>
 				</setting>
+				<setting id="sidplay_exe" type="path" label="30135" help="30235">
+					<level>0</level>
+					<default/>
+					<constraints>
+						<writable>false</writable>
+						<allowempty>true</allowempty>
+					</constraints>
+					<control type="button" format="file">
+						<heading>30135</heading>
+					</control>
+				</setting>
 				<setting id="vgm_port" type="integer" label="30115" help="30215">
 					<level>0</level>
 					<default>22713</default>

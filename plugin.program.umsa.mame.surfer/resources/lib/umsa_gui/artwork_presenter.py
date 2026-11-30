@@ -167,7 +167,7 @@ def create_artworklist(ctx):
     vid = 0
     man = 0
     other = 0
-    sidplay = optional_plugins.sidplay_available()
+    sidplay = optional_plugins.sid_playable(ctx.settings)
 
     for machine in ctx.software.info:
         for set_info in machine:

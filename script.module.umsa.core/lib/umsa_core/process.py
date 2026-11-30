@@ -186,11 +186,16 @@ class ProcessRunner:
     def start(
         self,
         command: ProcessCommand,
-        cwd: WorkingDirectory,
+        cwd: WorkingDirectory | None,
         capture_output: bool = False,
         env: Mapping[str, str] | None = None,
+        hide_console: bool = False,
+        stdin_devnull: bool = False,
     ) -> None:
         """Start a process.
+
+        ``hide_console`` starts a console program without a window (Windows),
+        ``stdin_devnull`` gives it no standard input.
 
         Raises:
             RuntimeError: If the owned process still runs.
@@ -202,17 +207,19 @@ class ProcessRunner:
 
         stdout_file: BinaryIO | None = None
         stderr_file: BinaryIO | None = None
+        extra: dict = {'stdin': subprocess.DEVNULL} if stdin_devnull else {}
         try:
             if capture_output:
                 # The runner owns both files beyond this call.
                 stdout_file = TemporaryFile()  # noqa: SIM115
                 stderr_file = TemporaryFile()  # noqa: SIM115
                 process = launch_popen(
-                    command, cwd, stdout=stdout_file, stderr=stderr_file,
-                    env=env,
+                    command, cwd, hide_console=hide_console,
+                    stdout=stdout_file, stderr=stderr_file, env=env, **extra,
                 )
             else:
-                process = launch_popen(command, cwd, env=env)
+                process = launch_popen(
+                    command, cwd, hide_console=hide_console, env=env, **extra)
         except ProcessLaunchError:
             _close_files(stdout_file, stderr_file)
             raise

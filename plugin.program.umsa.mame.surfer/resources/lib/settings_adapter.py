@@ -37,6 +37,7 @@ class FrontendSettings:
     aratio: str = ''
     datdir: str = ''
     vgmplay_exe: str = ''
+    sidplay_exe: str = ''
     musicinfo: bool = False
     vgm_show_machine_list: bool = False
     vgm_max_duration: int = MAX_PLAYBACK_SECONDS
@@ -68,6 +69,7 @@ class FrontendSettings:
         self.aratio = core.aspect_ratio
         self.datdir = core.support_files_dir
         self.vgmplay_exe = core.vgmplay_exe
+        self.sidplay_exe = core.sidplay_exe
         self.musicinfo = core.show_music_info
         self.vgm_show_machine_list = core.vgm_show_machine_list
         self.vgm_max_duration = core.vgm_max_duration

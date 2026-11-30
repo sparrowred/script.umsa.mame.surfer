@@ -41,3 +41,12 @@ def sidplay_available():
 
     return bool(xbmc.getCondVisibility(
         f"System.HasAddon({SIDPLAY_ADDON_ID}) + System.AddonIsEnabled({SIDPLAY_ADDON_ID})"))
+
+
+def sid_playable(settings):
+    """Return ``True`` when SIDs can be played: a command line player is set or the add-on is there.
+
+    The command line player (``sidplay_exe``) has priority over the add-on.
+    """
+
+    return bool(settings.sidplay_exe) or sidplay_available()
