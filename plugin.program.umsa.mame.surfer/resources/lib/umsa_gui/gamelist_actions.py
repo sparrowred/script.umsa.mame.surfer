@@ -37,6 +37,7 @@ from . import (
     sid_playback,
     software_selector,
     spc_playback,
+    vgm_addon_playback,
     youtube,
 )
 from . import gamelist as gamelist_workflows
@@ -115,6 +116,7 @@ class GamelistActionsCtx:
         selector: Context of the software selector, which an entry leads to.
         sid: Context of the SID playback, which a SID entry leads to.
         spc: Context of the SPC playback, which an SPC entry leads to.
+        vgm_addon: Context of the VGM playback through the GME add-on.
     """
 
     view: object = None
@@ -130,6 +132,7 @@ class GamelistActionsCtx:
     selector: object = None
     sid: object = None
     spc: object = None
+    vgm_addon: object = None
 
 
 def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch per list kind and click target
@@ -329,12 +332,17 @@ def _play_vgm_track(ctx, set_name, track):
     """Play track ``track`` (1-based) of the vgmplay set ``set_name``.
 
     A refused start (``play_vgm`` returns False: a playback runs) stays
-    silent.
+    silent. With the VGM backend on the GME add-on the music session plays
+    the track instead of MAME; like a SID or SPC it replaces what the session
+    plays.
 
     Raises:
         FileNotFoundError: The zip of the set is missing.
     """
 
+    if optional_plugins.vgm_addon_selected(ctx.settings):
+        vgm_addon_playback.play_vgm_track_addon(ctx.vgm_addon, set_name, track)
+        return
     music = ctx.services.random_music
     if ((ctx.services.music_session is not None and ctx.services.music_session.active)
             or (music is not None and music.active)):

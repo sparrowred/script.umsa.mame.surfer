@@ -23,6 +23,7 @@ from .sid_playback import SidPlaybackCtx
 from .software_selector import SoftwareCtx
 from .spc_playback import SpcPlaybackCtx
 from .startup_import import ImportCtx
+from .vgm_addon_playback import VgmAddonCtx
 
 
 @dataclass
@@ -43,6 +44,7 @@ class Contexts:
     default_emulator: DefaultEmulatorCtx
     sid_playback: SidPlaybackCtx
     spc_playback: SpcPlaybackCtx
+    vgm_addon_playback: VgmAddonCtx
 
 
 def build_contexts(*, view, services, history, software, filters, listing,  # noqa: PLR0913 - wires one context per workflow module
@@ -91,6 +93,8 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     spc = SpcPlaybackCtx(
         services=services, settings=settings, software=software, gamelist=gamelist,
         music=screensaver)
+    vgm_addon = VgmAddonCtx(
+        services=services, settings=settings, software=software, music=screensaver)
     filter_ctx = FilterCtx(
         view=view, services=services, filters=filters, listing=listing)
     scan = ScanCtx(
@@ -119,9 +123,10 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
             view=view, services=services, software=software, listing=listing,
             settings=settings, run_emulator=run_emulator, exit=exit,
             emulator=emulator, gamelist=gamelist, artwork=artwork,
-            selector=selector, sid=sid, spc=spc),
+            selector=selector, sid=sid, spc=spc, vgm_addon=vgm_addon),
         scan_orchestrator=scan,
         default_emulator=default,
         sid_playback=sid,
         spc_playback=spc,
+        vgm_addon_playback=vgm_addon,
     )

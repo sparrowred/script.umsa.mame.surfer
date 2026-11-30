@@ -7,19 +7,15 @@ Sockets, processes and the playback threads belong to
 import os
 import secrets
 import time
-from collections import deque
-from random import choice, randint
 from threading import Event, Thread
 from zipfile import BadZipFile, ZipFile
 
 from umsa_core import log
 from umsa_core import process as process_module
-from umsa_core.game_repository import random_vgm_batch
 from umsa_core.music_lists import VGMPLAY_LIST
 from umsa_core.rom_finder import find_roms
 from umsa_core.vgm_favorites import (
     add_vgm_favorite,
-    load_vgm_favorites,
     remove_vgm_favorite,
 )
 from umsa_core.vgm_header import (
@@ -28,19 +24,21 @@ from umsa_core.vgm_header import (
     calculate_playback_plan,
     format_vgm_status,
     format_vgm_title,
-    is_short_vgm,
     mame_seconds_to_run,
     parse_vgm_header,
 )
+from umsa_core.vgm_random import (
+    VGM_MODE_ALL,
+    VGM_MODE_FAVORITES,
+    VGM_MODE_SKIP_SHORT,  # noqa: F401  (re-exported)
+    VGM_MODES,
+    VGM_RANDOM_BATCH_SIZE,  # noqa: F401  (re-exported)
+    VgmPickState,
+    choose_vgm_track,
+    pick_vgm_candidate,
+)
 from umsa_core.vgm_socket import _parse_vgmplay_port, parse_lua_level
 
-VGM_RANDOM_BATCH_SIZE = 100
-# Modes of the random playback: every track, no short tracks without loop
-# (jingles, ``vgm_header.is_short_vgm``), only the favourite tracks.
-VGM_MODE_ALL = 'all'
-VGM_MODE_SKIP_SHORT = 'skip_short'
-VGM_MODE_FAVORITES = 'favorites'
-VGM_MODES = (VGM_MODE_ALL, VGM_MODE_SKIP_SHORT, VGM_MODE_FAVORITES)
 # Modes of the frontend's random music that play SIDs: ``VgmPlayer`` itself
 # only knows ``VGM_MODES``. SID: every tune without jingles, every tune,
 # favourite tunes; mix: VGM and SID alternate, over everything or over the
@@ -307,9 +305,8 @@ class VgmPlayer:
         self.playrandomvgm = True
         self.random_mode = mode if mode in VGM_MODES else VGM_MODE_ALL
         self._random_db_path = db_path
-        candidates = deque()
+        pick_state = VgmPickState()
         consecutive_unplayable = 0
-        last_favorite = None
 
         def keep_playing():
             if not self.playrandomvgm:
@@ -334,24 +331,17 @@ class VgmPlayer:
             while keep_playing():
                 if not db_path:
                     break
-                if self.random_mode == VGM_MODE_FAVORITES:
-                    random_vgm = _next_favorite(db_path, last_favorite)
-                    if random_vgm is None:
+                random_vgm = pick_vgm_candidate(db_path, self.random_mode, pick_state)
+                if random_vgm is None:
+                    if self.random_mode == VGM_MODE_FAVORITES:
                         log('UMSA Emu: play random vgm - no favourites, stopping',
                             level='info')
-                        break
-                    last_favorite = (random_vgm['id'], random_vgm['member'])
-                else:
-                    if not candidates:
-                        candidates.extend(
-                            random_vgm_batch(db_path, VGM_RANDOM_BATCH_SIZE))
-                        if not candidates:
-                            log(
-                                'UMSA Emu: play random vgm - no candidates in '
-                                'database batch, stopping',
-                                level='warning')
-                            break
-                    random_vgm = candidates.popleft()
+                    else:
+                        log(
+                            'UMSA Emu: play random vgm - no candidates in '
+                            'database batch, stopping',
+                            level='warning')
+                    break
                 emurun.swl_name = VGMPLAY_LIST
                 emurun.set_name = random_vgm['name']
                 if find_roms_func:
@@ -367,9 +357,8 @@ class VgmPlayer:
                 try:
                     with ZipFile(vgm_zipfile) as archive:
                         vgm_tracklist = archive.namelist()
-                        random_track = (self._choose_track(
-                            archive, vgm_tracklist, random_vgm)
-                            if vgm_tracklist else None)
+                    random_track = choose_vgm_track(
+                        vgm_zipfile, vgm_tracklist, self.random_mode, random_vgm)
                 except (BadZipFile, OSError) as error:
                     if note_unplayable(
                             f'UMSA Emu: play random vgm - unreadable '
@@ -439,23 +428,6 @@ class VgmPlayer:
             self.playrandomvgm = False
             self._notify_vgm_stopped()
 
-    def _choose_track(self, archive, tracklist, candidate):
-        """Return the 1-based track of ``candidate`` to play, or ``None``.
-
-        All tracks: a random one. Without short tracks: a random one of the
-        others (``None`` when all are short). Favourites: the position of the
-        saved member (``None`` when the zip no longer has it).
-        """
-
-        if self.random_mode == VGM_MODE_FAVORITES:
-            member = candidate['member']
-            return tracklist.index(member) + 1 if member in tracklist else None
-        if self.random_mode == VGM_MODE_SKIP_SHORT:
-            tracks = [index + 1 for index, member in enumerate(tracklist)
-                      if not is_short_vgm(archive, member)]
-            return choice(tracks) if tracks else None
-        return randint(1, len(tracklist))
-
     def toggle_favorite(self):
         """Save the playing random track as favourite, or remove it in favourites mode.
 
@@ -478,16 +450,3 @@ class VgmPlayer:
             return 'removed', track['title']
         added = add_vgm_favorite(db_path, track['set_id'], track['member'])
         return ('added' if added else 'exists'), track['title']
-
-
-def _next_favorite(db_path, last):
-    """Return a random favourite VGM track, not ``last`` (set id, member) when there are others.
-
-    The list is read for every track, so a favourite removed meanwhile is
-    not played again.
-    """
-
-    favorites = load_vgm_favorites(db_path)
-    others = [fav for fav in favorites if (fav['id'], fav['member']) != last]
-    pool = others or favorites
-    return choice(pool) if pool else None

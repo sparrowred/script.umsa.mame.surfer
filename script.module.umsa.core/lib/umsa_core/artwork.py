@@ -176,6 +176,16 @@ def _source_root(art: dict[str, Any], source_roots: dict[str, str]) -> str:
     return current_root
 
 
+def kodi_zip_url(archive: str, member: str) -> str:
+    """Return the Kodi ``zip://`` URL of ``member`` in the ZIP ``archive``.
+
+    The URL-encoded archive path is the host part:
+    ``/tmp/x/a.zip`` gives ``zip://%2ftmp%2fx%2fa.zip/member.mp4``.
+    """
+
+    return f"zip://{quote(archive, safe='')}/{member}"
+
+
 def archive_location(art: dict[str, Any],
                      source_roots: dict[str, str]) -> tuple[str, str] | None:
     """Return ``(archive path, member)`` of an artwork row stored in an archive.
@@ -265,10 +275,7 @@ def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
                 if local:
                     return local
                 archive_cache.warm(archive_full, archive_member)
-            # Kodi archive path: the URL-encoded archive path is the host part,
-            # /tmp/x/a.zip -> zip://%2ftmp%2fx%2fa.zip/member.mp4
-            encoded_archive = quote(archive_full, safe='')
-            return f"zip://{encoded_archive}/{archive_member}"
+            return kodi_zip_url(archive_full, archive_member)
         return ''
 
     if relative_path:

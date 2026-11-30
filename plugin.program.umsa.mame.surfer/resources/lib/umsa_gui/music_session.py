@@ -225,7 +225,9 @@ class RandomTuneSource:
     favourite removed meanwhile is not played. ``open_file(row)`` returns the
     tune collection of a row and raises when the file cannot be used. With
     ``skip_short`` a tune below ``SHORT_VGM_SECONDS`` is never chosen; an
-    unknown length counts as long.
+    unknown length counts as long. ``choose_tune(collection, row)`` replaces
+    that choice: it returns the 1-based tune or ``None`` when the file has no
+    usable one.
 
     After ``MAX_FAILURES`` unusable files or starts in a row the source gives
     up: ``next_pick`` returns ``None`` and ``failed`` is true. Safe to call
@@ -235,11 +237,12 @@ class RandomTuneSource:
     MAX_FAILURES = 10
     MAX_SKIPS = 200
 
-    def __init__(self, candidates, open_file, skip_short=False, reload=False):
+    def __init__(self, candidates, open_file, skip_short=False, reload=False, choose_tune=None):
         self._candidates = candidates
         self._open_file = open_file
         self._skip_short = skip_short
         self._reload = reload
+        self._choose_tune_hook = choose_tune
         self._buffer = deque()
         self._last = None
         self._failures = 0
@@ -273,7 +276,9 @@ class RandomTuneSource:
                     f"skipped: {error}", level='warning')
                 self.note_failure()
                 continue
-            tune = tune or self._choose_tune(collection)
+            if not tune:
+                tune = (self._choose_tune_hook(collection, row) if self._choose_tune_hook
+                        else self._choose_tune(collection))
             if tune is None or not 1 <= tune <= collection.songs:
                 skips += 1
                 continue

@@ -26,6 +26,8 @@ GME_ADDON_ID = "audiodecoder.gme"
 VFSRAR_ADDON_ID = "vfs.rar"
 YOUTUBE_PLAY_URL = f"plugin://{YOUTUBE_ADDON_ID}/play/?video_id={{}}"
 
+_missing_gme_logged = False
+
 
 def _addon_enabled(addon_id):
     """Return whether the add-on is installed and enabled."""
@@ -92,6 +94,16 @@ def vgm_addon_selected(settings):
     """Return ``True`` when VGMs are to be played by the GME add-on.
 
     The setting must choose the add-on and the add-on must be there; otherwise MAME plays.
+    The first time the setting chooses a missing add-on a line goes to the log.
     """
 
-    return settings.vgm_backend == VGM_BACKEND_ADDON and gme_available()
+    global _missing_gme_logged
+    if settings.vgm_backend != VGM_BACKEND_ADDON:
+        return False
+    if gme_available():
+        return True
+    if not _missing_gme_logged:
+        _missing_gme_logged = True
+        xbmc.log(f'UMSA gui: VGM backend is {GME_ADDON_ID}, but it is not installed: MAME plays',
+                 xbmc.LOGINFO)
+    return False
