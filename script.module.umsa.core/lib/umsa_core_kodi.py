@@ -21,6 +21,7 @@ from umsa_core.window_properties import (
     SCREENSAVER_RUNNING_PROPERTY,
     SHARED_WINDOW_ID,
     VGM_INFO_PROPERTY,
+    VGM_KODI_PLAYER_PROPERTY,
     VGM_PLAYING_PROPERTY,
 )
 
@@ -206,15 +207,20 @@ def is_frontend_close_method(method: str) -> bool:
     return method.endswith(FRONTEND_CLOSE_METHOD)
 
 
-def publish_vgm_info(text: str, show: bool = True) -> None:
-    """Publish the VGM info text and the playing flag on the shared window.
+def publish_vgm_info(text: str, show: bool = True, kodi_player: bool = False) -> None:
+    """Publish the VGM info text and the playing flags on the shared window.
 
     The playing flag is always set, so the screensaver reacts to the VGM
-    control keys also when the setting hides the text.
+    control keys also when the setting hides the text. ``kodi_player`` says
+    that the music runs in Kodi's own player, which a video would end.
     """
 
     window = xbmcgui.Window(SHARED_WINDOW_ID)
     window.setProperty(VGM_PLAYING_PROPERTY, "true")
+    if kodi_player:
+        window.setProperty(VGM_KODI_PLAYER_PROPERTY, "true")
+    else:
+        window.clearProperty(VGM_KODI_PLAYER_PROPERTY)
     if show and text:
         window.setProperty(VGM_INFO_PROPERTY, text)
     else:
@@ -225,10 +231,17 @@ def clear_vgm_info() -> None:
     window = xbmcgui.Window(SHARED_WINDOW_ID)
     window.clearProperty(VGM_INFO_PROPERTY)
     window.clearProperty(VGM_PLAYING_PROPERTY)
+    window.clearProperty(VGM_KODI_PLAYER_PROPERTY)
 
 
 def vgm_active() -> bool:
     return xbmcgui.Window(SHARED_WINDOW_ID).getProperty(VGM_PLAYING_PROPERTY) == "true"
+
+
+def vgm_in_kodi_player() -> bool:
+    """Return whether the published music runs in Kodi's own player."""
+
+    return xbmcgui.Window(SHARED_WINDOW_ID).getProperty(VGM_KODI_PLAYER_PROPERTY) == "true"
 
 
 def send_vgm_action(action: str) -> None:

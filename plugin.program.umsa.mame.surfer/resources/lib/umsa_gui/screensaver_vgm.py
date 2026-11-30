@@ -150,10 +150,13 @@ def show_vgm_info(ctx, message):
     """Publish VGM info to the shared window and to this window's label.
 
     The shared text is always published: the screensaver has its own switch
-    for its music line.
+    for its music line. A tune in Kodi's player is flagged, because a
+    screensaver video would end it.
     """
 
-    publish_vgm_info(message, show=True)
+    session = ctx.services.music_session
+    kodi_player = session is not None and session.active and not session.process_active
+    publish_vgm_info(message, show=True, kodi_player=kodi_player)
     try:
         control = ctx.view.getControl(MUSIC_INFO)
         control.setLabel(message)

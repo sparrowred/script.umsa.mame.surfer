@@ -27,6 +27,9 @@ EMULATOR_RUNNING_PROPERTY = "UMSA.Emulator.Running"
 FRONTEND_RUNNING_PROPERTY = "UMSA.Frontend.Running"
 VGM_INFO_PROPERTY = "UMSA.VGM.Info"
 VGM_PLAYING_PROPERTY = "UMSA.VGM.Playing"
+# Set while the music runs in Kodi's own player (an audiodecoder add-on): a
+# video would end it. Stays set between two tracks, unlike Player.HasAudio.
+VGM_KODI_PLAYER_PROPERTY = "UMSA.VGM.KodiPlayer"
 
 VGM_ACTION_VOLUME_UP = "volume_up"
 VGM_ACTION_VOLUME_DOWN = "volume_down"

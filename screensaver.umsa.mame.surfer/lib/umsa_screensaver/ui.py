@@ -23,6 +23,7 @@ from umsa_core_kodi import (
     send_vgm_action,
     set_screensaver_manual,
     vgm_active,
+    vgm_in_kodi_player,
 )
 
 from . import (
@@ -110,6 +111,16 @@ def notify_user(message):
     """Show a screensaver notification with the add-on heading."""
     xbmcgui.Dialog().notification(
         tr(S.NOTIFICATION_HEADING), message, xbmcgui.NOTIFICATION_INFO, 3000)
+
+
+def _kodi_music_plays(player):
+    """Return whether music plays in Kodi's player, which a video would end.
+
+    Between two tracks of the frontend's music in Kodi's player
+    ``isPlayingAudio`` is briefly ``False``; the shared flag covers that gap.
+    """
+
+    return player.isPlayingAudio() or vgm_in_kodi_player()
 
 
 class Overlay(xbmcgui.WindowXMLDialog):
@@ -692,7 +703,7 @@ class Saver(xbmcgui.WindowXMLDialog):
         track plays on under muted videos; videos with sound would stop it.
         """
 
-        if self.parent.player.isPlayingAudio():
+        if _kodi_music_plays(self.parent.player):
             return False
         return self.videos_muted() or not vgm_active()
 
@@ -991,7 +1002,7 @@ class Monitor(xbmc.Monitor):
         candidates = list(configured)
         if MODE_VIDEOS not in candidates:
             return candidates
-        audio = self.player.isPlayingAudio()
+        audio = _kodi_music_plays(self.player)
         if not (audio or vgm_active()):
             return candidates
         if not audio and self.saver.videos_muted(rotating):

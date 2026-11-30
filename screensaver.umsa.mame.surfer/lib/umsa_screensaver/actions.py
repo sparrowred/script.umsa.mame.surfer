@@ -1,8 +1,10 @@
 """Kodi action dispatch of the screensaver window.
 
-The context menu hands the shown software to the frontend, the video mode
-advances the playlist and the image modes forward volume/next/stop/favourite
-to a running VGM; without one, next-item asks the frontend to start random VGM.
+The context menu hands the shown software to the frontend. The image modes
+forward volume/next/stop/favourite to a running VGM; without one, next-item
+asks the frontend to start random VGM. The video mode advances the playlist;
+under a running VGM (muted videos) only the right key does, the other player
+keys go to the VGM like in the image modes.
 """
 
 from umsa_core.window_properties import (
@@ -68,13 +70,44 @@ def _send_vgm_action(saver, action_id, kodi, send_vgm_action):
     return True
 
 
+def _handle_video_action(saver, action_id, kodi, vgm_active, send_vgm_action):
+    """Dispatch an action of the video mode."""
+
+    if action_id in ACTION_MOVEMENT_RIGHT or (
+            action_id in ACTION_PLAY_NEXTITEM and not vgm_active()):
+        if not saver.add_video_to_playlist():
+            saver.request_video_fallback()
+            return
+        saver.parent.player.playnext()
+    elif action_id in ACTION_CONTEXT:
+        s_id = video_playlist.read_software_id(saver.parent.player.getVideoInfoTag())
+        if s_id is None:
+            kodi.log("UMSA SSaver: no software id for video context", kodi.LOGWARNING)
+        saver.open_software(s_id)
+        saver.shutdown_video_mode()
+        saver.running = MODE_NONE
+        saver.close()
+    elif vgm_active() and _send_vgm_action(saver, action_id, kodi, send_vgm_action):
+        # The monitor keeps the video mode alive anyway; a flag left set would
+        # swallow the next real wake-up after a switch to an image mode.
+        saver.parent.vgmaction = False
+    elif action_id in (ACTION_VOLUME_UP, ACTION_VOLUME_DOWN):
+        # A volume change does not end the saver.
+        pass
+    else:
+        saver.shutdown_video_mode()
+        saver.running = MODE_NONE
+        saver.close()
+
+
 def handle_action(saver, action, kodi, vgm_active, send_vgm_action,
                   can_start_vgm=lambda: False):
     """Dispatch an action of the screensaver window.
 
     ``vgm_active`` tells whether a VGM track runs, ``send_vgm_action``
     forwards a command to it, ``can_start_vgm`` whether the frontend can
-    start the random VGM playback.
+    start the random VGM playback. In the video mode next-item skips the
+    video only without a VGM; the right key always does.
     """
 
     kodi.log(f"UMSA SSaver: onAction {saver.running}", kodi.LOGDEBUG)
@@ -88,26 +121,7 @@ def handle_action(saver, action, kodi, vgm_active, send_vgm_action,
     # The second key after Kodi's wake-up arrived; it decides alone.
     saver.wake_deadline = None
     if saver.running == MODE_VIDEOS:
-        if action.getId() in ACTION_PLAY_NEXTITEM+ACTION_MOVEMENT_RIGHT:
-            if not saver.add_video_to_playlist():
-                saver.request_video_fallback()
-                return
-            saver.parent.player.playnext()
-        elif action.getId() in ACTION_CONTEXT:
-            s_id = video_playlist.read_software_id(saver.parent.player.getVideoInfoTag())
-            if s_id is None:
-                kodi.log("UMSA SSaver: no software id for video context", kodi.LOGWARNING)
-            saver.open_software(s_id)
-            saver.shutdown_video_mode()
-            saver.running = MODE_NONE
-            saver.close()
-        elif action.getId() in (ACTION_VOLUME_UP, ACTION_VOLUME_DOWN):
-            # A volume change does not end the saver.
-            pass
-        else:
-            saver.shutdown_video_mode()
-            saver.running = MODE_NONE
-            saver.close()
+        _handle_video_action(saver, action.getId(), kodi, vgm_active, send_vgm_action)
     elif saver.running in IMAGE_MODES:
         if action.getId() in ACTION_CONTEXT:
             saver.open_software(saver.current_software_id)
