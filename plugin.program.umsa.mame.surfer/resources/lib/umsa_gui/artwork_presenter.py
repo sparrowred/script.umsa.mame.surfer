@@ -168,6 +168,9 @@ def create_artworklist(ctx):
     man = 0
     other = 0
     sidplay = optional_plugins.sid_playable(ctx.settings)
+    ctx.software.panel_snap = None
+    snap_of_actset = False
+    actset_id = (ctx.software.actset or {}).get('id')
 
     for machine in ctx.software.info:
         for set_info in machine:
@@ -191,6 +194,12 @@ def create_artworklist(ctx):
                     filename = resolve_artwork_path(
                         art, set_info, ctx.settings.artwork_source_roots(),
                         archive_cache=ctx.services.archive_cache)
+                # the game list previews this very URL, which Kodi has cached by now
+                if (art['type'] == 'snap' and filename and not snap_of_actset
+                        and (ctx.software.panel_snap is None
+                             or set_info['id'] == actset_id)):
+                    ctx.software.panel_snap = (set_info.get('software_id'), filename)
+                    snap_of_actset = set_info['id'] == actset_id
                 if art_category == 'right':
                     list_item = xbmcgui.ListItem(offscreen=True)
                     list_item.setLabel("{}: {} ({})".format(

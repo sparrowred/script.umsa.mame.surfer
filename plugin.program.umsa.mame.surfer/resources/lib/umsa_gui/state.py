@@ -71,6 +71,8 @@ class SoftwareState:
         vidman: Number of ``(videos, manuals)`` the media list shows.
         media_other: Number of further entries the media list shows (soundtracks,
             extras, the eXoDOS YouTube video).
+        panel_snap: ``(software_id, url)`` of the snap the artwork panel shows
+            first (a set of the selected set preferred), ``None`` without one.
         vgms: The vgmplay sets of the software; ``vgm_titles`` holds their titles,
             ``vgm_ids`` their set ids.
         spcs: The ``snes_spcsets`` sets of the software (``None`` without one);
@@ -92,6 +94,7 @@ class SoftwareState:
     played: object = None
     vidman: object = None
     media_other: int = 0
+    panel_snap: object = None
     vgms: object = None
     vgm_titles: dict = field(default_factory=dict)
     vgm_ids: dict = field(default_factory=dict)

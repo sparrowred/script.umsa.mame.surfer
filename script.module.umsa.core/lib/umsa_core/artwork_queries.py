@@ -294,12 +294,16 @@ class ArtworkQueries:
             'gb64': nonmame.get('gb64', ''),
         }
 
-    def get_artwork_by_software_id(self, software_id, artwork, source_roots=None):
+    def get_artwork_by_software_id(
+            self, software_id, artwork, source_roots=None, resolve_snap=True):
         """Return ``[art_path, machines]`` for a software.
 
-        ``art_path`` is the resolved path of a random artwork of type
-        ``artwork`` (``''`` if none), ``machines`` a comma-separated list of
-        machine abbreviations.
+        ``art_path`` is the resolved path of the first artwork of type
+        ``artwork`` (single files before archive members; ``''`` if none),
+        ``machines`` a comma-separated list of machine abbreviations. The
+        choice is stable, so Kodi's texture cache serves it again. With
+        ``resolve_snap=False`` the artwork is neither queried nor resolved
+        and ``art_path`` is ``''``.
         """
 
         all_machines = [
@@ -309,19 +313,23 @@ class ArtworkQueries:
                 (software_id,)
             ).fetchall()]
 
-        snap_info = self._execute(
-            "SELECT sets.name, swl.name as swl_name, \
-                   art.source, art.root_key, art.scan_unit, \
-                   art.type, art.extension, art.relative_path, \
-                   art.archive_member \
-             FROM sets, swl, art.art_set art \
-             WHERE sets.softwarelink_id = ? \
-             AND swl.id = sets.swllink_id \
-             AND art.id = sets.id \
-             AND art.type = ? \
-             ORDER BY RANDOM() LIMIT 1",
-            (software_id, artwork)
-        ).fetchone()
+        snap_info = None
+        if resolve_snap:
+            snap_info = self._execute(
+                "SELECT sets.name, swl.name as swl_name, \
+                       art.source, art.root_key, art.scan_unit, \
+                       art.type, art.extension, art.relative_path, \
+                       art.archive_member \
+                 FROM sets, swl, art.art_set art \
+                 WHERE sets.softwarelink_id = ? \
+                 AND swl.id = sets.swllink_id \
+                 AND art.id = sets.id \
+                 AND art.type = ? \
+                 ORDER BY (art.archive_member IS NOT NULL AND art.archive_member <> ''), \
+                          art.relative_path, art.archive_member, sets.name \
+                 LIMIT 1",
+                (software_id, artwork)
+            ).fetchone()
 
         art_path = ''
         if snap_info:

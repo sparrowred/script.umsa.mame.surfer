@@ -731,7 +731,7 @@
         <posy>780</posy>
         <width>300</width>
         <height>210</height>
-        <texture>$INFO[Container(4007).ListItem.Icon]</texture>
+        <texture background="true">$INFO[Container(4007).ListItem.Icon]</texture>
         <visible>ControlGroup(407).HasFocus</visible>
         <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out">VisibleChange</animation>
       </control>

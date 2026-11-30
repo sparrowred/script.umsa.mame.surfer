@@ -485,8 +485,17 @@ def gamelist_move(ctx, pos=None, force=False):
             xbmc.log(f"UMSA gui: gamelist_move: pos {pos}: text already there = return")
         return
     xbmc.log(f"UMSA gui: gamelist_move: pos {pos}: db fetch snap, machines for {gamelist_id}")
+    # the panel of the loaded software shows a snap already: same URL, so
+    # Kodi's texture cache has it
+    panel_snap = ctx.software.panel_snap
+    panel_url = ''
+    if panel_snap and str(panel_snap[0]) == gamelist_id:
+        panel_url = panel_snap[1]
     snap = ctx.services.ggdb.art_queries.get_artwork_by_software_id(
-        gamelist_id, 'snap', ctx.settings.artwork_source_roots())
+        gamelist_id, 'snap', ctx.settings.artwork_source_roots(),
+        not panel_url)
+    if panel_url:
+        snap = [panel_url, snap[1]]
     if snap[0]:
         gamelist_item.setArt({'icon': snap[0]})
         gamelist_item.setProperty('snap', snap[0])
