@@ -124,7 +124,7 @@ def create_gui_element_from_snap(set_info, image, art_type='unset'):
     else:
         art = art_type
 
-    list_item = xbmcgui.ListItem()
+    list_item = xbmcgui.ListItem(offscreen=True)
     list_item.setLabel("{}: {} ({})".format(
         art, set_info['detail'], set_info['swl_name']))
     list_item.setArt({'icon': image})
@@ -192,7 +192,7 @@ def create_artworklist(ctx):
                         art, set_info, ctx.settings.artwork_source_roots(),
                         archive_cache=ctx.services.archive_cache)
                 if art_category == 'right':
-                    list_item = xbmcgui.ListItem()
+                    list_item = xbmcgui.ListItem(offscreen=True)
                     list_item.setLabel("{}: {} ({})".format(
                         art['type'], set_info['detail'], set_info['swl_name']))
                     list_item.setProperty('detail', "{}: {} {}".format(
@@ -263,6 +263,26 @@ def refresh_played(ctx):
     show_artwork(ctx, 'set')
 
 
+def _fill_image_list(control, items):
+    """Fill an image list with ``items`` numbered ``(n/total)``, or one disabled entry.
+
+    The items are kept in the set info and shown again on every machine or
+    set move. They are created offscreen, so a label must only change while
+    no list shows them: the list is reset first.
+    """
+
+    control.reset()
+    if not items:
+        placeholder = xbmcgui.ListItem(offscreen=True)
+        placeholder.setProperty('NotEnabled', '1')
+        control.addItem(placeholder)
+        return
+    total = len(items)
+    for count, item in enumerate(items, start=1):
+        item.setLabel(f"{item.getProperty('detail')} ({count}/{total})")
+    control.addItems(items)
+
+
 def show_artwork(ctx, howmuch='all'):
     """Show the artwork of the current set."""
 
@@ -282,46 +302,8 @@ def show_artwork(ctx, howmuch='all'):
                 rlist += i['right_pics']
                 llist += i['left_pics'] + i['localsnaps']
 
-    if len(rlist) > 0:
-
-        count = 1
-        list_items = []
-        for i in rlist:
-            i.setLabel("{} ({}/{})".format(
-                i.getProperty('detail'), count, len(rlist)))
-            list_items.append(i)
-            count += 1
-        ctx.view.getControl(IMAGE_BIG_LIST).reset()
-        ctx.view.getControl(IMAGE_BIG_LIST).addItems(list_items)
-
-    else:
-        list_item = xbmcgui.ListItem()
-        list_item.setProperty('NotEnabled', '1')
-        ctx.view.getControl(IMAGE_BIG_LIST).reset()
-        ctx.view.getControl(IMAGE_BIG_LIST).addItem(list_item)
-
-    if len(llist) > 0:
-
-        count = 1
-        list_items = []
-        for i in llist:
-            i.setLabel(
-                "{} ({}/{})".format(
-                    i.getProperty('detail'),
-                    count,
-                    len(llist)
-                )
-            )
-            list_items.append(i)
-            count += 1
-        ctx.view.getControl(IMAGE_LIST).reset()
-        ctx.view.getControl(IMAGE_LIST).addItems(list_items)
-
-    else:
-        list_item = xbmcgui.ListItem()
-        list_item.setProperty('NotEnabled', '1')
-        ctx.view.getControl(IMAGE_LIST).reset()
-        ctx.view.getControl(IMAGE_LIST).addItem(list_item)
+    _fill_image_list(ctx.view.getControl(IMAGE_BIG_LIST), rlist)
+    _fill_image_list(ctx.view.getControl(IMAGE_LIST), llist)
 
     if show_text(ctx):
         menu.build_main_menu(ctx.menu)
@@ -356,19 +338,19 @@ def show_text(ctx):
             if k == DAT_HISTORY:
                 moretext = stattext
 
-            list_item = xbmcgui.ListItem()
+            list_item = xbmcgui.ListItem(offscreen=True)
             list_item.setLabel(k)
             list_item.setProperty('text', moretext + kodi_text(set_dat[k]))
             list_items.append(list_item)
 
     if len(list_items) == 0:
-        list_item = xbmcgui.ListItem()
+        list_item = xbmcgui.ListItem(offscreen=True)
         list_item.setLabel(tr(S.NO_INFO))
         list_item.setProperty(TEXTLIST_KEY_PROPERTY, TEXTLIST_KEY_NO_INFO)
         list_item.setProperty('text', stattext)
         list_items.append(list_item)
 
-    list_item = xbmcgui.ListItem()
+    list_item = xbmcgui.ListItem(offscreen=True)
     list_item.setLabel(tr(S.TEXTLIST_STATUS))
     list_item.setProperty(TEXTLIST_KEY_PROPERTY, TEXTLIST_KEY_STATUS)
     list_item.setProperty('text', status_text(ctx))

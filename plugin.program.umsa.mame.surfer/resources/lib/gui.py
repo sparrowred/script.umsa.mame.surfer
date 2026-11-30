@@ -407,7 +407,7 @@ class UMSA(xbmcgui.WindowXML):
             filter_ui.refresh_category_list(self.ctx.filter_ui)
         self.getControl(FILTER_OPTIONS).reset()
         self.getControl(FILTER_OPTIONS).addItems([
-            xbmcgui.ListItem(tr(string_id), key)
+            xbmcgui.ListItem(tr(string_id), key, offscreen=True)
             for key, string_id in (
                 (FILTER_OPTION_ALL, S.FILTER_OPTION_ALL),
                 (FILTER_OPTION_NONE, S.FILTER_OPTION_NONE),

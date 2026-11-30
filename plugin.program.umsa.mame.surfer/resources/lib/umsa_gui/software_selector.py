@@ -86,47 +86,40 @@ class SoftwareCtx:
 def fill_set_list(ctx, pos):
     """Fill the set list for the machine at position ``pos``."""
 
-    ctx.view.getControl(SET_LIST).reset()
-    length = len(ctx.software.info[pos])
+    control = ctx.view.getControl(SET_LIST)
+    control.reset()
+    sets = ctx.software.info[pos]
+    length = len(sets)
     set_list_items = []
-    for count, i in enumerate(ctx.software.info[pos], start=1):
-        gamename, gamedetail = split_gamename(i['gamename'])
+    for count, set_info in enumerate(sets, start=1):
+        gamename, gamedetail = split_gamename(set_info['gamename'])
 
         label = ""
-        list_item = xbmcgui.ListItem()
-
-        if i['category'] != 'Not Classified' or i['nplayers'] != '???':
+        if set_info['category'] != 'Not Classified' or set_info['nplayers'] != '???':
             if gamedetail:
-                label = "{} - {}, {}".format(
-                    gamedetail, i['category'], i['nplayers']
-                )
+                label = f"{gamedetail} - {set_info['category']}, {set_info['nplayers']}"
             else:
-                label = "{}, {}".format(
-                    i['category'], i['nplayers']
-                )
+                label = f"{set_info['category']}, {set_info['nplayers']}"
         elif gamedetail:
-            label = f'{gamedetail}'
+            label = gamedetail
 
-        if i['swl_name'] != 'mame':
-            label = f'{label} ({i["swl_name"]})'
-
-        clone = ''
-        if i['clone']:
-            clone = '*'
+        if set_info['swl_name'] != 'mame':
+            label = f"{label} ({set_info['swl_name']})"
 
         if length > 1:
+            clone = '*' if set_info['clone'] else ''
             label = f'{label} ({clone}{count:d}/{length:d})'
 
-        list_item.setLabel(label)
-
+        # offscreen: the item is shown only by addItems, so setting its
+        # label and properties needs no GUI lock
+        list_item = xbmcgui.ListItem(label, offscreen=True)
         list_item.setProperty('Titel', gamename)
-        list_item.setProperty('Year', i['year'])
-        list_item.setProperty('Maker', i['publisher'])
-        list_item.setProperty('Machine', i['machine_label'])
-
+        list_item.setProperty('Year', set_info['year'])
+        list_item.setProperty('Maker', set_info['publisher'])
+        list_item.setProperty('Machine', set_info['machine_label'])
         set_list_items.append(list_item)
 
-    ctx.view.getControl(SET_LIST).addItems(set_list_items)
+    control.addItems(set_list_items)
 
 
 def forget_ended_video(software, player):
@@ -142,29 +135,25 @@ def forget_ended_video(software, player):
     return playing
 
 
-def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0915 - selection dialog flow with many branches
-    """Get all machines and sets for a software and fill skin.
+def select_software(ctx, software_id, set_id=None):
+    """Load all machines and sets of a software and fill the skin.
 
     ``set_id`` (search result) selects that set instead of the latest played
     one; a requested ``vgmplay`` set that ``vgm_show_machine_list`` hides
-    falls back to the first visible set.
+    falls back to the first visible set. Text, machines and pictures are
+    shown before the automatic video or intro VGM starts, as resolving the
+    video may cost file access on a share.
 
     Returns ``True`` when the software was displayed and ``False`` when
     the display failed, so history-adding callers can avoid phantom
     entries.
     """
 
-    time1 = time.time()
+    started = time.monotonic()
     xbmc.log(f"UMSA gui: select_software: id = {software_id}")
     # a copy started for an earlier selection must not start its video
     ctx.software.video_generation += 1
-
-    video_playing = forget_ended_video(ctx.software, ctx.services.player)
-    if ctx.settings.playvideo and video_playing and not ctx.software.already_playing:
-        ctx.services.player.stop()
-    elif ctx.services.emulation.playintrovgm:
-        ctx.services.emulation.playintrovgm = False
-        ctx.services.emulation.send_vgmaction(b'exit')
+    _stop_previous_media(ctx)
 
     # Without a set id all sets of the software are loaded.
     if set_id is None:
@@ -172,13 +161,9 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
     else:
         details = ctx.services.ggdb.software.get_all_for_software(
             software_id, set_id=set_id)
-    (all_info,
-     pos_machine,
-     pos_set,
-     ctx.software.all_dat,
-     ctx.software.all_art) = details
+    all_info, pos_machine, pos_set, ctx.software.all_dat, ctx.software.all_art = details
 
-    if len(all_info) == 0:
+    if not all_info:
         xbmc.log(f"UMSA gui: select_software: ERROR: software id={software_id}", xbmc.LOGERROR)
         ctx.services.dialog.notification(
             tr(S.SELECT_SOFTWARE), tr(S.SOFTWARE_BROKEN, software_id),
@@ -189,158 +174,169 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
     for control_id in (TEXTLIST, IMAGE_BIG_LIST, IMAGE_LIST, SYSTEM_WRAPLIST):
         ctx.view.getControl(control_id).reset()
 
-    ctx.software.info = all_info
+    info, pos_machine, pos_set = _visible_machines(
+        all_info, pos_machine, pos_set, ctx.settings.vgm_show_machine_list)
+    ctx.software.info = info
     ctx.software.software_id = software_id
-    if not ctx.settings.vgm_show_machine_list:
-        selected_set = ctx.software.info[pos_machine][pos_set]
-        visible_info = []
-        visible_selection = None
-        for machine in ctx.software.info:
-            visible_sets = [
-                set_info for set_info in machine
-                if set_info['swl_name'] != 'vgmplay'
-            ]
-            if visible_sets:
-                if selected_set in visible_sets:
-                    visible_selection = (len(visible_info), visible_sets.index(selected_set))
-                visible_info.append(visible_sets)
-        # Fallback: a software with only vgmplay sets keeps showing them
-        # (ctx.software.info and the selected position stay untouched).
-        if visible_info:
-            ctx.software.info = visible_info
-            if visible_selection is None:
-                pos_machine, pos_set = 0, 0
-            else:
-                pos_machine, pos_set = visible_selection
+    ctx.software.actset = info[pos_machine][pos_set]
 
-    no_machines = len(ctx.software.info)
-    ctx.software.actset = ctx.software.info[pos_machine][pos_set]
     # text first: cabinets, machine pictures and artwork may cost file
     # access on a share
     artwork_presenter.sum_played(ctx.artwork)
     text_shown = artwork_presenter.show_text(ctx.artwork)
+    _fill_machine_list(ctx, pos_machine, pos_set)
+    artwork_presenter.create_artworklist(ctx.artwork)
+    _remember_vgm_sets(ctx.software, all_info)
 
+    artwork_presenter.show_artwork(ctx.artwork)
+    # the main menu counts the media of the artwork list
+    if text_shown:
+        menu.build_main_menu(ctx.menu)
+    _show_labels(ctx, software_id, len(info))
+
+    _start_intro_media(ctx, software_id)
+
+    xbmc.log("UMSA gui: select_software: complete  %0.3f ms"
+             % ((time.monotonic() - started) * 1000.0))
+    return True
+
+
+def _stop_previous_media(ctx):
+    """Stop the automatic video or the intro VGM of the software shown before.
+
+    A video that already played before UMSA started keeps playing.
+    """
+
+    video_playing = forget_ended_video(ctx.software, ctx.services.player)
+    if ctx.settings.playvideo and video_playing and not ctx.software.already_playing:
+        ctx.services.player.stop()
+    elif ctx.services.emulation.playintrovgm:
+        ctx.services.emulation.playintrovgm = False
+        ctx.services.emulation.send_vgmaction(b'exit')
+
+
+def _visible_machines(all_info, pos_machine, pos_set, show_vgm):
+    """Return ``(machines, pos_machine, pos_set)`` without the hidden ``vgmplay`` sets.
+
+    With ``show_vgm`` nothing is hidden. A selected set that is hidden moves
+    the selection to the first visible set; a software with only ``vgmplay``
+    sets keeps showing them.
+    """
+
+    if show_vgm:
+        return all_info, pos_machine, pos_set
+    selected = all_info[pos_machine][pos_set]
+    visible = []
+    selection = (0, 0)
+    for machine in all_info:
+        sets = [set_info for set_info in machine if set_info['swl_name'] != 'vgmplay']
+        if not sets:
+            continue
+        for index, set_info in enumerate(sets):
+            if set_info is selected:
+                selection = (len(visible), index)
+        visible.append(sets)
+    if not visible:
+        return all_info, pos_machine, pos_set
+    return (visible, *selection)
+
+
+# Machine frame per number of machines: width, image, visible separators.
+_MACHINE_FRAMES = {
+    1: (186, "border1.png", 0),
+    2: (369, "border2.png", 1),
+    3: (552, "border3.png", 2),
+}
+_MACHINE_FRAME_MANY = (735, "border4.png", 3)
+_MACHINE_SEPARATORS = (MACHINE_SEP1, MACHINE_SEP2, MACHINE_SEP3)
+_MACHINE_TILE_WIDTH = 180
+# the wraplist shows four tiles; more get the "more" marker
+_MACHINE_TILES_SHOWN = 4
+
+
+def _fill_machine_list(ctx, pos_machine, pos_set):
+    """Fill the set list and the machine wraplist with its frame.
+
+    Every machine tile shows the cabinet of the selected set (the first set
+    of the other machines).
+    """
+
+    machines = ctx.software.info
     # scanned cabinets for the machine wraplist (own artwork before progettosnaps)
     ctx.software.machine_cabinets = ctx.services.ggdb.art_queries.get_machine_cabinets(
-        {machine_set_name(set_info) for machine in ctx.software.info for set_info in machine})
+        {machine_set_name(set_info) for machine in machines for set_info in machine})
 
     fill_set_list(ctx, pos_machine)
     ctx.view.getControl(SET_LIST).selectItem(pos_set)
 
-    list_items = []
-    for count, i in enumerate(ctx.software.info):
-
-        # check if we are at selected machine, to use the correct selected set
-        set_no = 0
-        if pos_machine == count:
-            set_no = pos_set
-
-        list_item = xbmcgui.ListItem()
-        list_item.setArt({'icon': artwork_presenter.get_machine_pic(ctx.artwork, use_set=i[set_no])})
-        list_items.append(list_item)
-
-    ctx.view.getControl(SYSTEM_WRAPLIST).addItems(list_items)
-    ctx.view.getControl(SYSTEM_WRAPLIST).selectItem(pos_machine)
+    tiles = []
+    for index, machine in enumerate(machines):
+        use_set = machine[pos_set if index == pos_machine else 0]
+        tile = xbmcgui.ListItem(offscreen=True)
+        tile.setArt({'icon': artwork_presenter.get_machine_pic(ctx.artwork, use_set=use_set)})
+        tiles.append(tile)
+    wraplist = ctx.view.getControl(SYSTEM_WRAPLIST)
+    wraplist.addItems(tiles)
+    wraplist.selectItem(pos_machine)
     artwork_presenter.mark_machines(ctx.artwork)
 
-    if no_machines == 1:
-        ctx.view.getControl(SYSTEM_BORDER).setWidth(186)
-        ctx.view.getControl(SYSTEM_BORDER).setImage("border1.png")
-        ctx.view.getControl(MACHINE_SEP1).setVisible(False)
-        ctx.view.getControl(MACHINE_SEP2).setVisible(False)
-        ctx.view.getControl(MACHINE_SEP3).setVisible(False)
-    elif no_machines == 2:
-        ctx.view.getControl(SYSTEM_BORDER).setWidth(369)
-        ctx.view.getControl(SYSTEM_BORDER).setImage("border2.png")
-        ctx.view.getControl(MACHINE_SEP1).setVisible(True)
-        ctx.view.getControl(MACHINE_SEP2).setVisible(False)
-        ctx.view.getControl(MACHINE_SEP3).setVisible(False)
-    elif no_machines == 3:
-        ctx.view.getControl(SYSTEM_BORDER).setWidth(552)
-        ctx.view.getControl(SYSTEM_BORDER).setImage("border3.png")
-        ctx.view.getControl(MACHINE_SEP1).setVisible(True)
-        ctx.view.getControl(MACHINE_SEP2).setVisible(True)
-        ctx.view.getControl(MACHINE_SEP3).setVisible(False)
-    else:
-        ctx.view.getControl(SYSTEM_BORDER).setWidth(735)
-        ctx.view.getControl(SYSTEM_BORDER).setImage("border4.png")
-        ctx.view.getControl(MACHINE_SEP1).setVisible(True)
-        ctx.view.getControl(MACHINE_SEP2).setVisible(True)
-        ctx.view.getControl(MACHINE_SEP3).setVisible(True)
+    count = len(machines)
+    width, image, separators = _MACHINE_FRAMES.get(count, _MACHINE_FRAME_MANY)
+    border = ctx.view.getControl(SYSTEM_BORDER)
+    border.setWidth(width)
+    border.setImage(image)
+    for index, control_id in enumerate(_MACHINE_SEPARATORS):
+        ctx.view.getControl(control_id).setVisible(index < separators)
+    # set for every software: history navigation reuses the controls
+    ctx.view.getControl(MACHINE_PLUS).setVisible(count > _MACHINE_TILES_SHOWN)
+    wraplist.setWidth(min(count, _MACHINE_TILES_SHOWN) * _MACHINE_TILE_WIDTH)
 
-    # set width for wraplist; the "more" marker only beyond 4 machines
-    # (set for every software: history navigation reuses the controls)
-    ctx.view.getControl(MACHINE_PLUS).setVisible(no_machines > 4)
-    if no_machines > 4:
-        ctx.view.getControl(SYSTEM_WRAPLIST).setWidth(720)
-    else:
-        ctx.view.getControl(SYSTEM_WRAPLIST).setWidth(no_machines * 180)
 
-    artwork_presenter.create_artworklist(ctx.artwork)
+def _remember_vgm_sets(software, all_info):
+    """Keep the ``vgmplay`` sets of the software, also those hidden from the machine list.
 
-    # Keep database-linked VGM sets available even when hidden from the machine list.
-    # vgm_titles maps the short set name to the title shown in the media list.
-    vgm_titles = {
-        set_info['name']: set_info['gamename']
-        for machine in all_info
-        for set_info in machine
-        if set_info['swl_name'] == 'vgmplay'
-    }
-    ctx.software.vgms = set(vgm_titles) or None
-    ctx.software.vgm_titles = vgm_titles
-    ctx.software.vgm_ids = {
-        set_info['name']: set_info['id']
-        for machine in all_info
-        for set_info in machine
-        if set_info['swl_name'] == 'vgmplay'
-    }
-    xbmc.log(f"UMSA gui: {ctx.software.vgms}", xbmc.LOGDEBUG)
+    ``vgm_titles`` maps the short set name to the title shown in the media
+    list, ``vgm_ids`` to the set id; ``vgms`` is ``None`` without such sets.
+    """
 
-    # Auto-play a video first; the intro VGM is only the fallback.
-    can_start_media = (
-        not ctx.services.player.isPlayingAudio()
-        and not ctx.services.emulation.playvgm
-    )
-    video_selected = False
-    if ctx.settings.playvideo and can_start_media and not ctx.software.already_playing:
-        video = []
-        for j in ctx.software.info:
-            for i in j:
-                if 'video_art' in i:
-                    video.append(
-                        {'label': f"{i['gamename']} ({i['swl_name']})",
-                         'art': i['video_art'],
-                         'set_info': i,
-                         }
-                        )
-        if video:
-            video_rand = choice(video)
-            video_selected = True
-            # only the chosen video is resolved; a copying cache mode serves it
-            # from the cache or copies it in a thread instead
-            if _video_is_copied(ctx.services.archive_cache, video_rand['art']):
-                video_file = _cached_video(ctx, video_rand['art'], video_rand['set_info'])
-                if not video_file:
-                    _copy_video_later(ctx, software_id, video_rand)
-            else:
-                video_file = resolve_artwork_path(
-                    video_rand['art'], video_rand['set_info'],
-                    ctx.settings.artwork_source_roots(),
-                    archive_cache=ctx.services.archive_cache)
-            if video_file and (not ctx.services.player.isPlayingVideo()
-                               or video_file != ctx.services.player.getPlayingFile()):
-                list_item = xbmcgui.ListItem(video_rand['label'])
-                ctx.services.player.play(
-                    video_file,
-                    listitem=list_item,
-                    windowed=True
-                )
-                ctx.software.already_playing = False
+    titles = {}
+    ids = {}
+    for machine in all_info:
+        for set_info in machine:
+            if set_info['swl_name'] == 'vgmplay':
+                titles[set_info['name']] = set_info['gamename']
+                ids[set_info['name']] = set_info['id']
+    software.vgms = set(titles) or None
+    software.vgm_titles = titles
+    software.vgm_ids = ids
+    xbmc.log(f"UMSA gui: {software.vgms}", xbmc.LOGDEBUG)
+
+
+def _show_labels(ctx, software_id, machines):
+    """Show the media and compilation markers and the number of machines."""
+
+    software = ctx.software
+    ctx.view.getControl(MEDIA_LABEL).setVisible(
+        software.vidman != (0, 0) or bool(software.media_other))
+    # 1 = is a compilation, 2 = is on one
+    ctx.view.getControl(COMPILATION_LABEL).setVisible(
+        ctx.services.ggdb.games.check_compilation(software_id) in (1, 2))
+    # number of machines next to the "more" marker, from 6 machines on
+    ctx.view.getControl(MACHINE_COUNT).setLabel(str(machines) if machines >= 6 else '')
+
+
+def _start_intro_media(ctx, software_id):
+    """Start the automatic video, else the intro VGM, unless audio or a VGM plays."""
+
+    if ctx.services.player.isPlayingAudio() or ctx.services.emulation.playvgm:
+        return
+    if (ctx.settings.playvideo and not ctx.software.already_playing
+            and _auto_video(ctx, software_id)):
+        return
 
     intro_duration = ctx.settings.vgm_intro_duration
-    if (can_start_media and not video_selected
-            and not ctx.services.player.isPlayingVideo()
-            and ctx.software.vgms and intro_duration > 0):
+    if (intro_duration > 0 and ctx.software.vgms
+            and not ctx.services.player.isPlayingVideo()):
         play_vgm = choice(tuple(ctx.software.vgms))
         xbmc.log(f'UMSA gui: play intro vgm {play_vgm}')
         # Emulation refuses the start while an earlier playback still ends
@@ -348,30 +344,44 @@ def select_software(ctx, software_id, set_id=None):  # noqa: C901, PLR0912, PLR0
             ctx.services.dialog.notification(tr(S.VGM_INTRO), tr(S.VGM_PLAYING, play_vgm),
                 xbmcgui.NOTIFICATION_INFO, 3000, False)
 
-    artwork_presenter.show_artwork(ctx.artwork)
-    # the main menu counts the media of the artwork list
-    if text_shown:
-        menu.build_main_menu(ctx.menu)
 
-    if ctx.software.vidman == (0, 0) and not ctx.software.media_other:
-        ctx.view.getControl(MEDIA_LABEL).setVisible(False)
-    else:
-        ctx.view.getControl(MEDIA_LABEL).setVisible(True)
-    is_compilation = ctx.services.ggdb.games.check_compilation(ctx.history.last[ctx.history.lastptr])
-    if is_compilation == 2 or is_compilation == 1:  # on a compilation
-        ctx.view.getControl(COMPILATION_LABEL).setVisible(True)
-    else:
-        ctx.view.getControl(COMPILATION_LABEL).setVisible(False)
+def _auto_video(ctx, software_id):
+    """Play a random video of the shown sets; return whether one plays or is on its way.
 
-    xbmc.log("UMSA gui: select_software: set number of machines")
-    # number of machines next to the "more" marker, from 6 machines on
-    if no_machines >= 6:
-        ctx.view.getControl(MACHINE_COUNT).setLabel(str(no_machines))
-    else:
-        ctx.view.getControl(MACHINE_COUNT).setLabel('')
+    ``True`` also when the video plays already or a copying cache mode
+    copies it in a thread first; ``False`` without a video or when the
+    chosen one cannot be resolved, so the intro VGM may play instead.
+    """
 
-    time2 = time.time()
-    xbmc.log("UMSA gui: select_software: complete  %0.3f ms" % ((time2 - time1) * 1000.0))
+    videos = [
+        set_info for machine in ctx.software.info for set_info in machine
+        if 'video_art' in set_info]
+    if not videos:
+        return False
+    set_info = choice(videos)
+    video = {'label': f"{set_info['gamename']} ({set_info['swl_name']})",
+             'art': set_info['video_art'],
+             'set_info': set_info}
+    # only the chosen video is resolved; a copying cache mode serves it
+    # from the cache or copies it in a thread instead
+    if _video_is_copied(ctx.services.archive_cache, video['art']):
+        video_file = _cached_video(ctx, video['art'], set_info)
+        if not video_file:
+            _copy_video_later(ctx, software_id, video)
+            return True
+    else:
+        video_file = resolve_artwork_path(
+            video['art'], set_info, ctx.settings.artwork_source_roots(),
+            archive_cache=ctx.services.archive_cache)
+        if not video_file:
+            xbmc.log(f"UMSA gui: video of set {set_info['id']} cannot be resolved",
+                     xbmc.LOGDEBUG)
+            return False
+
+    player = ctx.services.player
+    if not player.isPlayingVideo() or video_file != player.getPlayingFile():
+        player.play(video_file, listitem=xbmcgui.ListItem(video['label']), windowed=True)
+        ctx.software.already_playing = False
     return True
 
 

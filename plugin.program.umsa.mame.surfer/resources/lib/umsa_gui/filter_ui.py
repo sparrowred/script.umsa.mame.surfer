@@ -73,6 +73,16 @@ def category_label(key):
     return tr(string_id) if string_id else key
 
 
+def _filter_item(label, key):
+    """Return a list item of the filter lists; ``key`` goes to label2.
+
+    Offscreen: it is shown only through ``addItems``, so setting it up needs
+    no GUI lock.
+    """
+
+    return xbmcgui.ListItem(label, key, offscreen=True)
+
+
 def category_list_items(filter_names=()):
     """Return the entries of the filter category list.
 
@@ -87,12 +97,12 @@ def category_list_items(filter_names=()):
     for name in FILTER_CATEGORIES:
         key = name if name in FILTER_CATEGORY_KEYS else ''
         # the separator has no key and shows as it is
-        items.append(xbmcgui.ListItem(category_label(key) if key else name, key))
+        items.append(_filter_item(category_label(key) if key else name, key))
     for name in filter_names[:FILTER_LIST_MAX_SAVED]:
-        items.append(xbmcgui.ListItem(name, FILTER_ITEM_PREFIX + name))
-    items.append(xbmcgui.ListItem(category_label(FILTER_KEY_NEW), FILTER_KEY_NEW))
+        items.append(_filter_item(name, FILTER_ITEM_PREFIX + name))
+    items.append(_filter_item(category_label(FILTER_KEY_NEW), FILTER_KEY_NEW))
     if len(filter_names) > FILTER_LIST_MAX_SAVED:
-        items.append(xbmcgui.ListItem(category_label(FILTER_KEY_MORE), FILTER_KEY_MORE))
+        items.append(_filter_item(category_label(FILTER_KEY_MORE), FILTER_KEY_MORE))
     return items
 
 
@@ -442,11 +452,11 @@ def set_filter_content(ctx, cat, update=None, focus_lists=True):
 
     lists = build_filter_lists(ctx.filters.filter_lists, cat, ctx.services.ggdb.games)
     active = [
-        xbmcgui.ListItem(f"{entry['name']} ({entry['count']})", entry['id'])
+        _filter_item(f"{entry['name']} ({entry['count']})", entry['id'])
         for entry in lists['active']
     ]
     inactive = [
-        xbmcgui.ListItem(f"{entry['name']} ({entry['count']})", entry['id'])
+        _filter_item(f"{entry['name']} ({entry['count']})", entry['id'])
         for entry in lists['inactive']
     ]
 

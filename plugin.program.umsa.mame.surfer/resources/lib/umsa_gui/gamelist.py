@@ -117,7 +117,7 @@ def list_items(rows):
         if not row:
             xbmc.log(f"UMSA gui: list_items: broken row: {row}", xbmc.LOGERROR)
             continue
-        item = xbmcgui.ListItem(row['name'], str(row['id']))
+        item = xbmcgui.ListItem(row['name'], str(row['id']), offscreen=True)
         if 'year' in row:
             # the skin shows year and maker as ListItem.Writer / ListItem.Studio
             tag = item.getVideoInfoTag()
@@ -393,7 +393,8 @@ def popup_gamelist(ctx, gamelist, label, pos=0, sort=None, options=None,  # noqa
     ctx.view.getControl(GAME_LIST_OPTIONS).reset()
     if options:
         ctx.view.getControl(GAME_LIST_OPTIONS).addItems(
-            [xbmcgui.ListItem(option_label(option), option) for option in options])
+            [xbmcgui.ListItem(option_label(option), option, offscreen=True)
+             for option in options])
     ctx.view.getControl(GAME_LIST_SORT).reset()
     if sort:
         ctx.view.getControl(GAME_LIST_SORT).addItems(sort)
