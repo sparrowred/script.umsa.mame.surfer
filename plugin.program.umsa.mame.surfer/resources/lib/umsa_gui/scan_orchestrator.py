@@ -4,7 +4,6 @@ The heavy work is done by the Core helpers; this module drives the progress
 dialogs and the database re-connect.
 """
 
-import os
 import traceback
 from dataclasses import dataclass
 
@@ -210,7 +209,7 @@ def update(ctx, what, core_data_paths):  # noqa: C901, PLR0915 - one branch per 
             'exo': ('exodos', scans.exodos),
             'gb64': ('gb64', scans.gb64),
             'art': ('artwork', lambda: scans.artwork(
-                [ctx.settings.progettosnaps, ctx.settings.own_artwork], listdir=os.listdir)),
+                [ctx.settings.progettosnaps, ctx.settings.own_artwork])),
         }
         scan_name, scan = runs[what]
 
