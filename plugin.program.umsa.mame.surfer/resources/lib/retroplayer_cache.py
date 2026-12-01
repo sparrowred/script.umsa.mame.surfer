@@ -1,9 +1,7 @@
 """Kodi RetroPlayer launch: find the ROM, prepare the file to play, start.
 
-Software lists UMSA has to rebuild (``rom_finder.EXTENSIONS``) and Gamebase64
-archives are always extracted into the ROM temp folder; everything else is
-played from its original path, or from a copy in the cache when the setting
-``rom_cache`` is on (``umsa_core.rom_cache``).
+ZIPs are extracted except for MAME arcade and eXoDOS. Other files play from
+their original path, or from a copy in the cache when ``rom_cache`` is on.
 """
 
 import os
@@ -18,7 +16,7 @@ from umsa_core import ShutdownRequested
 from umsa_core.emulator_choice import RETROPLAYER_EMULATOR
 from umsa_core.emurun import new_emurun
 from umsa_core.rom_cache import CacheCopyCancelled, cache_archives
-from umsa_core.rom_finder import EXTENSIONS, NONMAME
+from umsa_core.rom_finder import NONMAME
 from umsa_gui import error_notify
 from umsa_gui import strings as S
 from umsa_gui.strings import tr
@@ -129,9 +127,9 @@ def game_client_usable(game_client):
 
 
 def needs_extraction(swl_name):
-    """True when RetroPlayer cannot play the archive of the software list."""
+    """Return whether ZIPs for this software list need extraction."""
 
-    return swl_name in EXTENSIONS or swl_name.startswith('gb64_')
+    return swl_name not in ('mame', 'exodos')
 
 
 def _close(ctx):
@@ -168,7 +166,8 @@ def prepare_playfile(ctx):
     if not zips and not chds:
         return None
 
-    if zips and needs_extraction(swl_name):
+    if (zips and os.path.splitext(zips[0])[1].lower() == '.zip'
+            and needs_extraction(swl_name)):
         emurun.folder = ctx.cache_layout.extract_dir(
             swl_name, emurun.set_name, emurun.source)
         error = ctx.emulation.extract_rom()

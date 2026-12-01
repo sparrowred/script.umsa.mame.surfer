@@ -1,8 +1,9 @@
 """Default emulator per set, software list or MAME source.
 
 A click starts the stored default (``current_default``). After a successful
-run longer than a minute the user is asked whether the used emulator becomes
-the default (``offer_default``); that is the only place that writes a default.
+run longer than a minute the user may be asked whether the used emulator
+becomes the default (``offer_default``), unless it is already the automatic
+RetroPlayer fallback; this is the only place that writes a default.
 """
 
 import traceback
@@ -87,7 +88,11 @@ def offer_default(ctx, emu_infos, seconds, ok):
     means "No". A failed write is reported to the user and logged.
     """
 
-    current = current_default(ctx)[0]
+    current, scope = current_default(ctx)
+    if (scope is None
+            and current.get('exe') == emulator_choice.RETROPLAYER_EMULATOR['exe']
+            and emu_infos.get('exe') == emulator_choice.RETROPLAYER_EMULATOR['exe']):
+        return
     if not emulator_choice.should_offer(
             emulator_choice.emulator_key(emu_infos),
             emulator_choice.emulator_key(current), seconds, ok):
