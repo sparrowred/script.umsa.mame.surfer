@@ -153,7 +153,22 @@ def get_archive_cache(settings: Optional[SharedSettings] = None) -> ArchiveCache
     return ArchiveCache(
         xbmcvfs.translatePath(MEDIA_CACHE_DIR), settings.media_cache_mb * 2**20,
         kodi_reads_zip64=kodi_major_version() >= FIRST_KODI_WITH_ZIP64,
-        mode=settings.media_cache_mode)
+        mode=settings.media_cache_mode, publish=_publish_through_kodi)
+
+
+def _publish_through_kodi(part: str, target: str) -> None:
+    """Move a finished cache file to ``target`` through Kodi's VFS, else with ``os.replace``.
+
+    Raises:
+        OSError: Neither move worked.
+    """
+
+    # Kodi caches the listing of a folder it has read (playing a video from
+    # umsa_media does) and then fails to open any file missing from that
+    # listing; only its own rename adds the new file to it. A rename onto an
+    # existing file can fail on Windows: os.replace overwrites.
+    if not xbmcvfs.rename(part, target):
+        os.replace(part, target)
 
 
 def kodi_major_version() -> int:

@@ -72,16 +72,23 @@ class ArchiveCache:
     archives through ``zip://`` (Kodi 22 and later); ``mode`` is one of the
     ``MEDIA_CACHE_*`` values and tells the artwork resolver what to serve from
     the cache.
+
+    ``publish(part, target)`` moves a finished file to its place (default
+    :func:`os.replace`). A Kodi process passes a rename through Kodi's VFS:
+    Kodi caches the listing of a folder it has read (for example when it
+    plays a video from it) and cannot open a file created there behind its
+    back until it restarts.
     """
 
     def __init__(self, cache_dir, max_bytes, keep_recent_s=600, clock=time.time,
-                 kodi_reads_zip64=False, mode=MEDIA_CACHE_NEEDED) -> None:
+                 kodi_reads_zip64=False, mode=MEDIA_CACHE_NEEDED, publish=None) -> None:
         self._cache_dir = cache_dir
         self._max_bytes = max_bytes
         self._keep_recent_s = keep_recent_s
         self._clock = clock
         self._kodi_reads_zip64 = kodi_reads_zip64
         self._mode = mode
+        self._publish = publish if publish is not None else os.replace
         self._lock = threading.Lock()
         self._archives: OrderedDict = OrderedDict()
         self._stat_lock = threading.Lock()
@@ -352,7 +359,7 @@ class ArchiveCache:
         done = False
         try:
             write(part)
-            os.replace(part, target)
+            self._publish(part, target)
             done = True
         finally:
             if not done:
