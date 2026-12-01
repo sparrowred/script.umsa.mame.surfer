@@ -2,19 +2,22 @@
 
 Each unit is inventoried and replaced atomically; the scan is resumable,
 cancellable and retries transient filesystem errors. The host passes its
-dependencies in (importing ``database`` here would be circular).
+dependencies in (importing ``database`` here would be circular). Every run
+that acquires the scan lock writes ``artscan.log`` with its status and duration.
 """
 
 import errno
 import os
 import sqlite3
-import stat
 import threading
+import time
 
 from .artwork import root_key_for_path
 from .artwork_repository import ArtworkRepository
 from .logging import log
 from .scan_coordinator import ScanBusyError, ScanLockContext, scan_coordinator
+from .scan_inventory import PROGRESS_EVERY
+from .scan_log import ScanLog
 from .sqlite import connect_sqlite, connect_sqlite_readonly
 
 # Bounded retry for transient filesystem/network errors while listing artwork
@@ -148,16 +151,16 @@ def _art_list_retry_delay(attempt):
     return delays[-1]
 
 
-def _is_dir(path):
-    """Return ``(is_directory, error)`` for a filesystem entry.
+def _is_dir(entry):
+    """Return ``(is_directory, error)`` for a directory entry.
 
     A failed check returns the error, so callers can report it instead of
-    treating the entry as a file. ``os.path.isdir`` is not used because it
-    swallows access failures and returns ``False``.
+    treating the entry as a file. Following symlinks preserves ``os.stat``
+    behavior; ``DirEntry`` can avoid a separate metadata request.
     """
 
     try:
-        return stat.S_ISDIR(os.stat(path).st_mode), None
+        return entry.is_dir(follow_symlinks=True), None
     except OSError as exc:
         return False, exc
 
@@ -174,17 +177,17 @@ class ArtworkScanner:
             either value keeps it.
         is_cancelled: Optional predicate that returns ``True`` when the host
             wants the scan to stop.
-        listdir: Directory listing callable (default ``os.listdir``).
+        scandir: Directory scan callable (default ``os.scandir``).
         stat: ``stat`` callable for the unit mtime (default ``os.stat``).
     """
 
     def __init__(self, db_paths, initialize_tables, progress=None,
-                 is_cancelled=None, listdir=None, stat=None):
+                 is_cancelled=None, scandir=None, stat=None):
         self._db_paths = db_paths
         self._initialize_tables = initialize_tables
         self._progress = progress
         self._is_cancelled = is_cancelled or (lambda: False)
-        self._listdir = listdir or os.listdir
+        self._scandir = scandir or os.scandir
         self._stat = stat or os.stat
 
     @staticmethod
@@ -284,10 +287,22 @@ class ArtworkScanner:
 
     def scan(self, paths=None, source=None, only_types=None, resume=True,
              cancel_event=None):
-        """Scan artwork folders under the shared scan lock; return the summary.
+        """Scan artwork folders under the shared scan lock.
 
         When another scan holds the lock, return at once with ``busy`` set.
-        See :meth:`_scan_locked` for the arguments and the summary.
+
+        Args:
+            paths: One root or a sequence of roots. Empty entries are skipped
+                without changing the source assigned to later roots.
+            source: Optional source name; by default the first root is
+                ``progettosnaps`` and later roots are ``own_artwork``.
+            only_types: Optional set of artwork types to scan.
+            resume: Skip completed units whose directory mtime is unchanged.
+            cancel_event: Optional event that cancels the scan.
+
+        Returns:
+            Summary of discovered, processed, skipped and inserted units,
+            errors, cancellation, abort, discovery completeness and lock state.
         """
 
         summary = {
@@ -300,6 +315,7 @@ class ArtworkScanner:
             'aborted': False,
             'discovery_incomplete': False,
             'busy': False,
+            'log': None,
         }
 
         try:
@@ -319,419 +335,497 @@ class ArtworkScanner:
         finally:
             lock_ctx.__exit__(None, None, None)
 
-    def _scan_locked(self, paths=None, source=None, only_types=None, resume=True,  # noqa: C901, PLR0912, PLR0915 - resume, retry and abort in one loop
+    def _scan_locked(self, paths=None, source=None, only_types=None, resume=True,
                      cancel_event=None):
-        """Scan ``<root>/<type>/<software_list>/<set>.<ext>`` (MAME: ``<type>/<type>``).
+        """Run the scan after the caller has acquired the shared scan lock."""
 
-        Every ``<type>/<software_list>`` pair is one scan unit. A later scan
-        skips a ``done`` unit only while its directory mtime still matches
-        (equality only, so a skewed share clock does not matter). After a scan
-        that was not cancelled, units of a completely listed root whose
-        directory vanished are deleted.
+        return _ArtworkScanRun(
+            self, paths, source, only_types, resume, cancel_event).execute()
 
-        Each unit is replaced and marked ``done`` in one transaction. A unit
-        whose software list is unknown or whose directory cannot be listed
-        keeps its records and is marked ``error``. File-handle exhaustion
-        (``EMFILE``/``ENFILE`` or the Windows codes) gets one recovery retry,
-        then aborts the scan (``aborted``), keeping committed units; a raising
-        cancellation predicate aborts too.
 
-        Args:
-            paths: A single path or a sequence of paths. An empty entry is
-                skipped without shifting the source of the following roots.
-            source: Artwork source name; default ``progettosnaps`` for the
-                first path and ``own_artwork`` for the rest.
-            only_types: Optional restriction to a set of artwork types.
-            resume: Skip ``done`` units whose mtime still matches; ``False``
-                scans all again.
-            cancel_event: Optional ``threading.Event`` that stops the scan and
-                interrupts retry waits.
+class _ArtworkScanRun:
+    """Run one artwork scan while the caller owns the shared scan lock."""
 
-        Returns:
-            Summary with ``discovered``, ``processed``, ``skipped``,
-            ``inserted``, ``errors``, ``cancelled``, ``aborted`` and
-            ``discovery_incomplete``.
-        """
-
+    def __init__(self, scanner, paths, source, only_types, resume, cancel_event):
+        self._scanner = scanner
         if isinstance(paths, str):
-            path_list = [paths]
+            self._paths = [paths]
         elif paths is None:
-            path_list = []
+            self._paths = []
         else:
-            path_list = list(paths)
-        if cancel_event is None:
-            cancel_event = threading.Event()
+            self._paths = list(paths)
+        self._source = source
+        self._only_types = only_types
+        self._resume = resume
+        self._cancel_event = cancel_event or threading.Event()
+        self._summary = {
+            'discovered': 0,
+            'processed': 0,
+            'skipped': 0,
+            'inserted': 0,
+            'errors': 0,
+            'cancelled': False,
+            'aborted': False,
+            'discovery_incomplete': False,
+            'busy': False,
+            'log': None,
+        }
+        self._units = []
+        self._complete_roots = []
+        self._configured_roots = []
+        self._errors = 0
+        self._discovery_incomplete = False
+        self._aborted = False
+        self._abort_reason = None
+        self._cancelled = False
+        self._total = 0
+        self._last_progress = 0
+        self._db_conn = None
+        self._gdb = None
+        self._dbc = None
+        self._gdbc = None
+        self._repo = None
+        self._started_at = time.monotonic()
+        self._log_written = False
 
-        db_paths = self._db_paths
-        # The connections are opened inside the try block below so the cleanup
-        # in its finally also covers a failure while opening or initialising
-        # them (for example an unreadable umsa.db).
-        db_conn = None
-        gdb = None
-        dbc = None
-        gdbc = None
+    def execute(self):
+        """Open databases, discover and process units, then close resources."""
 
-        listdir = self._listdir
-
-        def listing(path, what):
-            """List a directory, retrying transient errors; ``None`` when it failed.
-
-            A failure is never reported as an empty directory. Raises
-            ``_ArtworkScanResourceError`` when file handles stay exhausted.
-            """
-
-            last_exc = None
-            attempts = 0
-            resource_retried = False
-            max_attempts = _ART_LIST_ATTEMPTS + 1  # room for one recovery retry
-            while attempts < max_attempts:
-                attempts += 1
-                try:
-                    return list(listdir(path))
-                except OSError as exc:
-                    last_exc = exc
-                    kind = _classify_listing_error(exc)
-
-                    if kind == "resource":
-                        # The process/system is out of file handles. One short
-                        # recovery retry, then stop: retrying again would only
-                        # hold the scan at the descriptor limit.
-                        if resource_retried or attempts >= max_attempts:
-                            log(f"UMSA artwork scan: aborting scan, file handles "
-                                f"still exhausted listing {what} '{path}' "
-                                f"({_format_os_error(exc)})", level='error')
-                            raise _ArtworkScanResourceError(what, path, exc) from exc
-                        resource_retried = True
-                        log(f"UMSA artwork scan: file handles exhausted listing "
-                            f"{what} '{path}' ({_format_os_error(exc)}); single "
-                            f"recovery retry in "
-                            f"{_ART_LIST_RESOURCE_RECOVERY_DELAY:.1f}s",
-                            level='warning')
-                        if cancel_event.wait(_ART_LIST_RESOURCE_RECOVERY_DELAY):
-                            log(f"UMSA artwork scan: cancelled while waiting to "
-                                f"retry listing {what} '{path}'", level='warning')
-                            return None
-                        continue
-
-                    if kind != "transient":
-                        # Missing path, wrong structure or permissions: a retry
-                        # would only delay the inevitable.
-                        break
-
-                    if attempts >= _ART_LIST_ATTEMPTS:
-                        break
-                    delay = _art_list_retry_delay(attempts - 1)
-                    log(f"UMSA artwork scan: transient error listing {what} "
-                        f"'{path}' ({_format_os_error(exc)}); retry "
-                        f"{attempts + 1}/{_ART_LIST_ATTEMPTS} in {delay:.1f}s",
-                        level='warning')
-                    if cancel_event.wait(delay):
-                        log(f"UMSA artwork scan: cancelled while waiting to "
-                            f"retry listing {what} '{path}'", level='warning')
-                        return None
-                except Exception as exc:  # noqa: BLE001 - a folder that cannot be listed is logged and skipped
-                    last_exc = exc
-                    break
-
-            log(f"UMSA artwork scan: cannot list {what} '{path}' "
-                f"({_format_os_error(last_exc)}); skipping", level='warning')
-            return None
-
-        log(f"UMSA artwork scan: start paths={path_list} source={source} resume={resume}")
-
-        # Initialised before the first filesystem access, so an early abort
-        # still produces a summary.
-        errors = 0
-        discovery_incomplete = False
-        aborted = False
-        abort_reason = None
-        total = 0
-        processed = skipped = inserted = 0
-        cancelled = False
-
-        def finish():
-            """Log the scan result and return the summary."""
-
-            self._report(100, None)
-            log(f"UMSA artwork scan: finished units={total} processed={processed} "
-                f"skipped={skipped} inserted={inserted} errors={errors} "
-                f"cancelled={cancelled} aborted={aborted} "
-                f"discovery_incomplete={discovery_incomplete}")
-            if aborted:
-                log(f"UMSA artwork scan: scan aborted early because "
-                    f"{abort_reason or 'the scan could not continue'}; artwork "
-                    "already recorded is kept and the unfinished unit stays "
-                    "eligible for a later retry", level='error')
-            elif discovery_incomplete:
-                log("UMSA artwork scan: discovery was incomplete, some "
-                    "configured paths could not be listed; the scan result is "
-                    "not complete", level='error')
-            elif errors and not cancelled:
-                log(f"UMSA artwork scan: completed with {errors} error(s)",
-                    level='error')
-            return {
-                'discovered': total,
-                'processed': processed,
-                'skipped': skipped,
-                'inserted': inserted,
-                'errors': errors,
-                'cancelled': cancelled,
-                'aborted': aborted,
-                'discovery_incomplete': discovery_incomplete,
-            }
-
+        log(f"UMSA artwork scan: start paths={self._paths} "
+            f"source={self._source} resume={self._resume}")
         try:
-            db_conn = connect_sqlite(
-                db_paths.artwork_db, row_factory=sqlite3.Row)
-            dbc = db_conn.cursor()
-            gdb = connect_sqlite_readonly(db_paths.umsa_db)
-            gdbc = gdb.cursor()
-
-            self._initialize_tables(dbc)
-            db_conn.commit()
-
-            repo = ArtworkRepository(db_conn)
-
+            self._open_databases()
             self._report(0, 'discovering')
-
-            units = []
-            # Roots listed without any error: only their vanished units are
-            # removed after the scan.
-            complete_roots = []
-            # Every configured root, listed or not: rows of other roots of a
-            # source belong to a moved folder.
-            configured_roots = []
-            for idx, path in enumerate(path_list):
-                # The source is positional. An empty path is skipped without
-                # shifting it and never lists the current directory.
-                source_name = source or ('progettosnaps' if idx == 0 else 'own_artwork')
-                if not path:
-                    log(f"UMSA artwork scan: empty path for source "
-                        f"'{source_name}', skipping", level='warning')
-                    continue
-                root_key = root_key_for_path(path)
-                configured_roots.append((source_name, root_key))
-                errors_before_root = errors
-                entries = listing(path, 'root')
-                if entries is None:
-                    # An unreadable root is not an empty root: count it and
-                    # keep the existing records of this source untouched.
-                    errors += 1
-                    discovery_incomplete = True
-                    log(f"UMSA artwork scan: root '{path}' for source "
-                        f"'{source_name}' could not be listed, skipping "
-                        "(existing artwork preserved)", level='error')
-                    continue
-                art_types = []
-                for d in entries:
-                    dpath = os.path.join(path, d)
-                    ok, err = _is_dir(dpath)
-                    if ok:
-                        art_types.append(d)
-                    elif err is not None:
-                        errors += 1
-                        discovery_incomplete = True
-                        log(f"UMSA artwork scan: could not determine whether "
-                            f"'{dpath}' is a directory for source "
-                            f"'{source_name}' ({_format_os_error(err)}); "
-                            "skipping entry", level='warning')
-                art_types.sort()
-                log(f"UMSA artwork scan: root '{path}' source '{source_name}' "
-                    f"key {root_key[:12]} types={art_types}")
-                for art_type in art_types:
-                    if only_types and art_type not in only_types:
-                        continue
-                    if art_type == 'icons':
-                        continue
-                    art_type_path = os.path.join(path, art_type)
-                    entries = listing(art_type_path, art_type)
-                    if entries is None:
-                        errors += 1
-                        discovery_incomplete = True
-                        log(f"UMSA artwork scan: type directory "
-                            f"'{art_type_path}' for source '{source_name}' "
-                            "could not be listed, skipping", level='error')
-                        continue
-                    subdirs = []
-                    for d in sorted(entries):
-                        dpath = os.path.join(art_type_path, d)
-                        ok, err = _is_dir(dpath)
-                        if ok:
-                            subdirs.append(d)
-                        elif err is not None:
-                            errors += 1
-                            discovery_incomplete = True
-                            log(f"UMSA artwork scan: could not determine "
-                                f"whether '{dpath}' is a directory "
-                                f"({_format_os_error(err)}); skipping entry",
-                                level='warning')
-                    if art_type in subdirs:
-                        units.append((source_name, root_key, path,
-                                      f"{art_type}/{art_type}", 'mame', art_type))
-                    for swl in subdirs:
-                        if swl == art_type:
-                            continue
-                        units.append((source_name, root_key, path,
-                                      f"{art_type}/{swl}", swl, art_type))
-
-                if errors == errors_before_root:
-                    complete_roots.append((source_name, root_key))
-
-            total = len(units)
-            log(f"UMSA artwork scan: discovered {total} units")
-
-            # The same software list appears under every artwork type, and a
-            # lookup of its sets reads the whole table: process the units
-            # grouped by software list (stable sort) and keep only the current
-            # list.
-            cached_swl_name = None
-            cached_softlist = (None, {})
-            for i, (src, rkey, rpath, urel, swl_name, atype) in enumerate(
-                    sorted(units, key=lambda unit: unit[4])):
-                if self._cancelled(cancel_event):
-                    cancelled = True
-                    log("UMSA artwork scan: cancelled before unit")
-                    break
-                self._report(int((i / total) * 100) if total else 100, urel)
-
-                # Taken before the listing: added, removed or renamed files
-                # change the directory mtime.
-                unit_path = os.path.join(rpath, urel)
-                dir_mtime = self._unit_mtime(unit_path)
-                if resume and dir_mtime is not None:
-                    status, done_mtime = repo.get_scan_unit_state(src, rkey, urel)
-                    if status == 'done' and done_mtime == dir_mtime:
-                        skipped += 1
-                        continue
-
-                # An unknown software list must never delete the unit's
-                # records or mark it done.
-                if swl_name != cached_swl_name:
-                    cached_softlist = self._load_softlist(gdbc, swl_name)
-                    cached_swl_name = swl_name
-                swl_id, swl_dict = cached_softlist
-                if swl_id is None:
-                    errors += 1
-                    log(f"UMSA artwork scan: software list '{swl_name}' missing "
-                        f"from UMSA database for unit '{urel}' "
-                        f"(source '{src}'), preserving existing artwork",
-                        level='error')
-                    msg = f"software list '{swl_name}' missing"
-                    try:
-                        repo.set_scan_unit_error(src, rkey, urel, msg, db_cursor=dbc)
-                    except Exception as status_exc:  # noqa: BLE001 - error status is best effort; must not mask the original error
-                        log(f"UMSA artwork scan: could not record error status "
-                            f"for unit '{urel}': {status_exc}", level='error')
-                    continue
-
-                # Marked before the inventory, so an interrupted run is found
-                # on resume.
-                try:
-                    repo.set_scan_unit_running(src, rkey, urel, db_cursor=dbc)
-                except Exception as status_exc:  # noqa: BLE001 - running marker is best effort; logged
-                    log(f"UMSA artwork scan: could not mark unit '{urel}' as "
-                        f"running: {status_exc}", level='warning')
-
-                files = listing(unit_path, urel)
-                if files is None:
-                    if self._cancelled(cancel_event):
-                        # Cancellation, not a filesystem failure: stop without
-                        # marking the (not yet refreshed) unit as errored.
-                        cancelled = True
-                        log(f"UMSA artwork scan: cancelled during unit '{urel}'")
-                        break
-                    errors += 1
-                    log(f"UMSA artwork scan: skipping unit '{urel}' "
-                        "(listing failed)", level='error')
-                    try:
-                        repo.set_scan_unit_error(src, rkey, urel, 'listing failed', db_cursor=dbc)
-                    except Exception as status_exc:  # noqa: BLE001 - error status is best effort; must not mask the original error
-                        log(f"UMSA artwork scan: could not record error status "
-                            f"for unit '{urel}': {status_exc}", level='error')
-                    continue
-
-                # No database lock is held while the directory is read.
-                matched_rows = []
-                interrupted = False
-                for f in files:
-                    if self._cancelled(cancel_event):
-                        interrupted = True
-                        break
-                    name, ext = os.path.splitext(f)
-                    ext_clean = ext[1:] if ext.startswith('.') else ext
-                    if not ext_clean:
-                        continue
-                    if name in swl_dict:
-                        matched_rows.append(
-                            (swl_dict[name], src, rkey, urel, atype,
-                             ext_clean, None, None))
-                if interrupted:
-                    cancelled = True
-                    log(f"UMSA artwork scan: cancelled during unit '{urel}'")
-                    break
-
-                try:
-                    repo.replace_scan_unit(src, rkey, urel, matched_rows,
-                                           dir_mtime=dir_mtime)
-                except Exception as exc:  # noqa: BLE001 - failure is logged, counted and recorded; the scan goes on
-                    errors += 1
-                    log(f"UMSA artwork scan: unit '{urel}' failed: {exc}",
-                        level='error')
-                    try:
-                        repo.set_scan_unit_error(src, rkey, urel, str(exc), db_cursor=dbc)
-                    except Exception as status_exc:  # noqa: BLE001 - error status is best effort; must not mask the original error
-                        log(f"UMSA artwork scan: could not record error status "
-                            f"for unit '{urel}': {status_exc}", level='error')
-                    continue
-
-                processed += 1
-                inserted += len(matched_rows)
-                log(f"UMSA artwork scan: [{i + 1}/{total}] {urel} "
-                    f"swl={swl_name} files={len(files)} matched={len(matched_rows)}")
-
-            if not cancelled:
-                self._remove_vanished_units(repo, units, complete_roots, only_types)
-                self._remove_old_roots(repo, configured_roots, complete_roots)
-            return finish()
+            self._discover()
+            self._total = len(self._units)
+            self._summary['discovered'] = self._total
+            log(f"UMSA artwork scan: discovered {self._total} units")
+            self._process_units()
+            self._report(95, 'finalizing artwork')
+            if not self._cancelled:
+                self._scanner._remove_vanished_units(
+                    self._repo, self._units, self._complete_roots,
+                    self._only_types)
+                self._scanner._remove_old_roots(
+                    self._repo, self._configured_roots, self._complete_roots)
+            return self._finish()
         except _ArtworkScanResourceError as exc:
-            aborted = True
-            abort_reason = "the filesystem ran out of file handles"
-            errors += 1
+            self._aborted = True
+            self._abort_reason = "the filesystem ran out of file handles"
+            self._errors += 1
             log(f"UMSA artwork scan: aborted after listing {exc.what} "
                 f"'{exc.path}' failed ({_format_os_error(exc.exc)}); "
                 "completed units kept, unfinished unit not marked done",
                 level='error')
-            return finish()
+            return self._finish()
         except _ArtworkCancellationCheckError as exc:
-            aborted = True
-            abort_reason = "the cancellation predicate failed"
-            errors += 1
+            self._aborted = True
+            self._abort_reason = "the cancellation predicate failed"
+            self._errors += 1
             log(f"UMSA artwork scan: cancellation predicate failed ({exc}); "
                 "aborting without marking the unfinished unit done",
                 level='error')
-            return finish()
+            return self._finish()
         finally:
-            if gdbc is not None:
-                try:
-                    gdbc.close()
-                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
-                    log(f"UMSA artwork scan: could not close UMSA cursor: {exc}",
-                        level='error')
-            if dbc is not None:
-                try:
-                    dbc.close()
-                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
-                    log(f"UMSA artwork scan: could not close artwork cursor: "
-                        f"{exc}", level='error')
-            if gdb is not None:
-                try:
-                    gdb.close()
-                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
-                    log(f"UMSA artwork scan: could not close UMSA connection: "
-                        f"{exc}", level='error')
-            if db_conn is not None:
-                try:
-                    db_conn.close()
-                except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
-                    log(f"UMSA artwork scan: could not close artwork connection: "
-                        f"{exc}", level='error')
+            self._close_databases()
+            if not self._log_written:
+                self._aborted = True
+                self._errors += 1
+                self._finish()
+
+    def _open_databases(self):
+        """Open and initialize the artwork and UMSA databases."""
+
+        db_paths = self._scanner._db_paths
+        self._db_conn = connect_sqlite(
+            db_paths.artwork_db, row_factory=sqlite3.Row)
+        self._dbc = self._db_conn.cursor()
+        self._gdb = connect_sqlite_readonly(db_paths.umsa_db)
+        self._gdbc = self._gdb.cursor()
+        self._scanner._initialize_tables(self._dbc)
+        self._db_conn.commit()
+        self._repo = ArtworkRepository(self._db_conn)
+
+    def _close_databases(self):
+        """Close opened cursors and connections without masking scan errors."""
+
+        for resource, label in (
+                (self._gdbc, "UMSA cursor"),
+                (self._dbc, "artwork cursor"),
+                (self._gdb, "UMSA connection"),
+                (self._db_conn, "artwork connection")):
+            if resource is None:
+                continue
+            try:
+                resource.close()
+            except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
+                log(f"UMSA artwork scan: could not close {label}: {exc}",
+                    level='error')
+
+    def _report(self, percent=None, what=None):
+        """Forward a monotone progress update, reserving 100% for completion."""
+
+        if percent is not None:
+            self._last_progress = max(
+                self._last_progress, min(99, max(0, int(percent))))
+            percent = self._last_progress
+        self._scanner._report(percent, what)
+
+    def _complete_progress(self):
+        """Report 100% after the scan has finished."""
+
+        self._last_progress = 100
+        self._scanner._report(100, None)
+
+    def _cancel_requested(self):
+        """Return whether the host or event requested cancellation."""
+
+        return self._scanner._cancelled(self._cancel_event)
+
+    def _listing(self, path, what, classify_dirs=False):
+        """Scan one directory with the existing bounded retry policy."""
+
+        last_exc = None
+        attempts = 0
+        resource_retried = False
+        max_attempts = _ART_LIST_ATTEMPTS + 1
+        while attempts < max_attempts:
+            attempts += 1
+            try:
+                with self._scanner._scandir(path) as entries:
+                    result = []
+                    for entry in entries:
+                        if classify_dirs:
+                            is_directory, error = _is_dir(entry)
+                            result.append((entry.name, is_directory, error))
+                        else:
+                            result.append(entry.name)
+                    return result
+            except OSError as exc:
+                last_exc = exc
+                kind = _classify_listing_error(exc)
+                if kind == "resource":
+                    if resource_retried or attempts >= max_attempts:
+                        log(f"UMSA artwork scan: aborting scan, file handles "
+                            f"still exhausted listing {what} '{path}' "
+                            f"({_format_os_error(exc)})", level='error')
+                        raise _ArtworkScanResourceError(what, path, exc) from exc
+                    resource_retried = True
+                    log(f"UMSA artwork scan: file handles exhausted listing "
+                        f"{what} '{path}' ({_format_os_error(exc)}); single "
+                        f"recovery retry in "
+                        f"{_ART_LIST_RESOURCE_RECOVERY_DELAY:.1f}s",
+                        level='warning')
+                    if self._cancel_event.wait(_ART_LIST_RESOURCE_RECOVERY_DELAY):
+                        log(f"UMSA artwork scan: cancelled while waiting to "
+                            f"retry listing {what} '{path}'", level='warning')
+                        return None
+                    continue
+                if kind != "transient":
+                    break
+                if attempts >= _ART_LIST_ATTEMPTS:
+                    break
+                delay = _art_list_retry_delay(attempts - 1)
+                log(f"UMSA artwork scan: transient error listing {what} "
+                    f"'{path}' ({_format_os_error(exc)}); retry "
+                    f"{attempts + 1}/{_ART_LIST_ATTEMPTS} in {delay:.1f}s",
+                    level='warning')
+                if self._cancel_event.wait(delay):
+                    log(f"UMSA artwork scan: cancelled while waiting to "
+                        f"retry listing {what} '{path}'", level='warning')
+                    return None
+            except Exception as exc:  # noqa: BLE001 - an unreadable folder is logged and skipped
+                last_exc = exc
+                break
+
+        log(f"UMSA artwork scan: cannot list {what} '{path}' "
+            f"({_format_os_error(last_exc)}); skipping", level='warning')
+        return None
+
+    def _discover(self):
+        """Discover artwork units while tracking roots safe for cleanup."""
+
+        if not self._paths:
+            self._report(10, 'discovery complete')
+            return
+        for idx, path in enumerate(self._paths):
+            self._discover_root(idx, path)
+            self._report(
+                (idx + 1) * 10 / len(self._paths),
+                f"discovering roots ({idx + 1}/{len(self._paths)})")
+
+    def _discover_root(self, idx, path):
+        """Discover one configured root and its type/software-list units."""
+
+        source_name = self._source or (
+            'progettosnaps' if idx == 0 else 'own_artwork')
+        if not path:
+            log(f"UMSA artwork scan: empty path for source "
+                f"'{source_name}', skipping", level='warning')
+            return
+
+        root_key = root_key_for_path(path)
+        self._configured_roots.append((source_name, root_key))
+        errors_before_root = self._errors
+        entries = self._listing(path, 'root', classify_dirs=True)
+        if entries is None:
+            self._errors += 1
+            self._discovery_incomplete = True
+            log(f"UMSA artwork scan: root '{path}' for source "
+                f"'{source_name}' could not be listed, skipping "
+                "(existing artwork preserved)", level='error')
+            return
+
+        art_types = []
+        for name, is_directory, error in entries:
+            entry_path = os.path.join(path, name)
+            if is_directory:
+                art_types.append(name)
+            elif error is not None:
+                self._errors += 1
+                self._discovery_incomplete = True
+                log(f"UMSA artwork scan: could not determine whether "
+                    f"'{entry_path}' is a directory for source "
+                    f"'{source_name}' ({_format_os_error(error)}); "
+                    "skipping entry", level='warning')
+        art_types.sort()
+        log(f"UMSA artwork scan: root '{path}' source '{source_name}' "
+            f"key {root_key[:12]} types={art_types}")
+
+        for art_type in art_types:
+            if self._only_types and art_type not in self._only_types:
+                continue
+            if art_type == 'icons':
+                continue
+            self._discover_type(path, source_name, root_key, art_type)
+
+        if self._errors == errors_before_root:
+            self._complete_roots.append((source_name, root_key))
+
+    def _discover_type(self, root_path, source_name, root_key, art_type):
+        """Discover the software-list directories of one artwork type."""
+
+        type_path = os.path.join(root_path, art_type)
+        entries = self._listing(type_path, art_type, classify_dirs=True)
+        if entries is None:
+            self._errors += 1
+            self._discovery_incomplete = True
+            log(f"UMSA artwork scan: type directory '{type_path}' for source "
+                f"'{source_name}' could not be listed, skipping",
+                level='error')
+            return
+
+        subdirs = []
+        for name, is_directory, error in sorted(entries, key=lambda item: item[0]):
+            entry_path = os.path.join(type_path, name)
+            if is_directory:
+                subdirs.append(name)
+            elif error is not None:
+                self._errors += 1
+                self._discovery_incomplete = True
+                log(f"UMSA artwork scan: could not determine whether "
+                    f"'{entry_path}' is a directory "
+                    f"({_format_os_error(error)}); skipping entry",
+                    level='warning')
+
+        if art_type in subdirs:
+            self._units.append((
+                source_name, root_key, root_path,
+                f"{art_type}/{art_type}", 'mame', art_type))
+        for swl_name in subdirs:
+            if swl_name != art_type:
+                self._units.append((
+                    source_name, root_key, root_path,
+                    f"{art_type}/{swl_name}", swl_name, art_type))
+
+    def _unit_percent(self, index, fraction):
+        """Map one unit and its local file progress into the processing range."""
+
+        if not self._total:
+            return 95
+        return 10 + 85 * (index + fraction) / self._total
+
+    def _set_unit_error(self, source, root_key, unit, message):
+        """Record a unit error without hiding the original scan failure."""
+
+        try:
+            self._repo.set_scan_unit_error(
+                source, root_key, unit, message, db_cursor=self._dbc)
+        except Exception as status_exc:  # noqa: BLE001 - error status is best effort
+            log(f"UMSA artwork scan: could not record error status "
+                f"for unit '{unit}': {status_exc}", level='error')
+
+    def _process_units(self):
+        """Resume, inventory and atomically replace discovered units."""
+
+        cached_swl_name = None
+        cached_softlist = (None, {})
+        ordered_units = sorted(self._units, key=lambda unit: unit[4])
+        self._total = len(ordered_units)
+        self._summary['discovered'] = self._total
+
+        for index, unit in enumerate(ordered_units):
+            if self._cancel_requested():
+                self._cancelled = True
+                log("UMSA artwork scan: cancelled before unit")
+                break
+
+            source, root_key, root_path, relative, swl_name, art_type = unit
+            self._report(
+                self._unit_percent(index, 0),
+                f"unit {index + 1}/{self._total}: {relative}")
+            unit_path = os.path.join(root_path, relative)
+            dir_mtime = self._scanner._unit_mtime(unit_path)
+            if self._resume and dir_mtime is not None:
+                status, done_mtime = self._repo.get_scan_unit_state(
+                    source, root_key, relative)
+                if status == 'done' and done_mtime == dir_mtime:
+                    self._summary['skipped'] += 1
+                    self._report(
+                        self._unit_percent(index, 1),
+                        f"{relative}: unchanged ({index + 1}/{self._total})")
+                    continue
+
+            if swl_name != cached_swl_name:
+                cached_softlist = self._scanner._load_softlist(
+                    self._gdbc, swl_name)
+                cached_swl_name = swl_name
+            swl_id, swl_dict = cached_softlist
+            if swl_id is None:
+                self._errors += 1
+                log(f"UMSA artwork scan: software list '{swl_name}' missing "
+                    f"from UMSA database for unit '{relative}' "
+                    f"(source '{source}'), preserving existing artwork",
+                    level='error')
+                self._set_unit_error(
+                    source, root_key, relative,
+                    f"software list '{swl_name}' missing")
+                self._report(
+                    self._unit_percent(index, 1),
+                    f"{relative}: software list missing")
+                continue
+
+            try:
+                self._repo.set_scan_unit_running(
+                    source, root_key, relative, db_cursor=self._dbc)
+            except Exception as status_exc:  # noqa: BLE001 - running marker is best effort
+                log(f"UMSA artwork scan: could not mark unit '{relative}' as "
+                    f"running: {status_exc}", level='warning')
+
+            files = self._listing(unit_path, relative)
+            if files is None:
+                if self._cancel_requested():
+                    self._cancelled = True
+                    log(f"UMSA artwork scan: cancelled during unit '{relative}'")
+                    break
+                self._errors += 1
+                log(f"UMSA artwork scan: skipping unit '{relative}' "
+                    "(listing failed)", level='error')
+                self._set_unit_error(
+                    source, root_key, relative, 'listing failed')
+                self._report(
+                    self._unit_percent(index, 1),
+                    f"{relative}: listing failed")
+                continue
+
+            matched_rows, interrupted = self._inventory_files(
+                index, relative, files, swl_dict, source, root_key, art_type)
+            if interrupted:
+                self._cancelled = True
+                log(f"UMSA artwork scan: cancelled during unit '{relative}'")
+                break
+
+            try:
+                self._repo.replace_scan_unit(
+                    source, root_key, relative, matched_rows,
+                    dir_mtime=dir_mtime)
+            except Exception as exc:  # noqa: BLE001 - failure is logged and scan continues
+                self._errors += 1
+                log(f"UMSA artwork scan: unit '{relative}' failed: {exc}",
+                    level='error')
+                self._set_unit_error(source, root_key, relative, str(exc))
+                self._report(
+                    self._unit_percent(index, 1),
+                    f"{relative}: database update failed")
+                continue
+
+            self._summary['processed'] += 1
+            self._summary['inserted'] += len(matched_rows)
+            log(f"UMSA artwork scan: [{index + 1}/{self._total}] {relative} "
+                f"swl={swl_name} files={len(files)} matched={len(matched_rows)}")
+            self._report(
+                self._unit_percent(index, 1),
+                f"{relative}: complete ({len(files)}/{len(files)} files)")
+
+    def _inventory_files(self, unit_index, relative, files, swl_dict,
+                         source, root_key, art_type):
+        """Match one unit's entry names to software sets and report counts."""
+
+        total_files = len(files)
+        matched_rows = []
+        for index, entry in enumerate(files, start=1):
+            if self._cancel_requested():
+                return matched_rows, True
+            name, ext = os.path.splitext(entry)
+            ext_clean = ext[1:] if ext.startswith('.') else ext
+            if ext_clean and name in swl_dict:
+                matched_rows.append((
+                    swl_dict[name], source, root_key, relative, art_type,
+                    ext_clean, None, None))
+            if index % PROGRESS_EVERY == 0 or index == total_files:
+                self._report(
+                    self._unit_percent(unit_index, index / total_files),
+                    f"{relative}: checked {index}/{total_files} files")
+        if not total_files:
+            self._report(
+                self._unit_percent(unit_index, 1),
+                f"{relative}: checked 0/0 files")
+        return matched_rows, False
+
+    def _finish(self):
+        """Log and return the final scan summary."""
+
+        self._summary.update({
+            'errors': self._errors,
+            'cancelled': self._cancelled,
+            'aborted': self._aborted,
+            'discovery_incomplete': self._discovery_incomplete,
+        })
+        status = ('cancelled' if self._cancelled else
+                  'aborted' if self._aborted else
+                  'incomplete' if self._discovery_incomplete else
+                  'completed with errors' if self._errors else 'completed')
+        scan_log = ScanLog(
+            self._scanner._db_paths.scan_log('art'), 'UMSA artwork scan',
+            started_at=self._started_at)
+        scan_log.line(f"Status: {status}")
+        scan_log.line(f"Roots: {len(self._paths)}")
+        scan_log.line(
+            f"Units: discovered {self._summary['discovered']}, "
+            f"processed {self._summary['processed']}, "
+            f"skipped {self._summary['skipped']}, "
+            f"inserted {self._summary['inserted']}, errors {self._errors}")
+        if scan_log.write():
+            self._summary['log'] = scan_log.path
+        self._log_written = True
+        self._complete_progress()
+        log(f"UMSA artwork scan: finished units={self._total} "
+            f"processed={self._summary['processed']} "
+            f"skipped={self._summary['skipped']} "
+            f"inserted={self._summary['inserted']} errors={self._errors} "
+            f"cancelled={self._cancelled} aborted={self._aborted} "
+            f"discovery_incomplete={self._discovery_incomplete}; "
+            f"log: {self._summary['log']}")
+        if self._aborted:
+            log(f"UMSA artwork scan: scan aborted early because "
+                f"{self._abort_reason or 'the scan could not continue'}; "
+                "artwork already recorded is kept and the unfinished unit "
+                "stays eligible for a later retry", level='error')
+        elif self._discovery_incomplete:
+            log("UMSA artwork scan: discovery was incomplete, some "
+                "configured paths could not be listed; the scan result is "
+                "not complete", level='error')
+        elif self._errors and not self._cancelled:
+            log(f"UMSA artwork scan: completed with {self._errors} error(s)",
+                level='error')
+        return self._summary

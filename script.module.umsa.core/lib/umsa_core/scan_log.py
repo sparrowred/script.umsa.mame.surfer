@@ -2,12 +2,14 @@
 
 Lines are collected in memory and written to ``<path>.part``, then moved onto
 ``path``, so a reader never sees a half-written file and a failed write keeps
-the previous log.
+the previous log. Scanner logs can include elapsed duration and bounded detail
+sections with omission counts.
 """
 
 from __future__ import annotations
 
 import os
+import time
 from datetime import datetime
 from os import PathLike
 
@@ -27,21 +29,28 @@ class ScanLog:
         path: Target file.
         title: First line of the log, followed by the current local time
             (``"<title> - YYYY-MM-DD HH:MM:SS"``).
+        started_at: Optional monotonic start time; when set, ``write`` appends
+            the elapsed duration.
     """
 
-    def __init__(self, path: str | PathLike, title: str) -> None:
+    def __init__(self, path: str | PathLike, title: str,
+                 started_at: float | None = None) -> None:
         self.path = os.fspath(path)
         stamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         self._lines = [f"{_one_line(title)} - {stamp}"]
+        self._started_at = started_at
 
     def line(self, text="") -> None:
         """Add one line; line breaks inside ``text`` become spaces."""
 
         self._lines.append(_one_line(text))
 
-    def section(self, heading, lines=()) -> None:
-        """Add an empty line, ``== heading ==`` and then ``lines``."""
+    def section(self, heading, lines=(), limit=None) -> None:
+        """Add a section, optionally limiting entries and noting omissions."""
 
+        lines = list(lines)
+        if limit is not None and len(lines) > limit:
+            lines = [*lines[:limit], f"... {len(lines) - limit} more not shown"]
         self._lines.append("")
         self._lines.append(f"== {_one_line(heading)} ==")
         for text in lines:
@@ -55,9 +64,13 @@ class ScanLog:
         """
 
         part = self.path + ".part"
+        lines = self._lines
+        if self._started_at is not None:
+            elapsed = max(0.0, time.monotonic() - self._started_at)
+            lines = [*lines, f"Duration: {elapsed:.2f} seconds"]
         try:
             with open(part, "w", encoding="utf-8", newline="\n") as fobj:
-                for text in self._lines:
+                for text in lines:
                     fobj.write(text)
                     fobj.write("\n")
             os.replace(part, self.path)

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import time
 from datetime import datetime
 
 from .dat_parser import (
@@ -122,7 +123,7 @@ class DatScanner:
         finally:
             gdb.close()
 
-    def _finish_report(self, datdir, set_count, reports, summary):
+    def _finish_report(self, datdir, set_count, reports, summary, started_at):
         """Add the sums to ``summary``, write ``datscan.log`` and log a line."""
 
         summary['unmatched_entries'] = sum(
@@ -132,8 +133,14 @@ class DatScanner:
         summary['unmatched_drivers'] = sum(
             len(report.unmatched_drivers) for report in reports)
 
-        scan_log = ScanLog(self._db_paths.scan_log('dat'), 'UMSA dat scan')
+        scan_log = ScanLog(
+            self._db_paths.scan_log('dat'), 'UMSA dat scan',
+            started_at=started_at)
         scan_log.line(f"Folder: {datdir}")
+        status = ('published' if summary['published'] else
+                  'cancelled' if summary['cancelled'] else
+                  'aborted' if summary['aborted'] else 'not published')
+        scan_log.line(f"Status: {status}")
         scan_log.line(f"Sets in umsa.db: {set_count}")
         for report in reports:
             scan_log.section(report.file, (
@@ -152,7 +159,9 @@ class DatScanner:
                     ('drivers not found', report.unmatched_drivers),
                     ('malformed lines', report.malformed)):
                 if lines:
-                    scan_log.section(f"{report.file}: {heading}", lines)
+                    scan_log.section(
+                        f"{report.file}: {heading}", lines,
+                        limit=12 if heading == 'sets not found' else None)
         if scan_log.write():
             summary['log'] = scan_log.path
 
@@ -168,12 +177,13 @@ class DatScanner:
 
         Entries without a matching set are not stored; they and the sets and
         drivers not found are counted in ``dat_source`` and listed in
-        ``datscan.log``, which is written only after a publish (a write failure
-        is only logged). A missing ``umsa.db`` or input directory, an
-        unreadable input file, a cancellation or a raising cancellation
-        predicate publish nothing and keep the stored rows. Holds the scan
-        lock throughout; when another scan owns it, returns at once with
-        ``busy`` set.
+        ``datscan.log``. Every run that acquires the scan lock writes a log
+        with its status and duration, including cancelled and aborted runs
+        (a write failure is only logged). A missing ``umsa.db`` or input
+        directory, an unreadable input file, a cancellation or a raising
+        cancellation predicate publish nothing and keep the stored rows.
+        Holds the scan lock throughout; when another scan owns it, returns at
+        once with ``busy`` set.
 
         Returns:
             Summary with ``files``, ``entries``, ``published``, ``cancelled``,
@@ -213,7 +223,10 @@ class DatScanner:
     def _scan_locked(self, datdir, cancel_event, summary):  # noqa: C901, PLR0912, PLR0915 - scan loop with abort handling
         """Run the DAT scan while the shared lock is held by the caller."""
 
+        started_at = time.monotonic()
         db_paths = self._db_paths
+        reports = []
+        all_sets = {}
 
         # Abort before any DAT data is touched, so a failed scan can never look
         # like a valid empty result.
@@ -224,6 +237,7 @@ class DatScanner:
                 level='error')
             summary['aborted'] = True
             summary['errors'] += 1
+            self._finish_report(datdir, 0, reports, summary, started_at)
             return summary
 
         # A missing or inaccessible directory is never an empty scan.
@@ -233,6 +247,8 @@ class DatScanner:
             log(f"UMSA dat scan: cannot list '{datdir}': {exc}", level='error')
             summary['aborted'] = True
             summary['errors'] += 1
+            self._finish_report(
+                datdir, len(all_sets), reports, summary, started_at)
             return summary
 
         db_conn = None
@@ -262,7 +278,6 @@ class DatScanner:
             staged_cur = db_conn.cursor()
             total = len(entries)
 
-            reports = []
             processed = 0
             for datfile in entries:
                 try:
@@ -359,8 +374,6 @@ class DatScanner:
                     summary['aborted'] = True
                     summary['errors'] += 1
 
-            if summary['published']:
-                self._finish_report(datdir, len(all_sets), reports, summary)
             return summary
         finally:
             if db_conn is not None:
@@ -388,3 +401,5 @@ class DatScanner:
                 except Exception as exc:  # noqa: BLE001 - cleanup must not mask the original error
                     log(f"UMSA dat scan: could not close DAT database "
                         f"connection: {exc}", level='error')
+            self._finish_report(
+                datdir, len(all_sets), reports, summary, started_at)

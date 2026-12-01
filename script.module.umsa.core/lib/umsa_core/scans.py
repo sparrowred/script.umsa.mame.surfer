@@ -109,7 +109,7 @@ class Scans:
                 is_cancelled=self.state.is_cancelled,
             ).scan(datdir)
 
-    def artwork(self, paths, listdir=None, source=None, cancel_event=None,
+    def artwork(self, paths, scandir=None, source=None, cancel_event=None,
                 only_types=None, resume=True):
         """Scan artwork folders, resumable (:meth:`ArtworkScanner.scan`)."""
 
@@ -119,7 +119,7 @@ class Scans:
                 create_artwork_tables,
                 progress=self.state.report,
                 is_cancelled=self.state.is_cancelled,
-                listdir=listdir,
+                scandir=scandir,
             ).scan(
                 paths,
                 source=source,

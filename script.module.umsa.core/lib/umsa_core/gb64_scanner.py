@@ -6,14 +6,16 @@ per transaction), the artwork phase (screenshots, covers) and the media phase
 (Extras folders, SIDs). Progress advances through Games (0-5%), NFOs (5-45%),
 artwork (45-70%) and media (70-95%), with 100% reserved for finalization. A
 missing root, set mapping or
-``Games`` folder aborts before any change. ``gb64scan.log`` is written once the
-metadata phase started. Uses its own connections.
+``Games`` folder aborts before any change. Every run that acquires the scan
+lock writes ``gb64scan.log`` with its status and duration, including aborted
+runs. Uses its own connections.
 """
 
 from __future__ import annotations
 
 import os
 import sqlite3
+import time
 from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime
@@ -168,7 +170,6 @@ class _ScanRun:
         self._without_archive = []
         self._nfo_errors = []
         self._invalid_refs = []
-        self._metadata_started = False
         self._predicate_failed = False
         self._last_progress = 0
         self._artwork = None
@@ -177,23 +178,32 @@ class _ScanRun:
         self._dat_conn = None
         self._dat_repo = None
         self._art_repo = None
+        self._started_at = time.monotonic()
+        self._finished_normally = False
 
     def execute(self):
         """Run the scan steps in order and return the summary."""
 
-        if not self._check_start():
+        try:
+            if not self._check_start():
+                return self.summary
+            if not self._load_sets():
+                return self.summary
+            if not self._list_games():
+                return self.summary
+            with self._connections():
+                self._read_metadata()
+                if not self.summary['cancelled']:
+                    self._scan_artwork()
+            self._finished_normally = True
             return self.summary
-        if not self._load_sets():
-            return self.summary
-        if not self._list_games():
-            return self.summary
-        with self._connections():
-            self._metadata_started = True
-            self._read_metadata()
-            if not self.summary['cancelled']:
-                self._scan_artwork()
-        self._finish()
-        return self.summary
+        finally:
+            if (not self._finished_normally
+                    and not self.summary['aborted']
+                    and not self.summary['cancelled']):
+                self.summary['aborted'] = True
+                self.summary['errors'] += 1
+            self._finish()
 
     # -- helpers ---------------------------------------------------------
 
@@ -671,8 +681,12 @@ class _ScanRun:
 
         summary = self.summary
         scan_log = ScanLog(
-            self._scanner._db_paths.scan_log('gb64'), 'UMSA gb64 scan')
+            self._scanner._db_paths.scan_log('gb64'), 'UMSA gb64 scan',
+            started_at=self._started_at)
         scan_log.line(f"Root: {self._root}")
+        status = ('cancelled' if summary['cancelled'] else
+                  'aborted' if summary['aborted'] else 'completed')
+        scan_log.line(f"Status: {status}")
         if summary['cancelled']:
             scan_log.line("Cancelled: yes")
         scan_log.line("Sets in umsa.db: " + ", ".join(
@@ -693,7 +707,7 @@ class _ScanRun:
             scan_log.line("Artwork: not scanned")
         else:
             self._log_artwork(scan_log, art)
-        if media is None:
+        if media is None or self._sid is None:
             scan_log.line("Media: not scanned")
         else:
             self._log_media(scan_log, media, self._sid)
@@ -720,7 +734,14 @@ class _ScanRun:
                  (art.failed_units if art else [])
                  + (media.failed_units if media else []))):
             if lines:
-                scan_log.section(heading, lines)
+                scan_log.section(
+                    heading, lines,
+                    limit=12 if heading in {
+                        'archives matched by Unique-ID (set -> archive)',
+                        'sets without an archive',
+                        'missing screenshots (set: reference)',
+                        'missing SIDs (set: reference)',
+                    } else None)
         if scan_log.write():
             summary['log'] = scan_log.path
 
@@ -731,4 +752,5 @@ class _ScanRun:
             f"cancelled {summary['cancelled']}; artwork: "
             f"{summary['artwork_rows']} rows; log: {summary['log']}",
             level='info')
-        self._complete_progress()
+        if self._finished_normally:
+            self._complete_progress()

@@ -3,13 +3,15 @@
 The metadata (dat rows, game mapping, source row) is published atomically after
 the XML was parsed; a missing root, set mapping or XML aborts before any
 change. Artwork is replaced per scan unit. The two databases are not atomic
-across each other. ``exodosscan.log`` is written after a publish. Uses its own
-connections.
+across each other. Every run that acquires the scan lock writes
+``exodosscan.log`` with its status and duration, including aborted runs. Uses
+its own connections.
 """
 
 from __future__ import annotations
 
 import sqlite3
+import time
 from contextlib import contextmanager
 from datetime import datetime
 
@@ -85,8 +87,9 @@ class ExodosScanner:
 
         When another scan holds the lock, return at once with ``busy`` set.
         The metadata is published before the artwork phase, so a later artwork
-        failure or cancel keeps it. ``exodosscan.log`` is written only after
-        the metadata was published (a write failure is only logged).
+        failure or cancel keeps it. Every run that acquires the scan lock
+        writes ``exodosscan.log`` with its status and duration, including runs
+        that abort before publication (a write failure is only logged).
 
         Returns:
             Summary with ``busy``, ``aborted`` (metadata phase or pre-scan
@@ -154,24 +157,27 @@ class _ScanRun:
         self._dat_conn = None
         self._dat_repo = None
         self._art_repo = None
+        self._started_at = time.monotonic()
 
     def execute(self):
         """Run the scan steps in order and return the summary."""
 
-        if not self._check_start():
-            return self.summary
-        if not self._load_sets():
-            return self.summary
-        if not self._read_metadata():
-            return self.summary
-        with self._connections():
-            if not self._publish_metadata():
+        try:
+            if not self._check_start():
                 return self.summary
-            self._scan_artwork()
-            self._dat_conn.commit()
-        self._finish()
-        self._complete_progress()
-        return self.summary
+            if not self._load_sets():
+                return self.summary
+            if not self._read_metadata():
+                return self.summary
+            with self._connections():
+                if not self._publish_metadata():
+                    return self.summary
+                self._scan_artwork()
+                self._dat_conn.commit()
+            self._complete_progress()
+            return self.summary
+        finally:
+            self._finish()
 
     # -- helpers ---------------------------------------------------------
 
@@ -430,25 +436,30 @@ class _ScanRun:
             summary['errors'] += 1
 
     def _finish(self):
-        """Write ``exodosscan.log`` and one summary line; only after a publish."""
+        """Write ``exodosscan.log`` and one summary line."""
 
-        if not self._published:
-            return
         summary = self.summary
-        report = self._parsed.report
-        games = len(self._parsed.games)
+        report = self._parsed.report if self._parsed is not None else None
+        games = len(self._parsed.games) if self._parsed is not None else 0
+        status = ('published' if self._published else
+                  'aborted' if summary['aborted'] else 'not published')
 
         scan_log = ScanLog(
-            self._scanner._db_paths.scan_log('exodos'), 'UMSA exodos scan')
+            self._scanner._db_paths.scan_log('exodos'), 'UMSA exodos scan',
+            started_at=self._started_at)
         scan_log.line(f"Root: {self._root}")
-        scan_log.line(f"Metadata: {self._label}")
+        scan_log.line(f"Status: {status}")
+        scan_log.line(f"Metadata: {self._label or 'not read'}")
         scan_log.line(f"Sets in umsa.db (exodos): {len(self._sets)}")
-        scan_log.line(
-            f"Games in XML: {report.games}, stored: {games}, "
-            f"without a set: {len(report.unmatched)}, "
-            f"case-insensitive matches: {report.case_matches}, "
-            f"ambiguous: {len(report.ambiguous)}, "
-            f"sets without a game: {len(self._sets_without_game)}")
+        if report is None:
+            scan_log.line("Games in XML: not read")
+        else:
+            scan_log.line(
+                f"Games in XML: {report.games}, stored: {games}, "
+                f"without a set: {len(report.unmatched)}, "
+                f"case-insensitive matches: {report.case_matches}, "
+                f"ambiguous: {len(report.ambiguous)}, "
+                f"sets without a game: {len(self._sets_without_game)}")
         images, media = self._images, self._media
         scan_log.line(
             f"Images: {images.label} ({images.state}), "
@@ -460,9 +471,10 @@ class _ScanRun:
             f"unpacked games {media.unpacked}, "
             f"rows {media.rows}")
         for heading, lines in (
-                ('games without a set (not stored)', report.unmatched),
+                ('games without a set (not stored)',
+                 report.unmatched if report else []),
                 ('sets without an XML game', self._sets_without_game),
-                ('ambiguous names', report.ambiguous),
+                ('ambiguous names', report.ambiguous if report else []),
                 ('images without a set', images.unmatched),
                 ('ambiguous image titles', images.ambiguous),
                 ('image categories not mapped',
@@ -471,12 +483,18 @@ class _ScanRun:
                 ('GameData archives without a set', media.unmatched),
                 ('failed units', images.failed_units + media.failed_units)):
             if lines:
-                scan_log.section(heading, lines)
+                scan_log.section(
+                    heading, lines,
+                    limit=12 if heading == 'sets without an XML game' else None)
         if scan_log.write():
             summary['log'] = scan_log.path
 
-        log(f"UMSA exodos scan: {games} games stored from {report.games} in "
-            f"the XML; {len(report.unmatched)} without a set, "
-            f"{len(self._sets_without_game)} sets without a game; artwork: "
-            f"{summary['artwork_rows']} rows, {summary['artwork_errors']} "
-            f"errors; log: {summary['log']}", level='info')
+        if report is None:
+            log(f"UMSA exodos scan: {status}; errors {summary['errors']}; "
+                f"log: {summary['log']}", level='info')
+        else:
+            log(f"UMSA exodos scan: {games} games stored from {report.games} in "
+                f"the XML; {len(report.unmatched)} without a set, "
+                f"{len(self._sets_without_game)} sets without a game; artwork: "
+                f"{summary['artwork_rows']} rows, {summary['artwork_errors']} "
+                f"errors; log: {summary['log']}", level='info')
