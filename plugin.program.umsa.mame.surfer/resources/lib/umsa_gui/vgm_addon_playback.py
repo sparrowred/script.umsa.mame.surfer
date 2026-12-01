@@ -13,8 +13,6 @@ from dataclasses import dataclass
 from zipfile import ZipFile
 
 from umsa_core import ShutdownRequested, calculate_playback_plan, log, parse_vgm_header
-from umsa_core.archive_cache import kodi_reads_zip
-from umsa_core.artwork import kodi_zip_url
 from umsa_core.background_call import CallCancelled
 from umsa_core.music_lists import VGMPLAY_LIST
 from umsa_core.vgm_header import format_vgm_title
@@ -49,7 +47,7 @@ class VgmZipSet:
         members: Zip members in zip order; the position is the track number.
         seconds: Play seconds per track from its header (capped), ``0`` when
             the header cannot be used.
-        urls: What Kodi opens per track: a ``zip://`` URL or an extracted file.
+        urls: Local cache paths of the extracted tracks Kodi opens.
     """
 
     set_id: int
@@ -125,15 +123,13 @@ class VgmZipSet:
 def vgm_url(archive, member, cache):
     """Return what Kodi opens for ``member`` of the zip ``archive``.
 
-    A ``zip://`` URL when Kodi reads the archive, else the member extracted
-    into the media cache; extracting waits, so call it from a worker thread.
+    The member is extracted into the media cache and published through Kodi's
+    VFS; extracting waits, so call this from a worker thread.
 
     Raises:
         OSError, KeyError, zipfile.BadZipFile: The member cannot be extracted.
     """
 
-    if kodi_reads_zip(archive, cache.kodi_reads_zip64):
-        return kodi_zip_url(archive, member)
     return cache.extract(archive, member)
 
 
@@ -148,7 +144,7 @@ def _play_seconds(archive, member, max_seconds):
 def load_vgm_zip_set(set_id, set_name, gamename, archive, cache, max_seconds):
     """Return the :class:`VgmZipSet` of the zip ``archive`` with its URLs and lengths.
 
-    May read every header and extract members: run it in a thread that may wait.
+    Reads every header and extracts every member: run it in a thread that may wait.
 
     Raises:
         BadZipFile, OSError: The zip cannot be read or a member cannot be extracted.
