@@ -121,6 +121,42 @@ def _exodos_script(dospath, app_path):
     return ''
 
 
+def _exodos_dos_folder(root, set_name, app_path):
+    """Return the ``!dos`` folder of an eXoDOS game below the eXoDOS ``root``.
+
+    The folder of ``app_path`` (stored mapping) wins when it exists: its
+    spelling is the one on disk, the set name may differ in case. Else
+    ``eXo/eXoDOS/!dos/<set_name>``.
+    """
+
+    folder = posixpath.dirname(app_path or '')
+    if folder:
+        mapped = os.path.join(root, folder)
+        if os.path.isdir(mapped):
+            return mapped
+    return os.path.join(root, 'eXo/eXoDOS/!dos/', set_name)
+
+
+def _exodos_archive(root, script, zip_name):
+    """Return the game archive in ``eXo/eXoDOS/`` below the eXoDOS ``root``, ``''`` if none.
+
+    The archive named like the game ``script`` comes first, then the
+    ``zip_name`` stored by the eXoDOS scan, which needs no ``!dos`` folder.
+    """
+
+    candidates = []
+    if script:
+        candidates.append(os.path.splitext(os.path.basename(script))[0] + '.zip')
+    if zip_name and zip_name not in candidates:
+        candidates.append(zip_name)
+    for name in candidates:
+        path = os.path.join(root, 'eXo/eXoDOS/', name)
+        if os.path.isfile(path):
+            return path
+    log(f'UMSA rom_finder: no eXoDOS archive of {candidates!r} below {root}', level='debug')
+    return ''
+
+
 def gb64_archive(root, set_name, zip_path=''):
     """Return the archive of a GB64 game below the GB64 ``root``.
 
@@ -151,18 +187,16 @@ def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
     set_name = emurun.set_name or ''
 
     if swl_name == 'exodos':
-        dosext = '.bat'
-        dospath = os.path.join(nonmame_paths.get('exodos', ''), 'eXo/eXoDOS/!dos/', set_name)
+        root = nonmame_paths.get('exodos', '')
+        dospath = _exodos_dos_folder(root, set_name, emurun.exodos_app_path)
+        shellname = ''
         if os.path.isdir(dospath):
             shellname = _exodos_script(dospath, emurun.exodos_app_path)
             if exodos_shell == 'alt':
-                emurun.emu_exe = os.path.join(dospath, 'Extras/Alternate Launcher' + dosext)
+                emurun.emu_exe = os.path.join(dospath, 'Extras/Alternate Launcher.bat')
             elif exodos_shell == 'shell':
                 emurun.emu_exe = os.path.join(dospath, shellname)
-            zipname = os.path.basename(shellname)[:-len(dosext)] + '.zip'
-            filename = os.path.join(nonmame_paths.get('exodos', ''), 'eXo/eXoDOS/', zipname)
-        else:
-            pass
+        filename = _exodos_archive(root, shellname, emurun.exodos_zip_name)
     elif 'gb64_' in swl_name:
         filename = gb64_archive(nonmame_paths.get('gb64', ''), set_name, emurun.gb64_zip_path)
     elif 'whdload' in swl_name:
