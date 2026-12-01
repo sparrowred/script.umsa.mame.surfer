@@ -38,9 +38,6 @@ def record_display(ggdb, art, kodi, log_prefix=IMAGE_LOG_PREFIX):
             f"{log_prefix}: history recording failed: {error}",
             kodi.LOGWARNING)
         return False
-    kodi.log(
-        f"{log_prefix}: recorded screensaver history for set {normalized_set_id}",
-        kodi.LOGDEBUG)
     return True
 
 
