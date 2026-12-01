@@ -22,7 +22,7 @@ from .gb64_names import (
 )
 from .gb64_sources import cover_inventory, screenshot_inventory
 from .logging import log
-from .scan_inventory import STATE_CANCELLED, STATE_COMPLETE
+from .scan_inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE
 from .scan_units import PhaseResult, UnitWriter
 
 LABEL = "UMSA gb64 artwork"
@@ -106,29 +106,41 @@ def _extra_snap_rows(set_id, path, lookup, mains, root_key) -> list:
         number += 1
 
 
-def _screenshot_rows(games, names, lookup, root_key, result) -> list:
+def _screenshot_rows(games, names, lookup, root_key, result, report,
+                     start, end) -> list:
     """Return the snap and title rows of every game; count what was found."""
 
+    middle = start + (end - start) // 2
+    total = len(games)
+    report(start, f"matching screenshot references... (0/{total} games)")
     found_paths = {}
-    for set_id in sorted(games):
+    for count, set_id in enumerate(sorted(games), 1):
         reference = games[set_id].get("screenshot") or ""
-        if not reference:
-            continue
-        result.references += 1
-        path, ignored_case = lookup.find(reference)
-        if path is None:
-            result.missing.append(
-                f"{names.get(set_id, set_id)}: {reference}")
-            continue
-        result.found += 1
-        if ignored_case:
-            result.found_ci += 1
-            log(f"UMSA gb64 artwork: screenshot of '{names.get(set_id)}' "
-                f"found as '{path}' for '{reference}'", level="debug")
-        found_paths[set_id] = path
+        if reference:
+            result.references += 1
+            path, ignored_case = lookup.find(reference)
+            if path is None:
+                result.missing.append(
+                    f"{names.get(set_id, set_id)}: {reference}")
+            else:
+                result.found += 1
+                if ignored_case:
+                    result.found_ci += 1
+                    log(f"UMSA gb64 artwork: screenshot of '{names.get(set_id)}' "
+                        f"found as '{path}' for '{reference}'", level="debug")
+                found_paths[set_id] = path
+        if count % PROGRESS_EVERY == 0 or count == total:
+            percent = start + int((middle - start) * count / total)
+            report(percent,
+                   f"matching screenshot references... ({count}/{total} games)")
+    if not total:
+        report(middle, "matching screenshot references... (0/0 games)")
+
     mains = set(found_paths.values())
     rows = []
-    for set_id, path in found_paths.items():
+    total_found = len(found_paths)
+    report(middle, f"building screenshot rows... (0/{total_found} games)")
+    for count, (set_id, path) in enumerate(found_paths.items(), 1):
         rows.append((set_id, SOURCE, root_key, SCREENSHOT_UNIT, "snap",
                      _extension(path), f"{SCREENSHOT_DIR}/{path}", None))
         title, _ignored = lookup.find(title_sibling(path))
@@ -138,14 +150,22 @@ def _screenshot_rows(games, names, lookup, root_key, result) -> list:
         extra = _extra_snap_rows(set_id, path, lookup, mains, root_key)
         result.extra_snaps += len(extra)
         rows.extend(extra)
+        if count % PROGRESS_EVERY == 0 or count == total_found:
+            percent = middle + int((end - middle) * count / total_found)
+            report(percent,
+                   f"building screenshot rows... ({count}/{total_found} games)")
+    if not total_found:
+        report(end, "building screenshot rows... (0/0 games)")
     return rows
 
 
-def _cover_rows(inventory, index, root_key, result) -> list:
+def _cover_rows(inventory, index, root_key, result, report, start, end) -> list:
     """Return the cover rows; list the files that fit no set or several."""
 
     rows = []
-    for item in inventory.files:
+    total = len(inventory.files)
+    report(start, f"matching cover files... (0/{total} files)")
+    for count, item in enumerate(inventory.files, 1):
         result.cover_files += 1
         stem, extension = posixpath.splitext(posixpath.basename(item.relative))
         set_id, problem = index.set_for_file(stem)
@@ -158,11 +178,17 @@ def _cover_rows(inventory, index, root_key, result) -> list:
             else:
                 result.covers_unmatched += 1
                 result.unmatched.append(line)
-            continue
-        art_type = "covers - back" if is_back_cover(stem) else "covers"
-        rows.append((set_id, SOURCE, root_key, COVER_UNIT, art_type,
-                     extension[1:], f"{COVER_UNIT}/{item.relative}", None))
-        result.covers_matched += 1
+        else:
+            art_type = "covers - back" if is_back_cover(stem) else "covers"
+            rows.append((set_id, SOURCE, root_key, COVER_UNIT, art_type,
+                         extension[1:], f"{COVER_UNIT}/{item.relative}", None))
+            result.covers_matched += 1
+        if count % PROGRESS_EVERY == 0 or count == total:
+            percent = start + int((end - start) * count / total)
+            report(percent,
+                   f"matching cover files... ({count}/{total} files)")
+    if not total:
+        report(end, "matching cover files... (0/0 files)")
     return rows
 
 
@@ -227,11 +253,16 @@ def scan_gb64_artwork(root, games, index, art_repo, root_key, report,
 
     if shots_ok:
         rows = _screenshot_rows(
-            games, names, _Screenshots(shots), root_key, result)
+            games, names, _Screenshots(shots), root_key, result,
+            report, 0, 45)
         writer.replace(SCREENSHOT_UNIT, rows)
+    else:
+        report(45, "screenshot matching skipped")
     if covers_ok:
         writer.replace(COVER_UNIT, _cover_rows(
-            covers, index, root_key, result))
+            covers, index, root_key, result, report, 45, 95))
+    else:
+        report(95, "cover matching skipped")
 
     if shots_ok and covers_ok and result.errors == 0:
         if is_cancelled():
@@ -241,4 +272,6 @@ def scan_gb64_artwork(root, games, index, art_repo, root_key, report,
         writer.cleanup(
             (SCREENSHOT_UNIT, COVER_UNIT),
             lambda unit: unit.replace("\\", "/").split("/")[0] == _GAMES_UNIT)
+    if not result.aborted:
+        report(100, "GameBase64 artwork complete")
     return result

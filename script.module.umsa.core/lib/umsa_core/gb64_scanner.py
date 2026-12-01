@@ -3,7 +3,9 @@
 Steps run in a ``_ScanRun``: start checks, set names from umsa.db, one listing
 of ``Games``, the NFO of every archive that is not stored yet (batches of 250
 per transaction), the artwork phase (screenshots, covers) and the media phase
-(Extras folders, SIDs). A missing root, set mapping or
+(Extras folders, SIDs). Progress advances through Games (0-5%), NFOs (5-45%),
+artwork (45-70%) and media (70-95%), with 100% reserved for finalization. A
+missing root, set mapping or
 ``Games`` folder aborts before any change. ``gb64scan.log`` is written once the
 metadata phase started. Uses its own connections.
 """
@@ -45,6 +47,10 @@ from .sqlite import connect_sqlite, connect_sqlite_readonly
 # Archives written per transaction: one commit per archive costs three fsyncs
 # and invalidates the screensaver's candidate cache.
 COMMIT_EVERY = 250
+GAMES_PROGRESS_END = 5
+NFO_PROGRESS_RANGE = (5, 45)
+ARTWORK_PROGRESS_RANGE = (45, 70)
+MEDIA_PROGRESS_RANGE = (70, 95)
 
 
 def _new_summary(busy=False):
@@ -93,8 +99,9 @@ class GB64Scanner:
             :func:`umsa_core.dat_repository.create_dat_tables`.
         initialize_art: Optional callable taking the artwork DB cursor;
             default :func:`umsa_core.artwork_repository.create_artwork_tables`.
-        progress: Optional ``progress(percent, what)`` callback; ``None`` for
-            either value keeps it.
+        progress: Optional ``progress(percent, what)`` callback. Percentages
+            never decrease across scan stages and reach 100 when the scan
+            completes; ``None`` for either value keeps it.
         is_cancelled: Optional predicate returning ``True`` when the host wants
             the scan to stop; a predicate that raises stops the scan.
     """
@@ -163,6 +170,7 @@ class _ScanRun:
         self._invalid_refs = []
         self._metadata_started = False
         self._predicate_failed = False
+        self._last_progress = 0
         self._artwork = None
         self._media = None
         self._sid = None
@@ -190,10 +198,33 @@ class _ScanRun:
     # -- helpers ---------------------------------------------------------
 
     def _report(self, percent=None, what=None):
-        """Forward a progress update to the host, if a callback was given."""
+        """Forward a nondecreasing progress update to the host, if configured."""
 
         if self._scanner._progress is not None:
+            if percent is not None:
+                percent = max(self._last_progress, min(99, max(0, percent)))
+                self._last_progress = percent
             self._scanner._progress(percent, what)
+
+    def _range_reporter(self, start, end):
+        """Return a callback that maps a phase's 0-100 progress into its range."""
+
+        def report(percent=None, what=None):
+            if percent is None:
+                self._report(what=what)
+            else:
+                percent = max(0, min(100, percent))
+                mapped = start + (end - start) * percent // 100
+                self._report(mapped, what)
+
+        return report
+
+    def _complete_progress(self):
+        """Report 100% after the scan log and all phases have finished."""
+
+        if self._scanner._progress is not None:
+            self._last_progress = 100
+            self._scanner._progress(100, 'gamebase64 finished!')
 
     def _stop_requested(self, where):
         """Return ``True`` when the scan must stop at ``where``.
@@ -298,6 +329,7 @@ class _ScanRun:
         self._archives = sorted(inventory.files, key=lambda item: item.relative)
         self.summary['archives'] = len(self._archives)
         self._match_archives()
+        self._report(GAMES_PROGRESS_END, 'Games listing complete')
         return True
 
     def _match_archives(self):
@@ -441,6 +473,8 @@ class _ScanRun:
         summary = self.summary
         stored = self._dat_repo.get_gb64_games()
         total = len(self._matched)
+        report = self._range_reporter(*NFO_PROGRESS_RANGE)
+        report(0, f"reading info files... (0/{total})")
         self._dat_conn.execute("BEGIN")
         read_before = summary['nfo_read']
         for index, (set_id, item, _how) in enumerate(self._matched):
@@ -454,15 +488,17 @@ class _ScanRun:
                     summary['errors'] += 1
                 log("UMSA gb64 scan: stopped while reading info files")
                 break
-            if index % PROGRESS_EVERY == 0:
-                self._report(
-                    int(index / total * 100) if total else 100,
-                    f"reading info files... ({index}/{total})")
             known = stored.get(set_id)
             if known and known['zip_path'] == f"{GAMES_DIR}/{item.relative}":
                 summary['nfo_unchanged'] += 1
-                continue
-            self._store_archive(set_id, item)
+            else:
+                self._store_archive(set_id, item)
+            processed = index + 1
+            if processed % PROGRESS_EVERY == 0 or processed == total:
+                report(int(processed / total * 100),
+                       f"reading info files... ({processed}/{total})")
+        if not total:
+            report(100, "reading info files... (0/0)")
         self._commit_batch(read_before)
         if not summary['cancelled'] and summary['errors'] == 0:
             self._publish_complete(stored)
@@ -505,15 +541,21 @@ class _ScanRun:
 
         games = self._dat_repo.get_gb64_games()
         index = self._index.with_games(games)
+        artwork_report = self._range_reporter(*ARTWORK_PROGRESS_RANGE)
         self._artwork = scan_gb64_artwork(
             self._root, games, index, self._art_repo, root_key,
-            self._report, stop)
+            artwork_report, stop)
+        if not self._artwork.aborted:
+            artwork_report(100, "GameBase64 artwork complete")
         if self._artwork.aborted or stop():
             self.summary['artwork_aborted'] = True
             return
+        media_report = self._range_reporter(*MEDIA_PROGRESS_RANGE)
         self._media, self._sid = scan_gb64_media(
             self._root, index, games, self._art_repo, self._dat_repo,
-            root_key, self._report, stop)
+            root_key, media_report, stop)
+        if not self._media.aborted:
+            media_report(100, "GameBase64 media complete")
         if not self._media.aborted and (
                 self._artwork.errors + self._media.errors == 0):
             delete_other_roots(
@@ -682,7 +724,6 @@ class _ScanRun:
         if scan_log.write():
             summary['log'] = scan_log.path
 
-        self._report(100, 'gamebase64 finished!')
         log(f"UMSA gb64 scan: {summary['matched']} of {summary['archives']} "
             f"archives matched ({summary['matched_by_uid']} by Unique-ID), "
             f"NFO read {summary['nfo_read']}, unchanged "
@@ -690,3 +731,4 @@ class _ScanRun:
             f"cancelled {summary['cancelled']}; artwork: "
             f"{summary['artwork_rows']} rows; log: {summary['log']}",
             level='info')
+        self._complete_progress()

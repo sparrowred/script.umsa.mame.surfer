@@ -28,6 +28,9 @@ from .scan_log import ScanLog
 from .sqlite import connect_sqlite, connect_sqlite_readonly
 
 METADATA_FILE = "MS-DOS.xml"
+METADATA_PROGRESS_END = 10
+IMAGE_PROGRESS_RANGE = (10, 50)
+MEDIA_PROGRESS_RANGE = (50, 95)
 
 
 def _new_summary(busy=False):
@@ -62,8 +65,9 @@ class ExodosScanner:
             :func:`umsa_core.dat_repository.create_dat_tables`.
         initialize_art: Optional callable taking the artwork DB cursor;
             default :func:`umsa_core.artwork_repository.create_artwork_tables`.
-        progress: Optional ``progress(percent, what)`` callback; ``None`` for
-            either value keeps it.
+        progress: Optional ``progress(percent, what)`` callback. Percentages
+            never decrease across scan stages and reach 100 when the scan
+            completes; ``None`` for either value keeps it.
         is_cancelled: Optional predicate returning ``True`` when the host wants
             the scan to stop; a predicate that raises stops the scan.
     """
@@ -144,6 +148,7 @@ class _ScanRun:
         self._sets_without_game = []
         self._published = False
         self._predicate_failed = False
+        self._last_progress = 0
         self._images = PhaseResult(state=STATE_SKIPPED)
         self._media = PhaseResult(state=STATE_SKIPPED)
         self._dat_conn = None
@@ -165,15 +170,39 @@ class _ScanRun:
             self._scan_artwork()
             self._dat_conn.commit()
         self._finish()
+        self._complete_progress()
         return self.summary
 
     # -- helpers ---------------------------------------------------------
 
     def _report(self, percent=None, what=None):
-        """Forward a progress update to the host, if a callback was given."""
+        """Forward a nondecreasing progress update to the host, if configured."""
 
         if self._scanner._progress is not None:
+            if percent is not None:
+                percent = max(self._last_progress, min(99, max(0, percent)))
+                self._last_progress = percent
             self._scanner._progress(percent, what)
+
+    def _range_reporter(self, start, end):
+        """Return a callback that maps a phase's 0-100 progress into its range."""
+
+        def report(percent=None, what=None):
+            if percent is None:
+                self._report(what=what)
+            else:
+                percent = max(0, min(100, percent))
+                mapped = start + (end - start) * percent // 100
+                self._report(mapped, what)
+
+        return report
+
+    def _complete_progress(self):
+        """Report 100% once all scan phases and finalization have returned."""
+
+        if self._scanner._progress is not None:
+            self._last_progress = 100
+            self._scanner._progress(100, "scan complete")
 
     def _stop_requested(self, where):
         """Return ``True`` when the scan must stop at ``where``.
@@ -251,13 +280,13 @@ class _ScanRun:
     def _read_metadata(self):
         """Parse the metadata XML and count the unmatched games and sets; abort on failure."""
 
-        self._report(what='reading MS-DOS.xml')
+        self._report(percent=0, what='reading MS-DOS.xml')
         if not self._parse_metadata():
             self._report(what='exodos metadata failed', percent=0)
             self._abort()
             return False
 
-        self._report(what='scanning xml...', percent=0)
+        self._report(what='scanning xml...', percent=5)
         report = self._parsed.report
         for game_label in report.unmatched:
             log(f"UMSA exodos scan: no set for game {game_label}",
@@ -335,7 +364,7 @@ class _ScanRun:
             log("UMSA exodos scan: no matched metadata, keeping existing "
                 "records", level='warning')
         self.summary['matched'] = len(games)
-        self._report(percent=100)
+        self._report(percent=METADATA_PROGRESS_END, what='metadata complete')
         return True
 
     def _run_phases(self):
@@ -347,8 +376,11 @@ class _ScanRun:
         def stop():
             return self._stop_requested("in the artwork phase")
 
+        image_report = self._range_reporter(*IMAGE_PROGRESS_RANGE)
         self._images = scan_images(
-            self._root, index, self._art_repo, root_key, self._report, stop)
+            self._root, index, self._art_repo, root_key, image_report, stop)
+        if not self._images.aborted:
+            image_report(100, "image scan complete")
         self._record(self._images)
         if self._images.aborted:
             return
@@ -356,8 +388,11 @@ class _ScanRun:
             self.summary['artwork_aborted'] = True
             self._media = PhaseResult(state=STATE_CANCELLED, aborted=True)
             return
+        media_report = self._range_reporter(*MEDIA_PROGRESS_RANGE)
         self._media = scan_media(
-            self._root, index, self._art_repo, root_key, self._report, stop)
+            self._root, index, self._art_repo, root_key, media_report, stop)
+        if not self._media.aborted:
+            media_report(100, "media scan complete")
         if not self._media.aborted and (
                 self._images.errors + self._media.errors == 0):
             delete_other_roots(self._art_repo, root_key, self._media)

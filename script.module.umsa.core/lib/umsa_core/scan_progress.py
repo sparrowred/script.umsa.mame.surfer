@@ -82,7 +82,7 @@ def run_scan_with_progress(state, name, scan, progress, title, sleep,
             if not cancel_sent and is_cancelled is not None and is_cancelled():
                 request_stop('cancelled by the user')
                 cancel_sent = True
-            progress(state.percent, title, f'scanning {state.what}')
+            progress(state.percent, title, state.what)
     finally:
         # A shutdown joined with a bound already.
         if not shutting_down:

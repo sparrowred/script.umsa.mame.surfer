@@ -4,7 +4,8 @@ One scan unit per Extras folder (``Extras/<folder>``) and one for the SIDs
 (``C64Music``). A file is stored for a game only when its name fits exactly
 one game; a name that fits several is listed and never stored. The
 ``C64Music`` tree is never walked: ``Songlengths`` is its index and only the
-folders of referenced SIDs are listed (names only).
+folders of referenced SIDs are listed (names only). Progress counts files
+and zip members in Extras, then SID folders and references.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ from .gb64_sources import (
 )
 from .logging import log
 from .media_files import media_kind
-from .scan_inventory import STATE_CANCELLED, STATE_COMPLETE, STATE_MISSING
+from .scan_inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, STATE_MISSING
 from .scan_units import PhaseResult, UnitWriter
 
 LABEL = "UMSA gb64 media"
@@ -108,7 +109,8 @@ def _skip(result, folder, name) -> None:
     result.skipped[f"{folder}: skipped .{_extension(name) or '(none)'}"] += 1
 
 
-def _zip_rows(zip_path, stored, base, result, folder) -> list:
+def _zip_rows(zip_path, stored, base, result, folder,
+              report_members=None) -> list:
     """Return the rows of the displayable members of one Extras zip.
 
     ``base`` is ``(set id, source, root key, unit, type)`` of every row.
@@ -118,11 +120,16 @@ def _zip_rows(zip_path, stored, base, result, folder) -> list:
     """
 
     rows = []
-    for member in zip_members(zip_path):
+    members = zip_members(zip_path)
+    total = len(members)
+    for count, member in enumerate(members, 1):
         if media_kind(member) is None:
             _skip(result, folder, member)
-            continue
-        rows.append((*base, _extension(member), stored, member))
+        else:
+            rows.append((*base, _extension(member), stored, member))
+        if report_members and (
+                count % PROGRESS_EVERY == 0 or count == total):
+            report_members(count, total)
     return rows
 
 
@@ -136,7 +143,7 @@ def _unmatched(result, index, stem, problem, line) -> None:
         result.unmatched.append(line)
 
 
-def _folder_rows(folder, inventory, index, ctx):
+def _folder_rows(folder, inventory, index, ctx, report, start, end):
     """Return the rows of one Extras folder, or ``None`` when a zip could not be read.
 
     The error of an unreadable zip is recorded and the rest of the folder is
@@ -147,30 +154,58 @@ def _folder_rows(folder, inventory, index, ctx):
     unit = f"{_EXTRAS_PREFIX}{folder}"
     rows = []
     failed = False
-    for item in inventory.files:
+    total = len(inventory.files)
+    report(start, f"indexing Extras/{folder}... (0/{total} files)")
+
+    def report_item(done):
+        if done % PROGRESS_EVERY == 0 or done == total:
+            percent = start + int((end - start) * done / total)
+            report(percent,
+                   f"indexing Extras/{folder}... ({done}/{total} files)")
+
+    def report_members(item_number, member_count, member_total):
+        item_fraction = (member_count / member_total
+                         if member_total else 1)
+        fraction = (item_number - 1 + item_fraction) / total
+        percent = start + int((end - start) * fraction)
+        report(
+            percent,
+            f"reading Extras/{folder} archive... "
+            f"({member_count}/{member_total} members)")
+
+    for item_number, item in enumerate(inventory.files, 1):
         result.skipped[f"{folder}: files"] += 1
         name = posixpath.basename(item.relative)
         stem, extension = posixpath.splitext(name)
         is_zip = extension.lower() == ".zip"
         if not is_zip and media_kind(name) is None:
             _skip(result, folder, name)
+            report_item(item_number)
             continue
         set_id, problem = index.set_for_file(stem)
         if set_id is None:
             _unmatched(result, index, stem, problem, f"{folder}/{item.relative}")
+            report_item(item_number)
             continue
         base = (set_id, SOURCE, root_key, unit, EXTRAS_TYPES[folder])
         stored = f"{unit}/{item.relative}"
         if not is_zip:
             rows.append((*base, extension[1:].lower(), stored, None))
+            report_item(item_number)
             continue
         zip_path = os.path.join(
             root, EXTRAS_DIR, folder, *item.relative.split("/"))
         try:
-            rows.extend(_zip_rows(zip_path, stored, base, result, folder))
+            rows.extend(_zip_rows(
+                zip_path, stored, base, result, folder,
+                lambda count, members, number=item_number: report_members(
+                    number, count, members)))
         except (BadZipFile, OSError) as exc:
             writer.record_error(unit, exc)
             failed = True
+        report_item(item_number)
+    if not total:
+        report(end, f"indexing Extras/{folder}... (0/0 files)")
     result.skipped[f"{folder}: rows"] += len(rows)
     return None if failed else rows
 
@@ -205,7 +240,11 @@ def _scan_extras(root, index, root_key, result, writer, report,
     """Replace the unit of every Extras folder; return ``False`` when cancelled."""
 
     ctx = (root, root_key, result, writer)
-    for folder in _extras_folders(root, result):
+    folders = _extras_folders(root, result)
+    total_folders = len(folders)
+    for folder_index, folder in enumerate(folders, 1):
+        start = (folder_index - 1) * 100 // total_folders
+        end = folder_index * 100 // total_folders
         inventory = extras_inventory(
             root, folder, is_cancelled,
             lambda count, name=folder: report(
@@ -214,6 +253,7 @@ def _scan_extras(root, index, root_key, result, writer, report,
         if inventory.state == STATE_CANCELLED:
             return False
         if inventory.state == STATE_MISSING:
+            report(end, f"Extras/{folder} missing")
             continue
         present.append(unit)
         if inventory.state != STATE_COMPLETE:
@@ -221,11 +261,15 @@ def _scan_extras(root, index, root_key, result, writer, report,
             result.failed_units.append(f"{unit}: inventory {inventory.state}")
             log(f"{LABEL}: {unit} inventory is {inventory.state}, keeping "
                 "its existing rows", level="error")
+            report(end, f"Extras/{folder} inventory {inventory.state}")
             continue
         result.folders.append(folder)
-        rows = _folder_rows(folder, inventory, index, ctx)
+        rows = _folder_rows(
+            folder, inventory, index, ctx, report, start, end)
         if rows is not None:
             writer.replace(unit, rows)
+    if not total_folders:
+        report(100, "Extras scan complete (0 folders)")
     return True
 
 
@@ -264,10 +308,11 @@ class _SidFolders:
         """
 
         ordered = sorted(parents)
+        total = len(ordered)
+        report(0, f"checking SID folders... (0/{total})")
         for count, parent in enumerate(ordered, 1):
             if is_cancelled():
                 return False
-            report(None, f"checking SID folders... ({count}/{len(ordered)})")
             folder = os.path.join(
                 self._root, C64MUSIC_DIR, *(parent.split("/") if parent else ()))
             names = list_names(folder)
@@ -275,6 +320,11 @@ class _SidFolders:
             for name in sorted(names or ()):
                 lower.setdefault(name.lower(), name)
             self._names[parent] = (names, lower)
+            if count % PROGRESS_EVERY == 0 or count == total:
+                report(int(count / total * 70),
+                       f"checking SID folders... ({count}/{total})")
+        if not total:
+            report(70, "checking SID folders... (0/0)")
         return True
 
     def find(self, path) -> str | None:
@@ -290,21 +340,28 @@ class _SidFolders:
         return posixpath.join(parent, actual) if actual else None
 
 
-def _sid_rows(references, folders, index, root_key, sid) -> tuple:
+def _sid_rows(references, folders, index, root_key, sid, report) -> tuple:
     """Return ``(rows, found paths)`` and fill the counters and the missing list."""
 
     rows = []
     paths = set()
-    for set_id, path, ref in references:
+    total = len(references)
+    report(70, f"matching SID references... (0/{total})")
+    for count, (set_id, path, ref) in enumerate(references, 1):
         sid.referenced += 1
         actual = folders.find(path) if path is not None else None
         if actual is None:
             sid.missing.append(f"{index.name_of.get(set_id, set_id)}: {ref}")
-            continue
-        sid.found += 1
-        paths.add(actual)
-        rows.append((set_id, SOURCE, root_key, SID_UNIT, "soundtrack", "sid",
-                     f"{C64MUSIC_DIR}/{actual}", None))
+        else:
+            sid.found += 1
+            paths.add(actual)
+            rows.append((set_id, SOURCE, root_key, SID_UNIT, "soundtrack", "sid",
+                         f"{C64MUSIC_DIR}/{actual}", None))
+        if count % PROGRESS_EVERY == 0 or count == total:
+            report(70 + int(count / total * 20),
+                   f"matching SID references... ({count}/{total})")
+    if not total:
+        report(90, "matching SID references... (0/0)")
     return rows, paths
 
 
@@ -369,9 +426,12 @@ def _scan_sids(root, index, games, root_key, ctx) -> bool:
     except OSError as exc:
         writer.record_error(SID_UNIT, exc)
         return True
-    rows, found = _sid_rows(references, folders, index, root_key, sid)
+    rows, found = _sid_rows(
+        references, folders, index, root_key, sid, report)
+    report(95, "reading SID song lengths...")
     if writer.replace(SID_UNIT, rows):
         _store_lengths(root, found, dat_repo, result, sid)
+    report(100, "SID scan complete")
     return True
 
 
@@ -403,12 +463,25 @@ def scan_gb64_media(root, index, games, art_repo, dat_repo, root_key, report,
     sid = SidReport()
     writer = UnitWriter(art_repo, root_key, result, source=SOURCE, label=LABEL)
     present = [COVER_UNIT]
-    if not _scan_extras(root, index, root_key, result, writer, report,
+    def range_reporter(start, end):
+        def mapped(percent=None, what=None):
+            if percent is None:
+                report(None, what)
+            else:
+                percent = max(0, min(100, percent))
+                report(start + (end - start) * percent // 100, what)
+
+        return mapped
+
+    extras_report = range_reporter(0, 70)
+    sid_report = range_reporter(70, 95)
+    if not _scan_extras(root, index, root_key, result, writer, extras_report,
                         is_cancelled, present):
         _cancel(result)
         return result, sid
     present.append(SID_UNIT)
-    ctx = (result, writer, dat_repo, report, is_cancelled, sid)
+    extras_report(100, "Extras scan complete")
+    ctx = (result, writer, dat_repo, sid_report, is_cancelled, sid)
     if not _scan_sids(root, index, games, root_key, ctx):
         _cancel(result)
         return result, sid
@@ -419,4 +492,5 @@ def scan_gb64_media(root, index, games, art_repo, dat_repo, root_key, report,
         writer.cleanup(
             present,
             lambda unit: unit.startswith(_EXTRAS_PREFIX) or unit == SID_UNIT)
+    report(100, "GameBase64 media complete")
     return result, sid

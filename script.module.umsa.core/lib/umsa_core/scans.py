@@ -131,7 +131,7 @@ class Scans:
     def exodos(self):
         """Read the eXoDOS metadata and artwork of the configured folder."""
 
-        with self.state.own('reading MS-DOS.xml from zip'):
+        with self.state.own('reading MS-DOS.xml'):
             return ExodosScanner(
                 self.db_paths,
                 initialize_dat=create_dat_tables,

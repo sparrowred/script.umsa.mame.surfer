@@ -24,6 +24,7 @@ from .exodos_sources import (
     unpacked_media,
 )
 from .logging import log
+from .scan_inventory import PROGRESS_EVERY
 
 UNPACKED_PREFIX = "unpacked:"
 
@@ -118,6 +119,13 @@ def _scan_archives(archives, ctx, matched) -> bool:
     index, root, root_key, result, writer, report, is_cancelled = ctx
     total = len(archives)
     stored_units = writer.stored_units()
+
+    def report_progress(count):
+        if count % PROGRESS_EVERY == 0 or count == total:
+            percent = 5 + int(count / total * 65)
+            report(percent,
+                   f"scan GameData zips... ({count}/{total} archives)")
+
     for count, item in enumerate(archives, 1):
         unit = item.stored_path
         name = os.path.basename(unit)
@@ -126,13 +134,13 @@ def _scan_archives(archives, ctx, matched) -> bool:
             mtime = os.stat(os.path.join(root, unit)).st_mtime
         except OSError as exc:
             writer.record_error(unit, exc)
-            report(int(count / total * 100), None)
+            report_progress(count)
             continue
         named = index.set_for_archive(name)
         if _is_unchanged(stored_units.get(unit), mtime, named):
             matched.add(named)
             result.skipped["unchanged archives"] += 1
-            report(int(count / total * 100), None)
+            report_progress(count)
             continue
         try:
             members = archive_members(os.path.join(root, unit), root)
@@ -140,7 +148,7 @@ def _scan_archives(archives, ctx, matched) -> bool:
             writer.record_error(unit, exc)
             if named is not None:
                 matched.add(named)
-            report(int(count / total * 100), None)
+            report_progress(count)
             continue
         set_id = _set_of_members(index, name, members)
         rows = []
@@ -157,7 +165,7 @@ def _scan_archives(archives, ctx, matched) -> bool:
         if is_cancelled():
             return False
         writer.replace(unit, rows, dir_mtime=mtime)
-        report(int(count / total * 100), None)
+        report_progress(count)
     return True
 
 
@@ -188,15 +196,22 @@ def _scan_unpacked(inventory, ctx, matched, present) -> bool:
         ((set_id, short) for set_id, short in index.short_names.items()
          if set_id not in matched),
         key=lambda pair: pair[1])
+    total = len(pending)
+
+    def report_progress(done):
+        if done % PROGRESS_EVERY == 0 or done == total:
+            report(70 + int(done / total * 25),
+                   f"scan extras... ({done}/{total} games)")
+
     for done, (set_id, short) in enumerate(pending, 1):
         if is_cancelled():
             return False
-        report(int(done / len(pending) * 100), "scan extras...")
         unit = UNPACKED_PREFIX + short
         try:
             files = by_set.get(set_id, []) + unpacked_extras(root, short)
         except OSError as exc:
             writer.record_error(unit, exc)
+            report_progress(done)
             continue
         rows = []
         for item in files:
@@ -208,6 +223,9 @@ def _scan_unpacked(inventory, ctx, matched, present) -> bool:
         if rows and writer.replace(unit, rows):
             present.append(unit)
             result.unpacked += 1
+        report_progress(done)
+    if not total:
+        report(95, "scan extras... (0/0 games)")
     return True
 
 
@@ -224,7 +242,8 @@ def scan_media(root, index, art_repo, root_key, report, is_cancelled):
         index: The :class:`~umsa_core.exodos_names.ExodosIndex`.
         art_repo: The artwork repository.
         root_key: Root key of ``root``.
-        report: ``report(percent, what)`` progress callback.
+        report: ``report(percent, what)`` progress callback. GameData progress
+            counts processed archives; unpacked progress counts processed games.
         is_cancelled: Predicate that returns ``True`` to stop.
 
     Returns:
@@ -254,18 +273,21 @@ def scan_media(root, index, art_repo, root_key, report, is_cancelled):
             "folders, skipping media scan", level="debug")
         return result
 
+    report(5, f"processing GameData archives... (0/{len(archives.files)} archives)")
     writer = UnitWriter(art_repo, root_key, result)
     ctx = (index, root, root_key, result, writer, report, is_cancelled)
     matched = set()
     present = [item.stored_path for item in archives.files]
     if not _scan_archives(archives.files, ctx, matched):
         return _cancel(result)
+    report(70, "scanning unpacked extras...")
     if not _scan_unpacked(inventory, ctx, matched, present):
         return _cancel(result)
     if result.errors == 0:
         if is_cancelled():
             return _cancel(result)
         writer.cleanup(present, is_media_unit)
+    report(100, "eXoDOS media complete")
     return result
 
 

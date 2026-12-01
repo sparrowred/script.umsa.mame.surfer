@@ -21,10 +21,11 @@ from .exodos_sources import (
     STATE_CANCELLED,
     STATE_COMPLETE,
     STATE_INCOMPLETE,
-    file_crc32,
+    file_crc32_and_size,
     image_inventory,
 )
 from .logging import log
+from .scan_inventory import PROGRESS_EVERY
 
 
 def _category(item):
@@ -66,7 +67,7 @@ def _identity(item, root):
 
     if item.crc is not None:
         return item.crc, item.size
-    return file_crc32(os.path.join(root, item.stored_path)), item.size
+    return file_crc32_and_size(os.path.join(root, item.stored_path))
 
 
 def _title_identities(inventory, root, result, report, is_cancelled):
@@ -79,7 +80,8 @@ def _title_identities(inventory, root, result, report, is_cancelled):
     titles = [
         item for item in inventory.files
         if _is_image(item) and _category(item) == TITLE_CATEGORY]
-    report(None, "check title screenshots...")
+    total = len(titles)
+    report(0, f"check title screenshots... (0/{total})")
     identities = set()
     for count, item in enumerate(titles, 1):
         if is_cancelled():
@@ -93,7 +95,11 @@ def _title_identities(inventory, root, result, report, is_cancelled):
             log(f"UMSA exodos images: cannot read title screenshot "
                 f"'{item.stored_path}': {exc}", level="error")
             return None
-        report(int(count / len(titles) * 100), None)
+        if count % PROGRESS_EVERY == 0 or count == total:
+            report(int(count / total * 20),
+                   f"check title screenshots... ({count}/{total})")
+    if not total:
+        report(20, "check title screenshots... (0/0)")
     return identities
 
 
@@ -199,7 +205,8 @@ def scan_images(root, index, art_repo, root_key, report, is_cancelled):
         index: The :class:`~umsa_core.exodos_names.ExodosIndex`.
         art_repo: The artwork repository.
         root_key: Root key of ``root``.
-        report: ``report(percent, what)`` progress callback.
+        report: ``report(percent, what)`` progress callback. The image phase
+            reports counts during inventory, title identity checks and indexing.
         is_cancelled: Predicate that returns ``True`` to stop.
 
     Returns:
@@ -208,7 +215,10 @@ def scan_images(root, index, art_repo, root_key, report, is_cancelled):
 
     result = PhaseResult()
     report(None, "scan all exodos art...")
-    inventory = image_inventory(root, is_cancelled)
+    inventory = image_inventory(
+        root, is_cancelled,
+        progress=lambda count: report(
+            None, f"reading exodos images... ({count} files)"))
     result.label = inventory.label
     if inventory.state == STATE_CANCELLED:
         result.aborted = True
@@ -226,20 +236,33 @@ def scan_images(root, index, art_repo, root_key, report, is_cancelled):
         return result
 
     observed = _observed_categories(inventory)
-    titles = _title_identities(inventory, root, result, report, is_cancelled)
-    if titles is None:
-        return result
+    has_box_front_images = any(
+        _is_image(item) and _category(item) == BOX_FRONT_CATEGORY
+        for item in inventory.files)
+    if has_box_front_images:
+        titles = _title_identities(
+            inventory, root, result, report, is_cancelled)
+        if titles is None:
+            return result
+    else:
+        titles = set()
+        report(20, "check title screenshots... (skipped: no Box - Front images)")
 
     writer = UnitWriter(art_repo, root_key, result)
     collector = _RowCollector(observed, titles, index, root, root_key, writer)
     total = len(inventory.files)
+    report(20, f"indexing exodos images... (0/{total} files)")
     for count, item in enumerate(inventory.files, 1):
         if is_cancelled():
             result.aborted = True
             result.state = STATE_CANCELLED
             return result
         collector.add(item, result.skipped)
-        report(int(count / total * 100), None)
+        if count % PROGRESS_EVERY == 0 or count == total:
+            report(20 + int(count / total * 75),
+                   f"indexing exodos images... ({count}/{total} files)")
+    if not total:
+        report(95, "indexing exodos images... (0/0 files)")
     result.unmatched = _log_lines(collector.unmatched)
     result.ambiguous = _log_lines(collector.ambiguous)
     collector.log_ignored()
@@ -252,4 +275,6 @@ def scan_images(root, index, art_repo, root_key, report, is_cancelled):
             result.state = STATE_CANCELLED
         else:
             writer.cleanup(observed, lambda unit: unit in IMAGE_TYPES)
+    if not result.aborted:
+        report(100, f"exodos images complete ({total} files)")
     return result

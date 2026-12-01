@@ -16,7 +16,7 @@ from zipfile import BadZipFile, ZipFile
 
 from .logging import log
 from .scan_inventory import (
-    PROGRESS_EVERY,  # noqa: F401 - re-export
+    PROGRESS_EVERY,
     STATE_CANCELLED,
     STATE_COMPLETE,
     STATE_INACCESSIBLE,  # noqa: F401 - re-export
@@ -27,15 +27,15 @@ from .scan_inventory import (
     Inventory,
     SourceFile,
     _posix_relative,
-    probe_root,
+    probe_root,  # noqa: F401 - re-export
     walk_inventory,
 )
 
 METADATA_ZIP = ("Content", "XODOSMetadata.zip")
 XML_MEMBER = "xml/all/MS-DOS.xml"
-XML_UNPACKED = ("xml", "all", "MS-DOS.xml")
+XML_UNPACKED = ("Content", "xml", "all", "MS-DOS.xml")
 
-IMAGES_UNPACKED = ("Images", "MS-DOS")
+IMAGES_UNPACKED = ("Content", "Images", "MS-DOS")
 IMAGES_MEMBER_PREFIX = "Images/MS-DOS/"
 GAMEDATA_DIR = ("Content", "GameData", "eXoDOS")
 UNPACKED_MEDIA_DIRS = ("Videos", "Manuals", "Music")
@@ -51,8 +51,9 @@ _walk_inventory = partial(walk_inventory, label="UMSA exodos sources")
 def open_metadata_xml(root) -> Iterator[tuple[str, IO[bytes]]]:
     """Open the metadata XML of the eXoDOS installation at ``root``.
 
-    The unpacked file wins over the zip member. Yields ``(label, binary
-    stream)``; the label is the file path, or ``<zip path>:<member>``.
+    The unpacked file under ``Content`` wins over the zip member. Yields
+    ``(label, binary stream)``; the label is the file path, or
+    ``<zip path>:<member>``.
 
     Raises:
         FileNotFoundError: If neither source exists. ``OSError``, ``KeyError``
@@ -73,11 +74,12 @@ def open_metadata_xml(root) -> Iterator[tuple[str, IO[bytes]]]:
         yield f"{zip_path}:{XML_MEMBER}", stream
 
 
-def _zip_image_inventory(zip_path, is_cancelled) -> Inventory:
+def _zip_image_inventory(zip_path, is_cancelled, progress=None) -> Inventory:
     """List the image members of the metadata zip (central directory only)."""
 
     result = Inventory(label=f"{zip_path}:{IMAGES_MEMBER_PREFIX}")
     stored = os.path.join(*METADATA_ZIP)
+    count = 0
     try:
         with ZipFile(zip_path, "r") as archive:
             for info in archive.infolist():
@@ -94,11 +96,16 @@ def _zip_image_inventory(zip_path, is_cancelled) -> Inventory:
                 elif relative:
                     result.files.append(SourceFile(
                         relative, stored, name, info.file_size, info.CRC))
+                    count += 1
+                    if progress and count % PROGRESS_EVERY == 0:
+                        progress(count)
     except (BadZipFile, OSError) as exc:
         log(f"UMSA exodos sources: cannot read '{zip_path}': {exc}",
             level="error")
         result.state = STATE_INCOMPLETE
         return result
+    if progress:
+        progress(count)
     # A zip without the image folder holds no images at all: "complete" would
     # let the cleanup delete every stored image unit.
     if not result.files and not result.dirs:
@@ -108,26 +115,27 @@ def _zip_image_inventory(zip_path, is_cancelled) -> Inventory:
     return result
 
 
-def image_inventory(root, is_cancelled) -> Inventory:
+def image_inventory(root, is_cancelled, progress=None) -> Inventory:
     """Return the image files below ``Images/MS-DOS``.
 
-    The unpacked folder wins. Only when it does not exist are the members of
+    The unpacked ``Content/Images/MS-DOS`` folder wins and is listed without
+    per-file size stats. Only when it does not exist are the members of
     ``Content/XODOSMetadata.zip`` listed; a folder that exists but cannot be
-    read gives its state and never falls back to the zip.
+    read gives its state and never falls back to the zip. ``progress(count)``
+    reports files listed so far.
     """
 
     if not root:
         return Inventory(label="")
     folder = os.path.join(root, *IMAGES_UNPACKED)
-    state = probe_root(folder)
-    if state == STATE_COMPLETE:
-        return _walk_inventory(folder, root, is_cancelled)
-    if state != STATE_MISSING:
-        return Inventory(label=folder, state=state)
+    inventory = _walk_inventory(
+        folder, root, is_cancelled, with_size=False, progress=progress)
+    if inventory.state != STATE_MISSING:
+        return inventory
     zip_path = os.path.join(root, *METADATA_ZIP)
     if os.path.isfile(zip_path):
-        return _zip_image_inventory(zip_path, is_cancelled)
-    return Inventory(label=folder, state=STATE_MISSING)
+        return _zip_image_inventory(zip_path, is_cancelled, progress)
+    return inventory
 
 
 def gamedata_archives(root, is_cancelled, progress=None) -> Inventory:
@@ -227,11 +235,19 @@ def unpacked_extras(root, short_name) -> list:
     return files
 
 
-def file_crc32(path) -> int:
-    """Return the CRC32 of a file (read in chunks)."""
+def file_crc32_and_size(path) -> tuple[int, int]:
+    """Return the CRC32 and byte size of a file in one chunked read."""
 
     crc = 0
+    size = 0
     with open(path, "rb") as stream:
         for chunk in iter(lambda: stream.read(_CRC_CHUNK), b""):
             crc = zlib.crc32(chunk, crc)
-    return crc & 0xFFFFFFFF
+            size += len(chunk)
+    return crc & 0xFFFFFFFF, size
+
+
+def file_crc32(path) -> int:
+    """Return the CRC32 of a file (read in chunks)."""
+
+    return file_crc32_and_size(path)[0]
