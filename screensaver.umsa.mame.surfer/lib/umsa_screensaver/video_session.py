@@ -158,7 +158,7 @@ class VideoSession:
         saver.playlist.clear()
         saver._video_playlist_urls = []
         queued = 0
-        while queued < 2 and saver.add_video_to_playlist():
+        while queued < 2 and self._queue_video():
             queued += 1
         if queued == 0:
             self.kodi.log("UMSA SSaver: no screensaver videos available", self.kodi.LOGWARNING)
@@ -168,6 +168,28 @@ class VideoSession:
         saver.parent.player.play(saver.playlist)
         saver.mark_video_start()
         return True
+
+    def _queue_video(self):
+        """Queue a video, retrying unfiltered once the filtered batch fails."""
+
+        if self.saver.add_video_to_playlist():
+            return True
+        if self.saver.rotate_modes and not self.saver._unfiltered_artwork:
+            self.saver._unfiltered_artwork = True
+            self.kodi.log(
+                "UMSA SSaver: no playable video with the filter; retrying without the filter",
+                self.kodi.LOGWARNING)
+            return self.saver.add_video_to_playlist()
+        return False
+
+    def _leave_failed_mode(self):
+        """Continue with the next idle mode after this video mode failed."""
+
+        saver = self.saver
+        saver.stop_video_playback()
+        saver._playback_owned = False
+        saver.restore_video_sound()
+        self.next_mode = saver.next_mode_after_artwork_failure()
 
     def _fall_back(self, message):
         """Notify the user and continue with an artwork mode; without artwork stop."""
@@ -195,8 +217,11 @@ class VideoSession:
             # Queue nothing: the video Kodi just started is the last.
             return
         self.kodi.log("UMSA SSaver Player: add video to playlist", self.kodi.LOGINFO)
-        if not saver.add_video_to_playlist():
-            self._fall_back(tr(S.NO_VIDEOS_FOUND))
+        if not self._queue_video():
+            if saver.rotate_modes:
+                self._leave_failed_mode()
+            else:
+                self._fall_back(tr(S.NO_VIDEOS_FOUND))
 
     def _handle(self, event):
         kind, instance, _playing_file = event
@@ -219,7 +244,10 @@ class VideoSession:
             player.take_events()
             saver.take_video_fallback_request()
             if not self._start():
-                self._fall_back(tr(S.NO_VIDEOS))
+                if saver.rotate_modes:
+                    self._leave_failed_mode()
+                else:
+                    self._fall_back(tr(S.NO_VIDEOS))
                 return
             while self._active():
                 if saver.abort_requested():

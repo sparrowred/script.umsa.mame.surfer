@@ -177,6 +177,9 @@ class Saver(xbmcgui.WindowXMLDialog):
         self._pending_mode = None
         self._video_fallback_requested = False
         self._aborting = False
+        self._unfiltered_artwork = False
+        self._automatic_mode_candidates = []
+        self._failed_modes = set()
         # Monotonic end of the wait for the second key after Kodi woke the saver.
         self.wake_deadline = None
         self._video_mute = video_mute.VideoMute(xbmc.executeJSONRPC, _log)
@@ -367,6 +370,44 @@ class Saver(xbmcgui.WindowXMLDialog):
             self.__addon__, core_settings)
         self.settings = parsed.as_legacy_dict()
 
+    def get_random_art(self, art_types, use_filter=True):
+        """Return random artwork with the active filter temporarily enabled or disabled."""
+
+        ggdb = self.parent.umsa.ggdb
+        gamelist = ggdb.gamelist
+        previous = gamelist.use_filter
+        if previous != use_filter:
+            gamelist.set_filter_enabled(use_filter)
+        try:
+            return ggdb.art_queries.get_random_art(art_types)
+        finally:
+            if gamelist.use_filter != previous:
+                gamelist.set_filter_enabled(previous)
+
+    def next_mode_after_artwork_failure(self):
+        """Return the next untried idle mode, or stop after all candidates fail."""
+
+        self._failed_modes.add(self.running)
+        candidates = [
+            mode for mode in self._automatic_mode_candidates
+            if mode not in self._failed_modes
+        ]
+        if MODE_VIDEOS in candidates and not self._videos_may_rotate():
+            candidates.remove(MODE_VIDEOS)
+        mode = availability.next_rotation_mode(self.running, candidates)
+        if mode is not None:
+            xbmc.log(
+                f"UMSA SSaver: {self.running} failed with and without the filter; "
+                f"trying {mode}",
+                xbmc.LOGWARNING)
+            return mode
+        xbmc.log(
+            "UMSA SSaver: no usable artwork in any enabled mode, stopping the screensaver",
+            xbmc.LOGERROR)
+        self.notify_user(tr(S.NO_USABLE_ARTWORK))
+        self.parent.reallyDeactivateScreensaver()
+        return None
+
     def notify_user(self, message):
         notify_user(message)
 
@@ -452,7 +493,8 @@ class Saver(xbmcgui.WindowXMLDialog):
         source_roots = self.parent.umsa.artwork_roots
 
         for _attempt in range(10):
-            rand_vid = self.parent.umsa.ggdb.art_queries.get_random_art(['videosnaps'])
+            rand_vid = self.get_random_art(
+                ['videosnaps'], use_filter=not self._unfiltered_artwork)
             if not rand_vid:
                 xbmc.log("UMSA SSaver: did not find any videos", xbmc.LOGWARNING)
                 return False
@@ -573,6 +615,7 @@ class Saver(xbmcgui.WindowXMLDialog):
         self._wall_created = False
         self.art_types = None
         self.current_software_id = None
+        self._unfiltered_artwork = False
 
     def prepare_artwork_mode(self):
         """Stop the video playback, reset the previous mode and select an artwork mode.
@@ -670,6 +713,9 @@ class Saver(xbmcgui.WindowXMLDialog):
         self._pending_mode = None
         self._video_fallback_requested = False
         self._aborting = False
+        self._unfiltered_artwork = False
+        self._automatic_mode_candidates = []
+        self._failed_modes = set()
         self.wake_deadline = None
 
     def next_rotation_mode(self):
@@ -689,6 +735,7 @@ class Saver(xbmcgui.WindowXMLDialog):
                 f"UMSA SSaver: mode switch check failed, keeping {self.running}: {error}",
                 xbmc.LOGWARNING)
             return None
+        candidates = [mode for mode in candidates if mode not in self._failed_modes]
         mode = availability.next_rotation_mode(self.running, candidates)
         if mode is None:
             xbmc.log(
@@ -774,6 +821,7 @@ class Saver(xbmcgui.WindowXMLDialog):
                      'SlideView.Fade11', 'SlideView.Fade12'):
             self.clearProperty(name)
         self.hide_label_now()
+        self._unfiltered_artwork = False
         self.running = mode
         self.set_mode_property(mode)
 
@@ -1072,6 +1120,11 @@ class Monitor(xbmc.Monitor):
         saver._reset_session_state()
         # An explicit script request keeps its mode and does not rotate.
         saver.rotate_modes = True
+        saver._automatic_mode_candidates = [
+            mode for mode in plan.candidates if mode in configured
+        ]
+        if plan.mode not in saver._automatic_mode_candidates:
+            saver._automatic_mode_candidates.append(plan.mode)
         saver.running = plan.mode
         saver.art_types = None
         saver.set_mode_property(plan.mode)

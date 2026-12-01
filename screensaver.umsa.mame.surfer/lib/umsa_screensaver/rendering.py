@@ -212,6 +212,7 @@ class RenderSession:
         self.gui = gui
         self.kodi = kodi
         self._failures = 0
+        self._use_filter = True
         self._clock = clock
         self._mode_started = None
         # The image mode the screensaver continues with after this session.
@@ -363,12 +364,31 @@ class RenderSession:
             return False
         self._failures += 1
         if self._failures >= MAX_ARTWORK_FAILURES:
-            self.kodi.log(
-                f"UMSA SSaver: no usable artwork after {self._failures} "
-                "attempts, stopping the screensaver",
-                self.kodi.LOGERROR)
-            self.saver.notify_user(tr(S.NO_USABLE_ARTWORK))
-            self._stop_saver()
+            if self._use_filter and self.saver.rotate_modes:
+                self.kodi.log(
+                    f"UMSA SSaver: no usable artwork with the filter after "
+                    f"{self._failures} attempts in {self.saver.running}; "
+                    "retrying without the filter",
+                    self.kodi.LOGWARNING)
+                self._use_filter = False
+                self._failures = 0
+                return True
+            if self.saver.rotate_modes:
+                self.kodi.log(
+                    f"UMSA SSaver: no usable artwork without the filter after "
+                    f"{self._failures} attempts in {self.saver.running}",
+                    self.kodi.LOGWARNING)
+                self.next_mode = self.saver.next_mode_after_artwork_failure()
+                if self.next_mode is not None:
+                    return False
+            else:
+                self.kodi.log(
+                    f"UMSA SSaver: no usable artwork after {self._failures} "
+                    "attempts, stopping the screensaver",
+                    self.kodi.LOGERROR)
+                self.saver.notify_user(tr(S.NO_USABLE_ARTWORK))
+            if self.saver.running != MODE_NONE:
+                self._stop_saver()
             return False
         self._wait_before_retry()
         return True
@@ -408,7 +428,8 @@ class RenderSession:
                     break
                 if self._mode_expired() and self._switch_mode():
                     break
-                art = saver.parent.umsa.ggdb.art_queries.get_random_art(saver.art_types)
+                art = saver.get_random_art(
+                    saver.art_types, use_filter=self._use_filter)
                 saver.remember_art(art)
                 if not art:
                     kodi.log("UMSA SSaver: no artwork returned, skipping iteration", kodi.LOGDEBUG)
