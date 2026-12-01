@@ -308,15 +308,17 @@ def parse_software_open_method(method: str):
 def make_abort_wait(monitor=None):
     """Return an abort-aware ``wait(milliseconds) -> bool`` for Core loops.
 
-    The callback waits through ``Monitor.waitForAbort`` and returns ``True``
-    as soon as Kodi asks the script to end (:data:`umsa_core.abort.Wait`).
-    Pass the caller's own monitor; without one a new ``xbmc.Monitor`` is used.
+    Positive durations wait through ``Monitor.waitForAbort``; zero or negative
+    durations poll ``Monitor.abortRequested``. Pass the caller's own monitor;
+    without one a new ``xbmc.Monitor`` is used.
     """
 
     if monitor is None:
         monitor = xbmc.Monitor()
 
     def wait(milliseconds):
+        if milliseconds <= 0:
+            return bool(monitor.abortRequested())
         return bool(monitor.waitForAbort(max(0, milliseconds) / 1000.0))
 
     return wait

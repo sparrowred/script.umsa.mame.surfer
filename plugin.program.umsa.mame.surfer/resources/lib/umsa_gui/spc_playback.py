@@ -368,7 +368,7 @@ def play_spc_track(ctx, number):
         ctx.services.music_session.start(
             spc, number, ctx.settings.vgm_max_duration,
             on_info=lambda text: screensaver_vgm.show_vgm_info(ctx.music, text),
-            on_end=lambda: screensaver_vgm.hide_vgm_info(ctx.music))
+            on_end=lambda: screensaver_vgm.hide_vgm_info(ctx.music), single=True)
     except Exception as error:  # noqa: BLE001 - reported to the user
         log(f"UMSA gui: SPC {spc.set_name} track {number} failed: {error}", level='error')
         error_notify.notify_error(ctx.services.dialog, S.SPC_FAILED, error=error)

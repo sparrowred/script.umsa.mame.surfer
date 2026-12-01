@@ -82,7 +82,7 @@ class KodiMusicBackend:
     def start(self, collection, tune, max_seconds, single=False):
         """Fill the music playlist with every tune and play from ``tune`` on.
 
-        With ``single`` (random playback) the playlist holds only ``tune``.
+        With ``single`` the playlist holds only ``tune``.
         """
 
         playlist = self._playlist_factory(xbmc.PLAYLIST_MUSIC)
