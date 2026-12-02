@@ -13,7 +13,7 @@ import xbmcgui
 from umsa_core.dat_parser import find_recommended
 from umsa_core_kodi import open_core_settings
 
-from . import error_notify, filter_ui, media_list, scan_orchestrator, screensaver_vgm
+from . import error_notify, filter_ui, media_list, scan_orchestrator, screensaver_vgm, status_overview
 from . import gamelist as gamelist_workflows
 from . import strings as S
 from .constants import (
@@ -30,6 +30,7 @@ from .constants import (
     M_EXIT,
     M_FAVORITES,
     M_FILTER,
+    M_FULLSCREEN,
     M_LSSAVER,
     M_MACHINE,
     M_MAKER,
@@ -42,6 +43,8 @@ from .constants import (
     M_SERIES,
     M_SOURCE,
     M_SSAVER,
+    M_STATUS_OVERVIEW,
+    M_STOP_MUSIC,
     M_SWL,
     M_UPD,
     M_YEAR,
@@ -62,6 +65,7 @@ class MenuCtx:
         scan: Context of the database update and the scans.
         screensaver: Context of the screensaver and VGM workflows.
         media: Context of the media list (YouTube shortcut).
+        status_overview: Context of the whole-library dashboard.
         exit: Window callback that closes the add-on.
         read_settings: Window callback that reads the settings again and
             hands them to the running services.
@@ -78,6 +82,7 @@ class MenuCtx:
     scan: object = None
     screensaver: object = None
     media: object = None
+    status_overview: object = None
     exit: object = None
     read_settings: object = None
 
@@ -196,6 +201,12 @@ def build_main_menu(ctx, select=None):
     else:
         list_items.append(_menu_item(tr(S.MENU_FILTER_OFF), str(M_FILTER)))
     list_items.append(_menu_item(tr(S.SCREENSAVER), str(M_SSAVER)))
+    list_items.append(_menu_item(
+        tr(S.MENU_STATUS_OVERVIEW), str(M_STATUS_OVERVIEW)))
+    if _video_is_playing(ctx):
+        list_items.append(_menu_item(tr(S.MENU_FULLSCREEN), str(M_FULLSCREEN)))
+    if _music_is_playing(ctx):
+        list_items.append(_menu_item(tr(S.MENU_STOP_MUSIC), str(M_STOP_MUSIC)))
     list_items.append(_menu_item(tr(S.MENU_UPDATE), str(M_UPD)))
     list_items.append(_menu_item(tr(S.MENU_SETTINGS), str(M_ASETTINGS)))
     list_items.append(_menu_item(tr(S.MENU_EXIT), str(M_EXIT)))
@@ -223,6 +234,40 @@ def _selected_entry(ctx):
     return int(ctx.view.getControl(MAIN_MENU).getSelectedItem().getLabel2())
 
 
+def _video_is_playing(ctx):
+    player = ctx.services.player
+    return player is not None and player.isPlayingVideo()
+
+
+def _music_is_playing(ctx):
+    services = ctx.services
+    random_music = services.random_music
+    if random_music is not None and random_music.active:
+        return True
+    session = services.music_session
+    if session is not None and session.active:
+        return True
+    emulation = services.emulation
+    return bool(
+        emulation is not None
+        and (emulation.playvgm or emulation.playrandomvgm)
+    )
+
+
+def _stop_music(ctx):
+    services = ctx.services
+    random_music = services.random_music
+    if random_music is not None and random_music.active:
+        random_music.stop()
+        return
+    session = services.music_session
+    if session is not None and session.active:
+        session.stop()
+    emulation = services.emulation
+    if emulation is not None and (emulation.playvgm or emulation.playrandomvgm):
+        emulation.stop_vgm(timeout=0)
+
+
 def _close(ctx):
     ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
 
@@ -231,6 +276,26 @@ def _open_entry(ctx, entry):
     """Open the list or the dialog of a main menu entry."""
 
     xbmc.log(f"UMSA gui: main menu: entry = {entry}")
+    if entry == M_STATUS_OVERVIEW:
+        _close(ctx)
+        status_overview.show(ctx.status_overview)
+        return
+    if entry == M_FULLSCREEN:
+        _close(ctx)
+        if _video_is_playing(ctx):
+            xbmc.executebuiltin('ActivateWindow(fullscreenvideo)')
+        return
+    if entry == M_STOP_MUSIC:
+        _close(ctx)
+        if _music_is_playing(ctx):
+            try:
+                _stop_music(ctx)
+            except Exception as error:  # noqa: BLE001 - reported for this user action
+                xbmc.log(f"UMSA gui: could not stop music: {error}\n"
+                         f"{traceback.format_exc()}", xbmc.LOGERROR)
+                error_notify.notify_error(
+                    ctx.services.dialog, S.MUSIC_STOP_FAILED, error=error)
+        return
     if entry == M_FILTER:
         ctx.view.setFocus(ctx.view.getControl(FILTER_CATEGORY_LIST))
         # show the lists of the selected category right away

@@ -23,6 +23,7 @@ from .sid_playback import SidPlaybackCtx
 from .software_selector import SoftwareCtx
 from .spc_playback import SpcPlaybackCtx
 from .startup_import import ImportCtx
+from .status_overview import StatusOverviewCtx
 from .vgm_addon_playback import VgmAddonCtx
 
 
@@ -44,6 +45,7 @@ class Contexts:
     default_emulator: DefaultEmulatorCtx
     sid_playback: SidPlaybackCtx
     spc_playback: SpcPlaybackCtx
+    status_overview: StatusOverviewCtx
     vgm_addon_playback: VgmAddonCtx
 
 
@@ -108,6 +110,9 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     menu.scan = scan
     menu.screensaver = screensaver
     menu.media = media
+    status_overview = StatusOverviewCtx(
+        services=services, core_data_paths=core_data_paths)
+    menu.status_overview = status_overview
 
     return Contexts(
         menu=menu,
@@ -128,5 +133,6 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
         default_emulator=default,
         sid_playback=sid,
         spc_playback=spc,
+        status_overview=status_overview,
         vgm_addon_playback=vgm_addon,
     )

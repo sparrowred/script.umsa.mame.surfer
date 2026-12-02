@@ -1129,6 +1129,230 @@ msgctxt "#32377"
 msgid "Not played yet"
 msgstr ""
 
+msgctxt "#32600"
+msgid "Status overview"
+msgstr ""
+
+msgctxt "#32601"
+msgid "Fullscreen"
+msgstr ""
+
+msgctxt "#32602"
+msgid "Stop music"
+msgstr ""
+
+msgctxt "#32603"
+msgid "UMSA status overview"
+msgstr ""
+
+msgctxt "#32604"
+msgid "Status overview could not be displayed"
+msgstr ""
+
+msgctxt "#32605"
+msgid "Music could not be stopped"
+msgstr ""
+
+msgctxt "#32606"
+msgid "Media"
+msgstr ""
+
+msgctxt "#32607"
+msgid "Images"
+msgstr ""
+
+msgctxt "#32608"
+msgid "Videos"
+msgstr ""
+
+msgctxt "#32609"
+msgid "Manuals"
+msgstr ""
+
+msgctxt "#32610"
+msgid "Music"
+msgstr ""
+
+msgctxt "#32611"
+msgid "Extras"
+msgstr ""
+
+msgctxt "#32612"
+msgid "Patches"
+msgstr ""
+
+msgctxt "#32613"
+msgid "{0}: {1} files, coverage {2}/{3} sets ({4}%)"
+msgstr ""
+
+msgctxt "#32614"
+msgid "{0}: {1} files; coverage unavailable"
+msgstr ""
+
+msgctxt "#32615"
+msgid "Scanned support DAT files"
+msgstr ""
+
+msgctxt "#32616"
+msgid "{0} ({1}): {2}/{3} entries matched ({4}%) — {5}"
+msgstr ""
+
+msgctxt "#32617"
+msgid "{0} ({1}): {2} entries; coverage unavailable"
+msgstr ""
+
+msgctxt "#32618"
+msgid "unknown version"
+msgstr ""
+
+msgctxt "#32619"
+msgid "No scanned support files"
+msgstr ""
+
+msgctxt "#32620"
+msgid "Play status"
+msgstr ""
+
+msgctxt "#32621"
+msgid "No recorded play status"
+msgstr ""
+
+msgctxt "#32622"
+msgid "Played software: {0}/{1} ({2}%)"
+msgstr ""
+
+msgctxt "#32623"
+msgid "Played sets: {0}/{1}"
+msgstr ""
+
+msgctxt "#32624"
+msgid "{0} registered play sessions; {1} h total"
+msgstr ""
+
+msgctxt "#32625"
+msgid "Oldest last-played entry: {0} — {1}"
+msgstr ""
+
+msgctxt "#32626"
+msgid "No last-played entries"
+msgstr ""
+
+msgctxt "#32627"
+msgid "Most-played emulators"
+msgstr ""
+
+msgctxt "#32628"
+msgid "Most-played systems"
+msgstr ""
+
+msgctxt "#32629"
+msgid "Most-played games"
+msgstr ""
+
+msgctxt "#32630"
+msgid "Not recorded"
+msgstr ""
+
+msgctxt "#32631"
+msgid "{0}. {1} — {2} h, {3} sessions"
+msgstr ""
+
+msgctxt "#32632"
+msgid "Favourites"
+msgstr ""
+
+msgctxt "#32633"
+msgid "Favourite games: {0}"
+msgstr ""
+
+msgctxt "#32634"
+msgid "Music favourites: {0} total (VGM {1}, SID {2}, SPC {3})"
+msgstr ""
+
+msgctxt "#32635"
+msgid "Emulators"
+msgstr ""
+
+msgctxt "#32636"
+msgid "Configured emulators: {0}"
+msgstr ""
+
+msgctxt "#32637"
+msgid "Software list"
+msgstr ""
+
+msgctxt "#32638"
+msgid "Source"
+msgstr ""
+
+msgctxt "#32639"
+msgid "{0} — {1}: {2}"
+msgstr ""
+
+msgctxt "#32640"
+msgid "No direct emulator links configured"
+msgstr ""
+
+msgctxt "#32641"
+msgid "Default {0}: {1}"
+msgstr ""
+
+msgctxt "#32642"
+msgid "No default emulator mappings configured"
+msgstr ""
+
+msgctxt "#32643"
+msgid "Emulator {0} (not installed)"
+msgstr ""
+
+msgctxt "#32644"
+msgid "Database and scan status"
+msgstr ""
+
+msgctxt "#32645"
+msgid "UMSA database"
+msgstr ""
+
+msgctxt "#32646"
+msgid "Status database"
+msgstr ""
+
+msgctxt "#32647"
+msgid "Support DAT database"
+msgstr ""
+
+msgctxt "#32648"
+msgid "Artwork database"
+msgstr ""
+
+msgctxt "#32649"
+msgid "{0}: updated {1}"
+msgstr ""
+
+msgctxt "#32650"
+msgid "{0}: not found"
+msgstr ""
+
+msgctxt "#32651"
+msgid "Artwork scan units: {0}; states: {1}"
+msgstr ""
+
+msgctxt "#32652"
+msgid "{0}: {1}"
+msgstr ""
+
+msgctxt "#32653"
+msgid "No scan logs found"
+msgstr ""
+
+msgctxt "#32654"
+msgid "not available"
+msgstr ""
+
+msgctxt "#32655"
+msgid "Play history does not record emulator IDs"
+msgstr ""
+
 msgctxt "#32385"
 msgid "{0} (SPC)"
 msgstr ""

@@ -192,6 +192,24 @@ class GameRepository:
         finally:
             cursor.close()
 
+    def get_existing_set_ids(self, set_ids) -> set:
+        """Return the requested ids that still exist in ``umsa.db``."""
+
+        ids = list(set_ids)
+        existing: set[int] = set()
+        cursor = self._conn.cursor()
+        try:
+            for start in range(0, len(ids), _IN_BLOCK):
+                block = ids[start:start + _IN_BLOCK]
+                placeholders = ",".join(["?"] * len(block))
+                cursor.execute(
+                    f"SELECT id FROM sets WHERE id IN ({placeholders})", block
+                )
+                existing.update(row[0] for row in cursor.fetchall())
+            return existing
+        finally:
+            cursor.close()
+
     def get_set_ids_for_software(self, software_id) -> list:
         """Return all set ids belonging to a software id, in row order."""
         cursor = self._conn.cursor()
@@ -201,6 +219,20 @@ class GameRepository:
                 (software_id,),
             )
             return [row[0] for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
+    def get_overview_counts(self) -> dict:
+        """Return the total software and set counts in ``umsa.db``."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                "SELECT (SELECT COUNT(*) FROM software) AS software, "
+                "(SELECT COUNT(*) FROM sets) AS sets"
+            )
+            row = cursor.fetchone()
+            return {"software": row["software"], "sets": row["sets"]}
         finally:
             cursor.close()
 

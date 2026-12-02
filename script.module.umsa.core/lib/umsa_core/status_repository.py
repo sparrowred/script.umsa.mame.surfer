@@ -199,6 +199,19 @@ class StatusRepository:
         finally:
             cursor.close()
 
+    def get_overview_rows(self) -> list[dict]:
+        """Return all played-set status rows needed for dashboard aggregates."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                "SELECT id, last_played, play_count, time_played, emu_id "
+                "FROM sets WHERE time_played > 0"
+            )
+            return [dict(row) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
     def get_further_media(self, set_id) -> dict | None:
         """Return ``{'marp': …, 'youtube': …}`` for ``set_id``, or ``None``."""
 
@@ -350,6 +363,15 @@ class StatusRepository:
         try:
             cursor.execute("SELECT set_id FROM favorites")
             return [row[0] for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
+    def count_game_favorites(self) -> int:
+        """Return the number of favourite software sets."""
+
+        cursor = self._conn.cursor()
+        try:
+            return cursor.execute("SELECT COUNT(*) FROM favorites").fetchone()[0]
         finally:
             cursor.close()
 

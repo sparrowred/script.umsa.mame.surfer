@@ -112,6 +112,34 @@ class EmulatorRepository:
             cursor.close()
         return [dict(row) for row in rows] if rows else []
 
+    def get_connections(self) -> list[dict]:
+        """Return configured emulator links to software lists and sources."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                "SELECT emu_conn.id AS connection_id, emu.id AS emu_id, "
+                "emu.name AS emulator_name, emu_conn.swl, emu_conn.source "
+                "FROM emu_conn JOIN emu ON emu.id = emu_conn.emu_id "
+                "ORDER BY emu.name, emu_conn.swl, emu_conn.source"
+            )
+            return [dict(row) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
+    def get_default_mappings(self) -> list[dict]:
+        """Return all configured default-emulator mappings."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                "SELECT scope, swl, set_name, source, builtin, emu_id, game_client "
+                "FROM emu_default ORDER BY scope, swl, source, set_name"
+            )
+            return [dict(row) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
     def get_emulator(self, emu_id=None, emu_conn_id=None) -> dict | None:
         """Return one emulator by ``emu_id`` or ``emu_conn_id``, or ``None``.
 

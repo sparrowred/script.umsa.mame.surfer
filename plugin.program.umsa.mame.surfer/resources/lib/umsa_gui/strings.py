@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32599) and must stay in step with the English
+the string ids (range 32300-32655) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -315,6 +315,64 @@ PLAY_STATUS = 32337
 PLAY_STATUS_TOTAL = 32338  # {0}x, {1}h, last played {2} ago
 PLAY_STATUS_SET = 32339  # {0}: {1}x, {2}h, {3} ago
 PLAY_STATUS_NONE = 32377
+
+# status overview and main-menu playback actions
+MENU_STATUS_OVERVIEW = 32600
+MENU_FULLSCREEN = 32601
+MENU_STOP_MUSIC = 32602
+STATUS_TITLE = 32603
+STATUS_FAILED = 32604
+MUSIC_STOP_FAILED = 32605
+STATUS_MEDIA = 32606
+STATUS_MEDIA_IMAGES = 32607
+STATUS_MEDIA_VIDEOS = 32608
+STATUS_MEDIA_MANUALS = 32609
+STATUS_MEDIA_MUSIC = 32610
+STATUS_MEDIA_EXTRAS = 32611
+STATUS_MEDIA_PATCHES = 32612
+STATUS_MEDIA_ROW = 32613  # {0}: {1} files, {2}/{3} sets ({4}%)
+STATUS_MEDIA_NO_TOTAL = 32614  # {0}: {1} files; coverage unavailable
+STATUS_SUPPORT = 32615
+STATUS_SUPPORT_ROW = 32616  # {0} ({1}): {2}/{3} entries ({4}%) — {5}
+STATUS_SUPPORT_NO_COVERAGE = 32617  # {0} ({1}): {2} entries; coverage unavailable
+STATUS_UNKNOWN_VERSION = 32618
+STATUS_NO_SUPPORT = 32619
+STATUS_PLAY = 32620
+STATUS_NO_PLAY_STATUS = 32621
+STATUS_PLAYED_SOFTWARE = 32622  # Played software: {0}/{1} ({2}%)
+STATUS_PLAYED_SETS = 32623  # Played sets: {0}/{1}
+STATUS_TOTAL_PLAY = 32624  # {0} registered play sessions; {1} h total
+STATUS_OLDEST = 32625  # Oldest last-played entry: {0} — {1}
+STATUS_OLDEST_NONE = 32626
+STATUS_TOP_EMULATOR = 32627
+STATUS_TOP_SYSTEM = 32628
+STATUS_TOP_GAME = 32629
+STATUS_NOT_RECORDED = 32630
+STATUS_RANK_ROW = 32631  # {0}. {1} — {2} h, {3} sessions
+STATUS_FAVORITES = 32632
+STATUS_GAME_FAVORITES = 32633  # Favourite games: {0}
+STATUS_MUSIC_FAVORITES = 32634  # Music favourites: {0} total (VGM {1}, SID {2}, SPC {3})
+STATUS_EMULATORS = 32635
+STATUS_EMULATOR_COUNT = 32636  # Configured emulators: {0}
+STATUS_SOFTWARE_LIST_LINK = 32637
+STATUS_SOURCE_LINK = 32638
+STATUS_EMULATOR_CONNECTION = 32639  # {0} — {1}: {2}
+STATUS_NO_EMULATOR_CONNECTIONS = 32640
+STATUS_DEFAULT_MAPPING = 32641  # Default {0} ({1}): {2}
+STATUS_NO_DEFAULT_MAPPINGS = 32642
+STATUS_UNKNOWN_EMULATOR = 32643  # Emulator {0} (not installed)
+STATUS_DATABASE = 32644
+STATUS_DB_UMSA = 32645
+STATUS_DB_STATUS = 32646
+STATUS_DB_DAT = 32647
+STATUS_DB_ARTWORK = 32648
+STATUS_DB_ROW = 32649  # {0}: updated {1}
+STATUS_DB_MISSING = 32650  # {0}: not found
+STATUS_ART_SCAN = 32651  # Artwork scan units: {0}; states: {1}
+STATUS_SCAN_LOG = 32652  # {0}: {1}
+STATUS_NO_SCAN = 32653
+STATUS_NOT_AVAILABLE = 32654
+STATUS_NO_EMULATOR_HISTORY = 32655
 
 
 def tr(string_id, *args):

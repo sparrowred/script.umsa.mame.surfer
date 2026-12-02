@@ -5,8 +5,11 @@ The single-database reads live in the repositories; this module combines them
 software-list set) and holds no connection.
 """
 
+from __future__ import annotations
+
 import sqlite3
 import time
+from typing import Any
 
 from .dat_parser import DRIVER_WIP, driver_lookup_keys
 from .game_labels import make_time_nice
@@ -135,6 +138,108 @@ class SoftwareDetails:
         self._status = status
         self._dats = dats
         self._artwork = artwork
+
+    def get_overview_statistics(self) -> dict:
+        """Return whole-library play, favourite, and coverage statistics."""
+
+        counts = self._games.get_overview_counts()
+        status_rows = self._status.get_overview_rows()
+        infos = self._games.get_set_infos_by_ids(row["id"] for row in status_rows)
+        media = self._artwork.get_overview_counts()
+        media_set_ids = {
+            set_id for category in media.values() for set_id in category["set_ids"]
+        }
+        existing_media_set_ids = self._games.get_existing_set_ids(media_set_ids)
+        for category in media.values():
+            category["sets"] = 0
+            category["files"] = 0
+            for set_id in category.pop("set_ids"):
+                files = category["files_by_set"].pop(set_id)
+                if set_id in existing_media_set_ids:
+                    category["sets"] += 1
+                    category["files"] += files
+            category.pop("files_by_set")
+        played = []
+        systems: dict[Any, dict[str, Any]] = {}
+        games: dict[int, dict[str, Any]] = {}
+        emulators: dict[int, dict[str, Any]] = {}
+        oldest = None
+
+        for row in status_rows:
+            info = infos.get(row["id"])
+            if info is None:
+                continue
+            seconds = int(row["time_played"] or 0)
+            sessions = int(row["play_count"] or 0)
+            played.append((row, info, seconds, sessions))
+
+            system_id = info["swl"] or info["swl_description"] or ""
+            system = systems.setdefault(system_id, {
+                "name": info["swl_description"] or system_id or "Unknown",
+                "time_played": 0,
+                "play_count": 0,
+            })
+            system["time_played"] += seconds
+            system["play_count"] += sessions
+
+            game = games.setdefault(row["id"], {
+                "name": info["label"],
+                "time_played": 0,
+                "play_count": 0,
+            })
+            game["time_played"] += seconds
+            game["play_count"] += sessions
+
+            emu_id = row["emu_id"]
+            if emu_id is not None:
+                emulator = emulators.setdefault(emu_id, {
+                    "id": emu_id,
+                    "time_played": 0,
+                    "play_count": 0,
+                })
+                emulator["time_played"] += seconds
+                emulator["play_count"] += sessions
+
+            last_played = row["last_played"]
+            if last_played and (oldest is None or last_played < oldest["last_played"]):
+                oldest = {"name": info["label"], "last_played": last_played}
+
+        def ranking(groups):
+            return sorted(
+                groups.values(),
+                key=lambda item: (
+                    item["time_played"], item["play_count"],
+                    str(item["name"] or "").casefold()
+                ),
+                reverse=True,
+            )[:3]
+
+        def emulator_ranking():
+            return sorted(
+                emulators.values(),
+                key=lambda item: (item["time_played"], item["play_count"]),
+                reverse=True,
+            )[:3]
+
+        return {
+            "software_count": counts["software"],
+            "set_count": counts["sets"],
+            "played_software_count": len({info["software_id"] for _, info, _, _ in played}),
+            "played_set_count": len(played),
+            "play_sessions": sum(sessions for _, _, _, sessions in played),
+            "time_played": sum(seconds for _, _, seconds, _ in played),
+            "oldest": oldest,
+            "top_systems": ranking(systems),
+            "top_games": ranking(games),
+            "top_emulators": emulator_ranking(),
+            "media": media,
+            "favorites": {
+                "games": self._status.count_game_favorites(),
+                "vgm": self._status.count_vgm_favorites(),
+                "sid": self._status.count_sid_favorites(),
+                "spc": self._status.count_spc_favorites(),
+            },
+        }
 
     def get_status_for_set(self, set_id):
         return status_dict(self._status.get_status_for_set(set_id))

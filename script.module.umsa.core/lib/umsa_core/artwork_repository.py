@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterable
+from typing import Any
 
 from .sqlite import require_row_connection, write_savepoint
 
@@ -184,6 +185,38 @@ class ArtworkRepository:
         finally:
             cursor.close()
 
+    def get_overview_counts(self) -> dict:
+        """Return artwork counts per category and set id for dashboard aggregation."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT category, id, COUNT(*) AS files FROM (SELECT id, CASE "
+                f"WHEN type = 'videosnaps' THEN 'videos' "
+                f"WHEN type = 'manuals' THEN 'manuals' "
+                f"WHEN type = 'soundtrack' THEN 'music' "
+                f"WHEN type = 'extras' THEN 'extras' "
+                f"WHEN type = 'ips' THEN 'patches' "
+                f"ELSE 'images' END AS category "
+                f"FROM {self._qt('art_set')}) "
+                f"GROUP BY category, id ORDER BY category, id"
+            )
+            result: dict[str, dict[str, Any]] = {
+                category: {
+                    "files": 0, "sets": 0, "set_ids": [], "files_by_set": {},
+                }
+                for category in ("images", "videos", "manuals", "music", "extras", "patches")
+            }
+            for row in cursor.fetchall():
+                category = result[row["category"]]
+                category["files"] += row["files"]
+                category["sets"] += 1
+                category["set_ids"].append(row["id"])
+                category["files_by_set"][row["id"]] = row["files"]
+            return result
+        finally:
+            cursor.close()
+
     def get_scan_unit_state(
         self, source: str, root_key: str, scan_unit: str
     ) -> tuple[str | None, float | None]:
@@ -199,6 +232,25 @@ class ArtworkRepository:
             if row is None:
                 return None, None
             return row["status"], row["dir_mtime"]
+        finally:
+            cursor.close()
+
+    def get_scan_overview(self) -> dict:
+        """Return scan-unit counts by status and the newest update timestamp."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT status, COUNT(*) AS count, MAX(updated_at) AS latest "
+                f"FROM {self._qt('art_scan_unit')} GROUP BY status"
+            )
+            statuses = {}
+            latest = None
+            for row in cursor.fetchall():
+                statuses[row["status"]] = row["count"]
+                if row["latest"] and (latest is None or row["latest"] > latest):
+                    latest = row["latest"]
+            return {"statuses": statuses, "latest": latest}
         finally:
             cursor.close()
 
