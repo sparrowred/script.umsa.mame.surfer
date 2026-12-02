@@ -214,6 +214,7 @@ class TunePick:
 
     collection: object
     tune: int
+    row: object = None
 
 
 class RandomTuneSource:
@@ -223,15 +224,16 @@ class RandomTuneSource:
     source choose one of the file, a number is a favourite tune. A pool is read
     once per batch; with ``reload`` (favourites) every pick asks again, so a
     favourite removed meanwhile is not played. ``open_file(row)`` returns the
-    tune collection of a row and raises when the file cannot be used. With
-    ``skip_short`` a tune below ``SHORT_VGM_SECONDS`` is never chosen; an
-    unknown length counts as long. ``choose_tune(collection, row)`` replaces
-    that choice: it returns the 1-based tune or ``None`` when the file has no
-    usable one.
+    tune collection of a row and raises when the file cannot be used.
+    ``prepare_pick(row, tune)`` reopens a queued candidate at playback time.
+    With ``skip_short`` a tune below ``SHORT_VGM_SECONDS`` is never chosen;
+    an unknown length counts as long. ``choose_tune(collection, row)``
+    replaces the random choice: it returns the 1-based tune or ``None`` when
+    the file has no usable one.
 
     After ``MAX_FAILURES`` unusable files or starts in a row the source gives
     up: ``next_pick`` returns ``None`` and ``failed`` is true. Safe to call
-    from several threads one after the other.
+    from the refill and playback threads.
     """
 
     MAX_FAILURES = 10
@@ -247,22 +249,29 @@ class RandomTuneSource:
         self._last = None
         self._failures = 0
         self.failed = False
+        self._lock = threading.RLock()
 
     def note_success(self):
         """Forget the failures in a row: a tune plays."""
 
-        self._failures = 0
+        with self._lock:
+            self._failures = 0
 
     def note_failure(self):
         """Count one failure in a row; the source gives up after ``MAX_FAILURES``."""
 
-        self._failures += 1
-        if self._failures >= self.MAX_FAILURES:
-            self.failed = True
+        with self._lock:
+            self._failures += 1
+            if self._failures >= self.MAX_FAILURES:
+                self.failed = True
 
     def next_pick(self):
         """Return the next :class:`TunePick`, ``None`` when the source gave up or is empty."""
 
+        with self._lock:
+            return self._next_pick()
+
+    def _next_pick(self):
         skips = 0
         while not self.failed and skips < self.MAX_SKIPS:
             candidate = self._take()
@@ -279,11 +288,24 @@ class RandomTuneSource:
             if not tune:
                 tune = (self._choose_tune_hook(collection, row) if self._choose_tune_hook
                         else self._choose_tune(collection))
+            elif (self._skip_short and 0 < collection.length_of(tune) < SHORT_VGM_SECONDS):
+                skips += 1
+                continue
             if tune is None or not 1 <= tune <= collection.songs:
                 skips += 1
                 continue
-            return TunePick(collection, tune)
+            return TunePick(collection, tune, row)
         return None
+
+    def prepare_pick(self, row, tune):
+        """Reopen a queued row at playback time and return its selected tune."""
+
+        collection = self._open_file(row)
+        if not 1 <= tune <= collection.songs:
+            return None
+        if (self._skip_short and 0 < collection.length_of(tune) < SHORT_VGM_SECONDS):
+            return None
+        return TunePick(collection, tune, row)
 
     def _take(self):
         """Return the next ``(row, tune)`` candidate, ``None`` when there is none."""

@@ -35,6 +35,7 @@ from .constants import (
     M_MACHINE,
     M_MAKER,
     M_MEDIA,
+    M_PLAY_MUSIC,
     M_PLAYERS,
     M_PLAYSTAT,
     M_REC,
@@ -44,7 +45,6 @@ from .constants import (
     M_SOURCE,
     M_SSAVER,
     M_STATUS_OVERVIEW,
-    M_STOP_MUSIC,
     M_SWL,
     M_UPD,
     M_YEAR,
@@ -205,8 +205,8 @@ def build_main_menu(ctx, select=None):
         tr(S.MENU_STATUS_OVERVIEW), str(M_STATUS_OVERVIEW)))
     if _video_is_playing(ctx):
         list_items.append(_menu_item(tr(S.MENU_FULLSCREEN), str(M_FULLSCREEN)))
-    if _music_is_playing(ctx):
-        list_items.append(_menu_item(tr(S.MENU_STOP_MUSIC), str(M_STOP_MUSIC)))
+    if _music_is_playing(ctx) or _music_available(ctx):
+        list_items.append(_menu_item(tr(S.MENU_PLAY_MUSIC), str(M_PLAY_MUSIC)))
     list_items.append(_menu_item(tr(S.MENU_UPDATE), str(M_UPD)))
     list_items.append(_menu_item(tr(S.MENU_SETTINGS), str(M_ASETTINGS)))
     list_items.append(_menu_item(tr(S.MENU_EXIT), str(M_EXIT)))
@@ -254,18 +254,9 @@ def _music_is_playing(ctx):
     )
 
 
-def _stop_music(ctx):
-    services = ctx.services
-    random_music = services.random_music
-    if random_music is not None and random_music.active:
-        random_music.stop()
-        return
-    session = services.music_session
-    if session is not None and session.active:
-        session.stop()
-    emulation = services.emulation
-    if emulation is not None and (emulation.playvgm or emulation.playrandomvgm):
-        emulation.stop_vgm(timeout=0)
+def _music_available(ctx):
+    random_music = ctx.services.random_music
+    return bool(random_music is not None and random_music.available_kinds())
 
 
 def _close(ctx):
@@ -285,16 +276,34 @@ def _open_entry(ctx, entry):
         if _video_is_playing(ctx):
             xbmc.executebuiltin('ActivateWindow(fullscreenvideo)')
         return
-    if entry == M_STOP_MUSIC:
+    if entry == M_PLAY_MUSIC:
         _close(ctx)
+        replace_current = False
         if _music_is_playing(ctx):
-            try:
-                _stop_music(ctx)
-            except Exception as error:  # noqa: BLE001 - reported for this user action
-                xbmc.log(f"UMSA gui: could not stop music: {error}\n"
-                         f"{traceback.format_exc()}", xbmc.LOGERROR)
-                error_notify.notify_error(
-                    ctx.services.dialog, S.MUSIC_STOP_FAILED, error=error)
+            choice = ctx.services.dialog.select(
+                tr(S.MENU_PLAY_MUSIC),
+                [tr(S.MUSIC_STOP), tr(S.MUSIC_SELECT_NEW)])
+            if choice < 0:
+                return
+            if choice == 0:
+                try:
+                    from .random_music import stop_current_music
+
+                    stop_current_music(ctx.services)
+                except Exception as error:  # noqa: BLE001 - reported for this user action
+                    xbmc.log(f"UMSA gui: could not stop music: {error}\n"
+                             f"{traceback.format_exc()}", xbmc.LOGERROR)
+                    error_notify.notify_error(
+                        ctx.services.dialog, S.MUSIC_STOP_FAILED, error=error)
+                return
+            replace_current = True
+        try:
+            screensaver_vgm.choose_playlist_music(
+                ctx.screensaver, replace_current=replace_current)
+        except Exception as error:  # noqa: BLE001 - reported for this user action
+            xbmc.log(f"UMSA gui: could not start music: {error}\n"
+                     f"{traceback.format_exc()}", xbmc.LOGERROR)
+            error_notify.notify_error(ctx.services.dialog, S.VGM_FAILED, error=error)
         return
     if entry == M_FILTER:
         ctx.view.setFocus(ctx.view.getControl(FILTER_CATEGORY_LIST))

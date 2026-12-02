@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32655) and must stay in step with the English
+the string ids (range 32300-32662) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -319,7 +319,7 @@ PLAY_STATUS_NONE = 32377
 # status overview and main-menu playback actions
 MENU_STATUS_OVERVIEW = 32600
 MENU_FULLSCREEN = 32601
-MENU_STOP_MUSIC = 32602
+MENU_PLAY_MUSIC = 32602
 STATUS_TITLE = 32603
 STATUS_FAILED = 32604
 MUSIC_STOP_FAILED = 32605
@@ -373,6 +373,13 @@ STATUS_SCAN_LOG = 32652  # {0}: {1}
 STATUS_NO_SCAN = 32653
 STATUS_NOT_AVAILABLE = 32654
 STATUS_NO_EMULATOR_HISTORY = 32655
+MUSIC_FORMAT_VGM = 32656
+MUSIC_FORMAT_SID = 32657
+MUSIC_FORMAT_SPC = 32658
+MUSIC_INCLUDE_JINGLES = 32659
+MUSIC_FAVORITES_ONLY = 32660
+MUSIC_STOP = 32661
+MUSIC_SELECT_NEW = 32662
 
 
 def tr(string_id, *args):

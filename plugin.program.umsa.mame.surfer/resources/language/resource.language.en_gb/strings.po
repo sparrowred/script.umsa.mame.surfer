@@ -1138,7 +1138,35 @@ msgid "Fullscreen"
 msgstr ""
 
 msgctxt "#32602"
+msgid "Play music"
+msgstr ""
+
+msgctxt "#32656"
+msgid "VGM"
+msgstr ""
+
+msgctxt "#32657"
+msgid "SID"
+msgstr ""
+
+msgctxt "#32658"
+msgid "SPC"
+msgstr ""
+
+msgctxt "#32659"
+msgid "Include jingles"
+msgstr ""
+
+msgctxt "#32660"
+msgid "Favourites only"
+msgstr ""
+
+msgctxt "#32661"
 msgid "Stop music"
+msgstr ""
+
+msgctxt "#32662"
+msgid "Choose new music"
 msgstr ""
 
 msgctxt "#32603"

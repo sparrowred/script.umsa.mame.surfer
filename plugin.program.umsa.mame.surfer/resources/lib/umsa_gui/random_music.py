@@ -6,6 +6,8 @@ SPC and mix modes are driven from here, one item after the other: a SID or
 SPC track through ``MusicSession``, a VGM track of a mix through
 ``Emulation.play_vgm``. A mix takes the kinds that can play in turn. With
 the GME add-on as VGM backend every mode plays through ``MusicSession``.
+The main-menu playlist prepares and shuffles 100 title candidates per
+selected format, reopening cached media only when a queued title is played.
 Picking reads files and databases, so it runs in a thread of its own; a Kodi
 callback only starts that thread.
 """
@@ -14,6 +16,7 @@ import random
 import sqlite3
 import threading
 import time
+from collections import deque
 from zipfile import BadZipFile, ZipFile
 
 import xbmc
@@ -33,8 +36,9 @@ from umsa_core.vgm_favorites import (
     toggle_sid_favorite,
     toggle_spc_favorite,
 )
-from umsa_core.vgm_header import format_vgm_title
+from umsa_core.vgm_header import format_vgm_title, is_short_vgm
 from umsa_core.vgm_player import (
+    MIX_MODE_ALL,
     MIX_MODE_FAVORITES,
     MIX_MODES,
     SID_MODE_FAVORITES,
@@ -45,6 +49,7 @@ from umsa_core.vgm_player import (
     SPC_MODES,
     VGM_MODE_ALL,
     VGM_MODE_FAVORITES,
+    VGM_MODE_SKIP_SHORT,
     VGM_MODES,
 )
 from umsa_core.vgm_random import VgmPickState, choose_vgm_track, pick_vgm_candidate
@@ -65,7 +70,7 @@ from .constants import (
     ACTION_VOLUME_DOWN,
     ACTION_VOLUME_UP,
 )
-from .music_session import RandomTuneSource
+from .music_session import SHORT_VGM_SECONDS, RandomTuneSource
 from .sid_playback import load_random_sid, relative_sid_path
 from .spc_playback import (
     favorite_spc_candidates,
@@ -85,11 +90,29 @@ MAX_FAILURES = 10
 # and Core refuses a start meanwhile.
 VGM_START_TRIES = 10
 VGM_RETRY_SECONDS = 0.1
+PLAYLIST_REFILL_THRESHOLD = 20
 # the kinds a mix takes in turn, in this order
 KIND_VGM = 'vgm'
 KIND_SID = 'sid'
 KIND_SPC = 'spc'
 MIX_KINDS = (KIND_VGM, KIND_SID, KIND_SPC)
+
+
+def stop_current_music(services):
+    """Stop random music, a music session and a Core VGM without waiting."""
+
+    music = services.random_music
+    if music is not None and music.active:
+        music.stop()
+        return
+    session = services.music_session
+    if session is not None and session.active:
+        session.stop()
+    emulation = services.emulation
+    if emulation is not None and (emulation.playvgm or emulation.playrandomvgm):
+        emulation.stop_vgm(timeout=0)
+
+
 # what plays now: a track of Core's MAME playback, or a tune of the session
 KIND_SESSION = 'session'
 # heading and message of the notification for an empty favourites pool
@@ -155,12 +178,34 @@ class RandomMusic:
         self._vgm_in_session = False
         self._vgm_state = VgmPickState()
         self._set_ids = {}
+        self._menu_kinds = None
+        self._menu_jingles = False
+        self._menu_favorites = False
+        self._menu_queue = deque()
+        self._menu_refilling = False
+        self._menu_refill_event = threading.Event()
+        self._menu_refill_event.set()
 
     @property
     def active(self):
         """Return whether a coordinated playback is started or plays (also between two items)."""
 
         return self._active
+
+    def available_kinds(self):
+        """Return the playable music formats in VGM, SID, SPC order."""
+
+        kinds = []
+        if (getattr(self._settings, "mame_exe", "")
+                or getattr(self._settings, "vgmplay_exe", "")
+                or self._vgm_addon()):
+            kinds.append(KIND_VGM)
+        if (self.sid_playable()
+                and random_sid_batch(self._settings.settings_folder, limit=1)):
+            kinds.append(KIND_SID)
+        if self.spc_playable():
+            kinds.append(KIND_SPC)
+        return tuple(kinds)
 
     def start(self, mode):
         """Start the random playback in ``mode``; ``False`` when something plays already.
@@ -182,6 +227,12 @@ class RandomMusic:
             generation = self._generation
             self._active = True
             self._mode = mode
+            self._menu_kinds = None
+            self._menu_jingles = False
+            self._menu_favorites = False
+            self._menu_queue.clear()
+            self._menu_refilling = False
+            self._menu_refill_event.set()
             self._kind = None if mode in MIX_MODES else KIND_SESSION
             self._track = None
             self._starting = False
@@ -196,6 +247,39 @@ class RandomMusic:
         self._spawn(self._begin, generation)
         return True
 
+    def start_playlist(self, kinds, include_jingles=False, favorites_only=False):
+        """Start a shuffled batch of random titles from the selected formats."""
+
+        selected = tuple(dict.fromkeys(kinds))
+        if (not selected or any(kind not in MIX_KINDS for kind in selected)
+                or not set(selected).issubset(self.available_kinds()) or self._busy()):
+            return False
+        in_session = self._vgm_addon()
+        with self._lock:
+            self._generation += 1
+            generation = self._generation
+            self._active = True
+            self._mode = MIX_MODE_ALL
+            self._menu_kinds = selected
+            self._menu_jingles = bool(include_jingles)
+            self._menu_favorites = bool(favorites_only)
+            self._menu_queue.clear()
+            self._menu_refilling = False
+            self._menu_refill_event.set()
+            self._kind = None
+            self._track = None
+            self._starting = False
+            self._sid_mark = self._services.music_session.stop_count
+            self._mix_last = None
+            self._sources = {}
+            self._vgm_in_session = in_session
+            self._vgm_state = VgmPickState()
+            self._set_ids = {}
+        self.last_mode = MIX_MODE_FAVORITES if favorites_only else MIX_MODE_ALL
+        self._show_info(tr(S.VGM_RANDOM_STARTING))
+        self._spawn(self._begin_playlist, generation)
+        return True
+
     def stop(self):
         """Stop a coordinated playback; never waits (Kodi callbacks)."""
 
@@ -203,6 +287,7 @@ class RandomMusic:
             self._active = False
             self._generation += 1
             self._kind = None
+            self._clear_playlist_locked()
         sid = self._services.music_session
         if sid.active:
             sid.stop()
@@ -336,19 +421,36 @@ class RandomMusic:
             log(f"UMSA gui: random music failed: {error}", level='error')
             self._fail(generation)
 
-    def _source_of(self, kind, mode):
+    def _begin_playlist(self, generation):
+        """Thread: fill and start the shuffled playlist of the main menu."""
+
+        try:
+            self._schedule_playlist_refill(generation, background=False, limit=1)
+            if self._current(generation):
+                self._advance(generation)
+        except Exception as error:  # noqa: BLE001 - picker thread reports failure
+            log(f"UMSA gui: random music playlist failed: {error}", level='error')
+            self._fail(generation)
+
+    def _source_of(self, kind, mode, favorites=None, skip_short=None):
         """Return the :class:`RandomTuneSource` of ``kind`` for ``mode``, made on first use."""
 
         source = self._sources.get(kind)
         if source is None:
-            favorites = mode in FAVORITE_MODES
+            if favorites is None:
+                favorites = mode in FAVORITE_MODES
+            if skip_short is None:
+                skip_short = mode in (SID_MODE_SKIP_SHORT, SPC_MODE_SKIP_SHORT)
             if kind == KIND_VGM:
-                vgm_mode = mode if mode in VGM_MODES else (
-                    VGM_MODE_FAVORITES if favorites else VGM_MODE_ALL)
+                if mode in VGM_MODES:
+                    vgm_mode = mode
+                elif favorites:
+                    vgm_mode = VGM_MODE_FAVORITES
+                else:
+                    vgm_mode = VGM_MODE_SKIP_SHORT if skip_short else VGM_MODE_ALL
                 source = self._make_vgm_source(vgm_mode)
             else:
-                source = self._make_tune_source(
-                    kind, favorites, mode in (SID_MODE_SKIP_SHORT, SPC_MODE_SKIP_SHORT))
+                source = self._make_tune_source(kind, favorites, skip_short)
             self._sources[kind] = source
         return source
 
@@ -374,6 +476,26 @@ class RandomMusic:
             favorite_rows = self._sid_favorite_candidates
             choose_tune = None
         if favorites:
+            if self._menu_kinds is not None:
+                if choose_tune is not None and skip_short:
+                    choose = choose_tune
+
+                    def choose_non_jingle(collection, row):
+                        tune = choose(collection, row)
+                        if (tune and 0 < collection.length_of(tune) < SHORT_VGM_SECONDS):
+                            return None
+                        return tune
+
+                    choose_tune = choose_non_jingle
+
+                def shuffled_favorites():
+                    rows = favorite_rows()
+                    random.shuffle(rows)
+                    return rows
+
+                return RandomTuneSource(
+                    shuffled_favorites, open_file, skip_short=skip_short,
+                    choose_tune=choose_tune)
             return RandomTuneSource(favorite_rows, open_file, reload=True, choose_tune=choose_tune)
         return RandomTuneSource(
             lambda: self._pool_candidates(kind), open_file, skip_short=skip_short)
@@ -399,7 +521,12 @@ class RandomMusic:
 
         def choose_tune(collection, row):
             try:
-                return choose_vgm_track(collection.archive, collection.members, mode, row)
+                number = choose_vgm_track(collection.archive, collection.members, mode, row)
+                if (number is not None and mode == VGM_MODE_FAVORITES
+                        and self._menu_kinds is not None and not self._menu_jingles
+                        and is_short_vgm(collection.archive, collection.members[number - 1])):
+                    return None
+                return number
             except (BadZipFile, OSError) as error:
                 log(f"UMSA gui: random VGM {collection.set_name}.zip unreadable: {error}",
                     level='warning')
@@ -455,6 +582,9 @@ class RandomMusic:
     def _advance(self, generation):
         """Thread: play the next item of a mix; give up after ``MAX_FAILURES`` in a row."""
 
+        if self._menu_kinds is not None:
+            self._advance_playlist(generation)
+            return
         failures = 0
         while True:
             with self._lock:
@@ -470,6 +600,129 @@ class RandomMusic:
                 started = self._play_kind(generation, kind)
             except Exception as error:  # noqa: BLE001 - one unusable item must not end the mix
                 log(f"UMSA gui: random {kind} failed: {error}", level='warning')
+                started = False
+            if started:
+                return
+            failures += 1
+            if failures >= MAX_FAILURES:
+                self._fail(generation)
+                return
+
+    def _schedule_playlist_refill(self, generation, background=True, limit=BATCH_SIZE):
+        """Refill a playlist batch once; the initial batch runs in the caller."""
+
+        with self._lock:
+            if (generation != self._generation or not self._active
+                    or self._menu_kinds is None or self._menu_refilling):
+                return False
+            self._menu_refilling = True
+            self._menu_refill_event.clear()
+        try:
+            if background:
+                self._spawn(self._fill_playlist_queue, generation, limit)
+            else:
+                self._fill_playlist_queue(generation, limit)
+        except Exception as error:  # noqa: BLE001 - picker startup must be reported
+            log(f"UMSA gui: random music refill could not start: {error}", level='error')
+            with self._lock:
+                if generation == self._generation:
+                    self._menu_refilling = False
+                    self._menu_refill_event.set()
+            self._fail(generation)
+            return False
+        return True
+
+    def _fill_playlist_queue(self, generation, limit=BATCH_SIZE):
+        """Prepare random titles per selected format and append a shuffled batch."""
+
+        try:
+            with self._lock:
+                if generation != self._generation or not self._active:
+                    return
+                kinds = self._menu_kinds
+            if kinds is None:
+                return
+            batch = []
+            for kind in kinds:
+                if not self._current(generation):
+                    return
+                if kind == KIND_VGM and not self._vgm_in_session:
+                    filled = 0
+                    failures = 0
+                    while filled < limit and failures < MAX_FAILURES:
+                        if not self._current(generation):
+                            return
+                        pick = self._pick_vgm()
+                        if pick is None:
+                            failures += 1
+                            continue
+                        batch.append((kind, pick))
+                        filled += 1
+                        failures = 0
+                    continue
+                source = self._source_of(
+                    kind, MIX_MODE_ALL, favorites=self._menu_favorites,
+                    skip_short=not self._menu_jingles)
+                for _ in range(limit):
+                    if not self._current(generation):
+                        return
+                    pick = source.next_pick()
+                    if pick is None:
+                        break
+                    batch.append((kind, (pick.row, pick.tune)))
+            random.shuffle(batch)
+            with self._lock:
+                if generation == self._generation and self._active:
+                    self._menu_queue.extend(batch)
+        except Exception as error:  # noqa: BLE001 - a picker thread must report failure
+            log(f"UMSA gui: random music refill failed: {error}", level='error')
+            self._fail(generation)
+        finally:
+            with self._lock:
+                if generation == self._generation:
+                    self._menu_refilling = False
+                    self._menu_refill_event.set()
+
+    def _advance_playlist(self, generation):
+        """Start the next shuffled title and refill the queue while it plays."""
+
+        failures = 0
+        while self._current(generation):
+            with self._lock:
+                pick = self._menu_queue.popleft() if self._menu_queue else None
+                threshold = PLAYLIST_REFILL_THRESHOLD * len(self._menu_kinds or ())
+                refill = len(self._menu_queue) <= threshold and not self._menu_refilling
+            if refill:
+                self._schedule_playlist_refill(generation)
+            if pick is None:
+                if self._menu_refill_event.wait(0.1):
+                    with self._lock:
+                        exhausted = (
+                            generation == self._generation and self._active
+                            and not self._menu_queue and not self._menu_refilling)
+                    if exhausted:
+                        self._fail(generation)
+                        return
+                continue
+            kind, item = pick
+            try:
+                if kind == KIND_VGM and not self._vgm_in_session:
+                    started = self._play_vgm(generation, item)
+                else:
+                    source = self._source_of(
+                        kind, MIX_MODE_ALL, favorites=self._menu_favorites,
+                        skip_short=not self._menu_jingles)
+                    row, tune = item
+                    prepared = source.prepare_pick(row, tune)
+                    if prepared is None:
+                        source.note_failure()
+                        started = False
+                    else:
+                        started = self._play_in_session(generation, source, prepared)
+            except Exception as error:  # noqa: BLE001 - one unusable title must not end playback
+                log(f"UMSA gui: random {kind} failed: {error}", level='warning')
+                if kind in self._sources:
+                    self._sources[kind].note_failure()
                 started = False
             if started:
                 return
@@ -513,10 +766,11 @@ class RandomMusic:
         return (previous == KIND_VGM and not self._vgm_in_session
                 and self._services.emulation.vgm_stop_requested)
 
-    def _play_in_session(self, generation, source):
+    def _play_in_session(self, generation, source, pick=None):
         """Start one tune of the mix that ``source`` picks in the session; return whether it started."""
 
-        pick = source.next_pick()
+        if pick is None:
+            pick = source.next_pick()
         if pick is None:
             return False
         with self._lock:
@@ -538,10 +792,11 @@ class RandomMusic:
         source.note_success()
         return True
 
-    def _play_vgm(self, generation):
+    def _play_vgm(self, generation, track=None):
         """Start one VGM track of the mix; return whether it started."""
 
-        track = self._pick_vgm()
+        if track is None:
+            track = self._pick_vgm()
         if track is None:
             return False
         vgm, title, plan, current = track
@@ -577,7 +832,13 @@ class RandomMusic:
         """Return ``(vgm, title, plan, track info)`` of the next VGM track, ``None`` when unusable."""
 
         db_path = self._settings.settings_folder
-        mode = VGM_MODE_FAVORITES if self._mode == MIX_MODE_FAVORITES else VGM_MODE_ALL
+        if self._menu_kinds is not None:
+            if self._menu_favorites:
+                mode = VGM_MODE_FAVORITES
+            else:
+                mode = VGM_MODE_ALL if self._menu_jingles else VGM_MODE_SKIP_SHORT
+        else:
+            mode = VGM_MODE_FAVORITES if self._mode == MIX_MODE_FAVORITES else VGM_MODE_ALL
         candidate = pick_vgm_candidate(db_path, mode, self._vgm_state)
         if candidate is None:
             return None
@@ -596,6 +857,15 @@ class RandomMusic:
         if number is None:
             return None
         member = members[number - 1]
+        if (mode == VGM_MODE_FAVORITES and self._menu_kinds is not None
+                and not self._menu_jingles):
+            try:
+                if is_short_vgm(archive, member):
+                    return None
+            except (BadZipFile, OSError) as error:
+                log(f"UMSA gui: random VGM {candidate['name']}.zip unreadable: {error}",
+                    level='warning')
+                return None
         header = parse_vgm_header(archive, member, logger=log)
         plan = calculate_playback_plan(header, max_seconds=self._settings.vgm_max_duration)
         title = format_vgm_title(member, candidate['gamename'])
@@ -637,6 +907,7 @@ class RandomMusic:
                 return
             self._active = False
             self._kind = None
+            self._clear_playlist_locked()
         if self._gave_up():
             self._spawn(self._notify_nothing)
 
@@ -648,6 +919,7 @@ class RandomMusic:
                 return
             self._active = False
             self._kind = None
+            self._clear_playlist_locked()
         self._hide_info()
 
     def _fail(self, generation):
@@ -658,8 +930,17 @@ class RandomMusic:
                 return
             self._active = False
             self._kind = None
+            self._clear_playlist_locked()
         self._hide_info()
         self._notify_nothing()
+
+    def _clear_playlist_locked(self):
+        """Drop the main-menu queue; the caller holds ``_lock``."""
+
+        self._menu_kinds = None
+        self._menu_queue.clear()
+        self._menu_refilling = False
+        self._menu_refill_event.set()
 
     def _gave_up(self):
         """Return whether a source of the playback gave up after too many unusable files."""
@@ -670,6 +951,12 @@ class RandomMusic:
         """Tell the user that nothing could be played (or that there are no favourites)."""
 
         dialog = self._services.dialog
+        if (self._mode == MIX_MODE_ALL and self._menu_favorites
+                and not self._gave_up()):
+            dialog.notification(
+                tr(S.VGM_FAVORITES), tr(S.RANDOM_FAVORITES_NONE),
+                xbmcgui.NOTIFICATION_INFO, 3000, False)
+            return
         if self._mode in FAVORITE_MODES and not self._gave_up():
             heading, message = _NO_FAVORITES.get(
                 self._mode, (S.SID_FAVORITES, S.RANDOM_FAVORITES_NONE))

@@ -135,6 +135,42 @@ def _stop_video(ctx):
         ctx.software.already_playing = False
 
 
+def choose_playlist_music(ctx, replace_current=False):
+    """Choose playable formats and start a randomized playlist from the main menu."""
+
+    from .random_music import stop_current_music
+
+    music = ctx.services.random_music
+    formats = music.available_kinds()
+    if not formats:
+        return False
+    labels = {
+        "vgm": tr(S.MUSIC_FORMAT_VGM),
+        "sid": tr(S.MUSIC_FORMAT_SID),
+        "spc": tr(S.MUSIC_FORMAT_SPC),
+    }
+    options = [labels[kind] for kind in formats]
+    options.extend((tr(S.MUSIC_INCLUDE_JINGLES), tr(S.MUSIC_FAVORITES_ONLY)))
+    selected = ctx.services.dialog.multiselect(
+        tr(S.RANDOM_MUSIC_TITLE), options,
+        preselect=list(range(len(formats))))
+    if selected is None:
+        return False
+    selected = set(selected)
+    if len(formats) == 1:
+        selected.add(0)
+    selected_formats = tuple(
+        kind for index, kind in enumerate(formats) if index in selected)
+    if not selected_formats:
+        return False
+    if replace_current:
+        stop_current_music(ctx.services)
+    _stop_video(ctx)
+    return music.start_playlist(
+        selected_formats, include_jingles=len(formats) in selected,
+        favorites_only=len(formats) + 1 in selected)
+
+
 def stop_screensaver():
     """Close the standalone screensaver dialog if one is active.
 
