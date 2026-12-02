@@ -11,6 +11,7 @@ from umsa_core_kodi import (
     get_core_data_paths,
     get_core_settings,
     is_emulator_running,
+    is_frontend_running,
     send_software_open,
     set_screensaver_manual,
 )
@@ -26,6 +27,8 @@ from .constants import (
 )
 from .strings import tr
 from .ui import Monitor, notify_user
+
+FRONTEND_ADDON_ID = "plugin.program.umsa.mame.surfer"
 
 
 class ScreensaverRuntime:
@@ -59,10 +62,7 @@ class ScreensaverRuntime:
         return self.artwork_roots
 
     def open_software(self, software_id):
-        """Hand the currently displayed software back to the Games frontend.
-
-        Sent as a Kodi notification: without a running frontend nothing opens.
-        """
+        """Open the currently displayed software in the Games frontend."""
 
         try:
             software_id = int(software_id)
@@ -73,11 +73,19 @@ class ScreensaverRuntime:
             )
             return
 
-        xbmc.log(
-            f"UMSA Screensaver: reusing running GUI for software {software_id}",
-            xbmc.LOGDEBUG,
-        )
-        send_software_open(software_id)
+        if is_frontend_running():
+            xbmc.log(
+                f"UMSA Screensaver: reusing running GUI for software {software_id}",
+                xbmc.LOGDEBUG,
+            )
+            send_software_open(software_id)
+        else:
+            xbmc.log(
+                f"UMSA Screensaver: starting GUI for software {software_id}",
+                xbmc.LOGDEBUG,
+            )
+            xbmc.executebuiltin(
+                f"RunScript({FRONTEND_ADDON_ID},select_software,{software_id})")
 
     def run_automatic(self):
         self._run()
