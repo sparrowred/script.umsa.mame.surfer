@@ -194,10 +194,16 @@ class Emulation:
 
     @staticmethod
     def _load_mame_ini(mame_ini_file, mame_dir):
-        """Return mame.ini parsed with its paths resolved, ``{}`` without a file."""
+        """Return mame.ini parsed with its paths resolved, ``{}`` without a file.
+
+        ``hashpath`` defaults to ``hash`` in the MAME working directory, like
+        MAME's own default.
+        """
         if not mame_ini_file:
             return {}
-        return resolve_mame_paths(parse_mame_ini(mame_ini_file), mame_dir)
+        options = resolve_mame_paths(parse_mame_ini(mame_ini_file), mame_dir)
+        options.setdefault('hashpath', [os.path.join(mame_dir, 'hash')])
+        return options
 
     def apply_settings(self, temp_dir, mame_ini_file, mame_dir, mame_exe, chdman_exe,  # noqa: PLR0913 - one parameter per emulator setting
                        nonmame, terminal, vgmplay_exe, vgm_max_duration,

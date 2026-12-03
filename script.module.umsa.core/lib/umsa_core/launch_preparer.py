@@ -232,45 +232,51 @@ class LaunchPreparer:
 
         With ``rom_cache`` and a machine index the sets MAME needs are copied
         into the cache and ``-rompath`` lists them before the original rompath.
-        Raises like :func:`umsa_core.rom_cache.copy_to_cache`.
+        Raises like :func:`umsa_core.rom_cache.copy_to_cache`, and
+        :class:`umsa_core.cmdline.MissingXmlData` when a software-list set
+        finds no machine index or hash file.
         """
         emurun.emu_exe = self.mame_exe
-        if actset['swl_name'] == 'mame':
-            emurun.args = actset['name']
-        elif actset['swl_name'].startswith('gb64_'):
-            filename = gb64_archive(
-                self.nonmame['gb64'], actset['name'], emurun.gb64_zip_path)
-            emurun.args = [
-                'c64p', f"-{actset['swl_name'][-4:]}", filename]
-        else:
-            if dialog is not None:
-                dialog.update(20, 'create swl options...')
-            emurun.args = get_cmd_line_options(
-                ggdb.games, actset['id'], actset['name'],
-                actset['machine_name'], actset['swl_name'])
-        emurun.state_subdir = state_subdir(actset, emurun.args)
-        if self.rom_cache and not actset['swl_name'].startswith('gb64_'):
-            self._cache_mame_roms(emurun, actset, dialog, wait)
+        arcade = actset['swl_name'] == 'mame'
+        gb64 = actset['swl_name'].startswith('gb64_')
+        needs_index = not gb64 and (self.rom_cache or not arcade)
+        index = open_index(self.dat_db) if needs_index and self.dat_db else None
+        try:
+            if arcade:
+                emurun.args = actset['name']
+            elif gb64:
+                filename = gb64_archive(
+                    self.nonmame['gb64'], actset['name'], emurun.gb64_zip_path)
+                emurun.args = [
+                    'c64p', f"-{actset['swl_name'][-4:]}", filename]
+            else:
+                if dialog is not None:
+                    dialog.update(20, 'create swl options...')
+                emurun.args = get_cmd_line_options(
+                    ggdb.games, index, self.mame_ini.get('hashpath', []),
+                    actset['name'], actset['machine_name'], actset['swl_name'])
+            emurun.state_subdir = state_subdir(actset, emurun.args)
+            if self.rom_cache and not gb64:
+                self._cache_mame_roms(emurun, actset, index, dialog, wait)
+        finally:
+            if index is not None:
+                index.connection.close()
 
-    def _cache_mame_roms(self, emurun, actset, dialog, wait):
+    def _cache_mame_roms(self, emurun, actset, index, dialog, wait):
         """Copy the sets of the machine index into the cache and add ``-rompath`` to the arguments."""
 
-        index = open_index(self.dat_db) if self.dat_db else None
         if index is None:
             log('UMSA Emu: no machine index (DAT scan), MAME starts without the ROM cache',
                 level='info')
             return
         arcade = actset['swl_name'] == 'mame'
         rom_paths = self.mame_ini.get('rompath', [])
-        try:
-            if dialog is not None:
-                dialog.update(30, 'caching roms/chds...')
-            roots = cache_mame_roms(
-                index, actset['name'] if arcade else actset['machine_name'],
-                None if arcade else (actset['swl_name'], actset['name']),
-                self.cache_layout, self.mame_ini, dialog, wait, emurun.source)
-        finally:
-            index.connection.close()
+        if dialog is not None:
+            dialog.update(30, 'caching roms/chds...')
+        roots = cache_mame_roms(
+            index, actset['name'] if arcade else actset['machine_name'],
+            None if arcade else (actset['swl_name'], actset['name']),
+            self.cache_layout, self.mame_ini, dialog, wait, emurun.source)
         if roots:
             args = [emurun.args] if isinstance(emurun.args, str) else list(emurun.args)
             emurun.args = [*args, '-rompath', ';'.join([*roots, *rom_paths])]

@@ -9,18 +9,12 @@ import time
 
 from .logging import log
 
-# (index name, table, indexed expression) - the 30 indexes of the
-# umsa.info build of 2026-11-15
+# (index name, table, indexed expression) - the indexes of the umsa.info
+# build of 2026-11-15 on tables that are still read
 UMSA_INDEXES = (
     ('ix_compilations_compilation_id', 'compilations', 'compilation_id'),
     ('ix_compilations_software_id', 'compilations', 'software_id'),
-    ('ix_device_set_device_id', 'device_set', 'device_id'),
-    ('ix_device_set_variant_id', 'device_set', 'variant_id'),
-    ('ix_feature_set_feature_id', 'feature_set', 'feature_id'),
-    ('ix_feature_set_variant_id', 'feature_set', 'variant_id'),
     ('ix_maker_cloneof_id', 'maker', 'cloneof_id'),
-    ('ix_part_set_part_id', 'part_set', 'part_id'),
-    ('ix_part_set_variant_id', 'part_set', 'variant_id'),
     ('ix_series_seq_series_id', 'series_seq', 'series_id'),
     ('ix_series_seq_software_id', 'series_seq', 'software_id'),
     ('ix_sets_classification_id', 'sets', 'classification_id'),
@@ -33,8 +27,6 @@ UMSA_INDEXES = (
     ('ix_sets_source', 'sets', 'source'),
     ('ix_sets_swllink_id', 'sets', 'swllink_id'),
     ('ix_sets_year_id', 'sets', 'year_id'),
-    ('ix_sharedfeature_set_sharedfeat_id', 'sharedfeature_set', 'sharedfeat_id'),
-    ('ix_sharedfeature_set_variant_id', 'sharedfeature_set', 'variant_id'),
     ('ix_software_developer_id', 'software', 'developer_id'),
     ('ix_software_name', 'software', 'name'),
     ('ix_software_year_id', 'software', 'year_id'),

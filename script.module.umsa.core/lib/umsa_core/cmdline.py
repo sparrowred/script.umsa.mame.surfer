@@ -1,12 +1,34 @@
 """Command-line options for a MAME run.
 
 :func:`create_cmdline` is the pure assembly; :func:`get_cmd_line_options`
-reads what it needs from the game repository.
+reads the parts and the shared features from the software-list XML and the
+media devices from the machine index.
 """
 
 import contextlib
 
 from .logging import log
+from .swl_xml import find_hash_file, load_software
+
+
+class MissingXmlData(Exception):
+    """Raised when a start needs a hash file or the machine index that is not there.
+
+    Attributes:
+        kind: ``'hash'`` (hash file or the set in it) or ``'index'`` (machine index).
+        name: What is missing, for the log.
+    """
+
+    def __init__(self, kind, name):
+        super().__init__(f'{kind} missing: {name}')
+        self.kind = kind
+        self.name = name
+
+
+def _parts(software):
+    """Return ``(part name, interface)`` of a software entry, ordered by part name."""
+
+    return sorted((part.name, part.interface) for part in software.parts)
 
 
 def create_cmdline(parts, devices, setname):
@@ -48,38 +70,42 @@ def create_cmdline(parts, devices, setname):
         return [], None
 
 
-def get_cmd_line_options(games, set_id, set_name, machine_name, swl_name):
+def get_cmd_line_options(games, index, hash_paths, set_name, machine_name, swl_name):
     """Return the MAME arguments for a software-list set.
 
-    ``games`` is the game repository (``DBMod.games``). Names umsa.db does
-    not know never raise: an unknown software list has no extra options, an
-    unknown machine no devices (the command line falls back to machine +
-    set), and an unknown required set is passed by its bare name.
+    The parts and the ``requirement`` shared feature come from ``<swl_name>.xml``
+    in ``hash_paths``, the media devices of ``machine_name`` from ``index`` (a
+    :class:`umsa_core.dat_repository.DatRepository` of the machine index);
+    ``games`` is the game repository for the hand-maintained swl options. An
+    unknown software list has no extra options, a machine without media
+    devices the plain command line (machine + set), and a required set that
+    is not in its hash file is passed by its bare name.
+
+    Raises:
+        MissingXmlData: Without a machine index, a hash file of the list or
+            the set in it.
     """
 
     # The swl options are maintained by hand: some software lists need a
     # device in a slot, e.g. so the machine supports hard disks.
-    repo = games
-    swlopt = repo.get_swl_options(swl_name)
+    swlopt = games.get_swl_options(swl_name)
     if swlopt is None:
         log(f"UMSA database: get_cmd_line_options: unknown swl {swl_name!r}", level='debug')
     swl_options = swlopt[0].strip().split(' ') if swlopt and swlopt[0] else None
 
-    machine_id = repo.get_machine_id(machine_name)
+    if index is None:
+        raise MissingXmlData('index', machine_name)
+    hash_file = find_hash_file(hash_paths, swl_name)
+    if hash_file is None:
+        raise MissingXmlData('hash', f'{swl_name}.xml')
+    software = load_software(hash_file, set_name)
+    if software is None:
+        raise MissingXmlData('hash', f'{swl_name}/{set_name}')
 
-    if machine_id is None:
-        log(f"UMSA database: get_cmd_line_options: unknown machine {machine_name!r}",
-            level='debug')
-        _devices = []
-    else:
-        _devices = repo.get_devices_for_machine(machine_id[0])
-
-    _part = repo.get_parts_for_set_id(set_id)
-
-    _sharedfeat = repo.get_sharedfeat_requirement(set_id)
+    _devices = index.get_mame_media(machine_name)
 
     _cmd_options, first_device = create_cmdline(
-        list(_part), _devices, set_name
+        _parts(software), _devices, set_name
     )
 
     more_options = []
@@ -87,26 +113,25 @@ def get_cmd_line_options(games, set_id, set_name, machine_name, swl_name):
         if swl_options:
             more_options += swl_options
 
-        if _sharedfeat:
+        _requirement = software.sharedfeat.get('requirement')
+        if _requirement:
             # The requirement is normally "swl:set"; split at the first colon.
-            if ':' in _sharedfeat[0]:
-                _swl, _set = _sharedfeat[0].split(':', 1)
+            if ':' in _requirement:
+                _swl, _set = _requirement.split(':', 1)
             else:
-                _set = _sharedfeat[0]
+                _set = _requirement
                 _swl = None
-            _setinfo = None
+            _required = None
             if _swl:
                 log(f"UMSA database: get_cmd_line_options: set {_set}, swl {_swl}", level='debug')
-                try:
-                    _setinfo = repo.get_info_by_set_and_swl(_set, _swl)
-                except TypeError:  # no such set in umsa.db
+                required_file = find_hash_file(hash_paths, _swl)
+                if required_file:
+                    _required = load_software(required_file, _set)
+                if _required is None:
                     log("UMSA database: get_cmd_line_options: required set unknown, "
                         "passing its name", level='debug')
-                log(f"UMSA database: get_cmd_line_options: setid {_setinfo}", level='debug')
-            if _setinfo:
-                _parts2 = repo.get_parts_for_set_id(_setinfo['set_id'])
-                log(f"UMSA database: get_cmd_line_options: parts {_parts2}", level='debug')
-                _cmdopt = create_cmdline(list(_parts2), _devices, _set)[0]
+            if _required:
+                _cmdopt = create_cmdline(_parts(_required), _devices, _set)[0]
                 more_options += _cmdopt
             # Otherwise the required set goes right after the machine name;
             # MAME usually finds the right software list entry then.

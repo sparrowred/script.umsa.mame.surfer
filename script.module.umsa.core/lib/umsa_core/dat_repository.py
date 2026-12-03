@@ -474,6 +474,22 @@ class DatRepository:
         finally:
             cursor.close()
 
+    def get_mame_media(self, name: str) -> list:
+        """Return the ``(brief name, interface)`` pairs of the media devices of a machine.
+
+        Ordered by brief name; the interface is ``''`` for a device without one and
+        may be a comma-separated list (``c64_cart,vic10_cart``).
+        """
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT briefname, COALESCE(interface, '') FROM {self._qt('mame_media')} "
+                "WHERE machine = ? AND briefname IS NOT NULL ORDER BY briefname", (name,))
+            return [(row[0], row[1]) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
     # -- staging ---------------------------------------------------------
 
     def create_staging_tables(

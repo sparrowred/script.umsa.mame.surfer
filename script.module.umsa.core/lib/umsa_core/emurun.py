@@ -8,6 +8,7 @@ from typing import Any
 from uuid import uuid4
 
 from .logging import log
+from .swl_xml import find_hash_file, load_software
 
 
 @dataclass
@@ -24,7 +25,8 @@ class EmuRun:
         source: MAME driver source file; picks the Batocera system folder of
             arcade sets.
         set_clone: Set name of the parent of a clone, else ``None``.
-        disks: Disk rows of the set from umsa.db (``games.get_disks``).
+        disks: ``{'disk': name}`` of every CHD of a software-list set, read from
+            its hash file; empty without one.
         hash_paths: Directories of the MAME software-list XML files (``hashpath``
             of mame.ini); filled before a ROM zip is extracted.
         zips: Found ROM zips; after a ROM cache copy the cached paths.
@@ -81,12 +83,27 @@ class EmuRun:
     gb64_zip_path: str = ''
 
 
+def _software_disks(hash_paths, swl_name, set_name) -> list:
+    """Return ``{'disk': name}`` of every CHD of the software-list set, ``[]`` without a hash entry."""
+
+    if not swl_name or swl_name == 'mame':
+        return []
+    hash_file = find_hash_file(hash_paths, swl_name)
+    software = load_software(hash_file, set_name) if hash_file else None
+    if software is None:
+        return []
+    return [{'disk': disk.name} for part in software.parts
+            for area in part.diskareas for disk in area.disks]
+
+
 def new_emurun(
-        actset, games, emulation_start, working_dir, launch_id=None, dats=None) -> EmuRun:
+        actset, games, emulation_start, working_dir, launch_id=None, dats=None,
+        hash_paths=()) -> EmuRun:
     """Return the run state of a launch of the selected set ``actset``.
 
     ``games`` is the game repository (``DBMod.games``); without one the
-    clone name and the disks stay empty. ``dats`` (``DBMod.dats``) supplies the
+    clone name stays empty. The disks come from the hash file of the set in
+    ``hash_paths``. ``dats`` (``DBMod.dats``) supplies the
     eXoDOS script and archive of an eXoDOS set and the stored archive of a
     GB64 set; a missing row or a read error leaves ``exodos_app_path``,
     ``exodos_zip_name`` or ``gb64_zip_path`` empty.
@@ -102,7 +119,7 @@ def new_emurun(
         description=actset.get('gamename'),
         publisher=actset.get('publisher'),
         set_clone=games.get_set_name(actset.get('clone')) if games else None,
-        disks=games.get_disks(actset.get('swl_name'), actset.get('name')) if games else [],
+        disks=_software_disks(hash_paths, actset.get('swl_name'), actset.get('name')),
     )
     if actset.get('swl_name') == 'exodos' and dats is not None:
         try:

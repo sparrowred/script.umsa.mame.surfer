@@ -607,48 +607,7 @@ class GameRepository:
         finally:
             cursor.close()
 
-    # --- media/parts/device reads feeding the command line --------
-
-    def get_parts_for_set_id(self, set_id) -> list:
-        """Return the parts (media) of a set, ordered by part name.
-
-        Returns ``sqlite3.Row`` (Core only): ``(media name, interface, disk)``.
-        A set can have several media (two floppies, floppy + cd-rom).
-        """
-        cursor = self._conn.cursor()
-        try:
-            cursor.execute(
-                "SELECT   p.name, pv.name, pv.disk \
-                 FROM     part_set pv, part p \
-                 WHERE    p.id = pv.part_id AND pv.variant_id = ? \
-                 ORDER BY p.name", (set_id,))
-            return cursor.fetchall()
-        finally:
-            cursor.close()
-
-    def get_disks(self, swl_name, set_name):
-        """Return the ``{'disk'}`` dicts of a set inside a software list, or ``None``.
-
-        Every ``part_set`` row of the set comes back in rowid order, including
-        ``NULL`` disks. A missing set or a set without parts gives ``None``.
-        """
-        cursor = self._conn.cursor()
-        try:
-            cursor.execute(
-                "SELECT sets.id FROM sets \
-                    JOIN swl ON swl.id = sets.swllink_id \
-                 WHERE sets.name = ? AND swl.name = ?",
-                (set_name, swl_name))
-            set_id = cursor.fetchone()
-            if set_id:
-                cursor.execute(
-                    "SELECT disk FROM part_set WHERE variant_id = ?", (set_id['id'],))
-                disks = self._as_dicts(cursor.fetchall())
-                if disks:
-                    return disks
-            return None
-        finally:
-            cursor.close()
+    # --- reads feeding the command line --------
 
     def get_swl_options(self, swl_name):
         """Return the ``options`` row of a software list, or ``None`` if unknown.
@@ -676,40 +635,6 @@ class GameRepository:
                  FROM sets v, swl \
                  WHERE v.swllink_id = swl.id AND swl.name = ? AND v.name = ?",
                 ('mame', machine_name)
-            )
-            return cursor.fetchone()
-        finally:
-            cursor.close()
-
-    def get_devices_for_machine(self, machine_id) -> list:
-        """Return the devices of a machine, ordered by device name.
-
-        Returns ``sqlite3.Row`` (Core only): ``(device, interfaces)``; the
-        interfaces may be a comma-separated list (``cart64,c128_cart``).
-        """
-        cursor = self._conn.cursor()
-        try:
-            cursor.execute(
-                "SELECT d.name, dv.name \
-                 FROM device_set dv, device d \
-                 WHERE d.id = dv.device_id AND dv.variant_id = ? \
-                 ORDER BY d.name", (machine_id,))
-            return cursor.fetchall()
-        finally:
-            cursor.close()
-
-    def get_sharedfeat_requirement(self, set_id):
-        """Return the ``requirement`` shared-feature row of a set, or ``None``.
-
-        Returns ``sqlite3.Row`` (Core only) with one column, normally an
-        ``swl:set`` string.
-        """
-        cursor = self._conn.cursor()
-        try:
-            cursor.execute(
-                "SELECT sfv.name FROM sharedfeature sf, sharedfeature_set sfv \
-                 WHERE sf.name = 'requirement' AND sf.id = sfv.sharedfeat_id AND sfv.variant_id = ? \
-                 ORDER BY sf.name", (set_id,)
             )
             return cursor.fetchone()
         finally:

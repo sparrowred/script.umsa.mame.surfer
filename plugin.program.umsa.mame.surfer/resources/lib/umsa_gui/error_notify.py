@@ -18,6 +18,7 @@ from urllib.error import URLError
 import xbmc
 import xbmcgui
 from umsa_core.chd_extractor import CHDExtractionError
+from umsa_core.cmdline import MissingXmlData
 from umsa_core.process import (
     LAUNCH_PERMISSION_DENIED,
     LAUNCH_PROGRAM_MISSING,
@@ -45,11 +46,16 @@ def _launch_reason(error):
     return _LAUNCH_REASONS.get(getattr(error, 'reason', None), S.REASON_LAUNCH_FAILED)
 
 
+def _missing_xml_reason(error):
+    return S.REASON_HASH_MISSING if error.kind == 'hash' else S.REASON_INDEX_MISSING
+
+
 # (exception classes, string id or function of the error); the first match
 # wins: many of the classes are OSErrors, so the order matters
 REASONS = [
     (ProcessLaunchError, _launch_reason),
     (CHDExtractionError, S.REASON_CHD_FAILED),
+    (MissingXmlData, _missing_xml_reason),
     ((UmsaDbDownloadError, URLError, socket.timeout, TimeoutError), S.REASON_NETWORK),
     (zipfile.BadZipFile, S.REASON_ARCHIVE_BROKEN),
     (sqlite3.Error, S.REASON_DATABASE),

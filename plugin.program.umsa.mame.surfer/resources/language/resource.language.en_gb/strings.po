@@ -1297,6 +1297,14 @@ msgctxt "#32704"
 msgid "Device references"
 msgstr ""
 
+msgctxt "#32705"
+msgid "Hash file or its entry not found - check the hashpath of mame.ini"
+msgstr ""
+
+msgctxt "#32706"
+msgid "Machine data missing - run the DAT scan"
+msgstr ""
+
 msgctxt "#32603"
 msgid "UMSA status overview"
 msgstr ""

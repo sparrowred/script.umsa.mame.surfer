@@ -210,7 +210,8 @@ def run_retroplayer(ctx):
 
     ctx.emulation.emurun = new_emurun(
         ctx.actset, ctx.ggdb.games if ctx.ggdb else None, 0, '',
-        dats=ctx.ggdb.dats if ctx.ggdb else None)
+        dats=ctx.ggdb.dats if ctx.ggdb else None,
+        hash_paths=ctx.emulation.mame_ini.get('hashpath', []))
     try:
         playfile = prepare_playfile(ctx)
     except ShutdownRequested:
