@@ -11,7 +11,7 @@ import xbmc
 from umsa_core.abort import ShutdownRequested
 from umsa_core.background_call import CallCancelled
 
-from . import error_notify, progress_call
+from . import default_emulator, error_notify, progress_call
 from . import strings as S
 from .strings import tr
 
@@ -223,16 +223,7 @@ def _default_mappings(lines, defaults, emulator_names):
 
     if defaults:
         for mapping in defaults:
-            scope = mapping["scope"]
-            target = mapping["set_name"] or mapping["swl"] or mapping["source"]
-            if scope == "set":
-                scope_label = f'{tr(S.DEFAULT_EMU_SCOPE_SET)} ({target})'
-            elif scope == "swl":
-                scope_label = tr(S.DEFAULT_EMU_SCOPE_SWL, target)
-            elif scope == "source":
-                scope_label = tr(S.DEFAULT_EMU_SCOPE_SOURCE, target)
-            else:
-                scope_label = scope
+            scope_label = default_emulator.scope_label(mapping)
             if mapping["builtin"]:
                 emu_name = mapping["builtin"]
             elif mapping["emu_id"] is not None:

@@ -17,7 +17,6 @@ from umsa_gui.constants import (
     ENTRY_ACTION,
     ENTRY_SERIES,
     M_ALL,
-    M_ALLEMUS,
     M_CAT,
     M_FAVORITES,
     M_LSSAVER,
@@ -170,21 +169,6 @@ def machine(ctx):
     return results, pos, gl_label, gl_options
 
 
-def all_emulators(ctx):
-    """Return all configured emulators."""
-
-    results, pos = [], 0
-    for i in ctx.db.emulators.get_emulators():
-        results.append(
-            {'id': "emu::{}".format(i['id']),
-             'name': i['name'],
-             'year': '', 'maker': "{} / {}".format(i['mode'], i['zip'])})
-    gl_label = tr(S.EMULATORS)
-    gl_options = ""
-
-    return results, pos, gl_label, gl_options
-
-
 def source(ctx):
     """Return the software of the MAME driver source of the selected set."""
 
@@ -316,7 +300,6 @@ GAMELIST_STRATEGIES = {
     M_MAKER: maker,
     M_PLAYSTAT: play_status,
     M_MACHINE: machine,
-    M_ALLEMUS: all_emulators,
     M_SOURCE: source,
     M_LSSAVER: last_saver,
     M_FAVORITES: favorites,

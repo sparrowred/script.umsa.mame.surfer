@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32706) and must stay in step with the English
+the string ids (range 32300-32712) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -411,6 +411,12 @@ XML_MACHINE_ROM_LINE = 32703  # name, size, KiB, crc, sha1, region, status
 XML_DEVICE_REFS = 32704
 REASON_HASH_MISSING = 32705
 REASON_INDEX_MISSING = 32706
+EMU_CONNECTIONS = 32707
+EMU_DEFAULTS = 32708
+EMU_NONE = 32709
+EMU_NO_CONNECTIONS = 32710
+EMU_REMOVE_CONNECTION_CONFIRM = 32711  # Remove {0}?
+EMU_REMOVE_DEFAULT_CONFIRM = 32712  # Remove default {0}?
 
 
 def tr(string_id, *args):

@@ -79,6 +79,7 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     emulator = EmulatorSetupCtx(
         view=view, services=services, software=software, settings=settings,
         run_emulator=run_emulator)
+    menu.emulator = emulator
     selector = SoftwareCtx(
         view=view, services=services, software=software, history=history,
         listing=listing, settings=settings, artwork=artwork, menu=menu,

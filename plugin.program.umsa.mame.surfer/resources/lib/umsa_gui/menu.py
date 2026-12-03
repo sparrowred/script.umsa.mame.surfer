@@ -13,7 +13,7 @@ import xbmcgui
 from umsa_core.dat_parser import find_recommended
 from umsa_core_kodi import open_core_settings
 
-from . import error_notify, filter_ui, media_list, scan_orchestrator, screensaver_vgm, status_overview
+from . import emulator_setup, error_notify, filter_ui, media_list, scan_orchestrator, screensaver_vgm, status_overview
 from . import gamelist as gamelist_workflows
 from . import strings as S
 from .constants import (
@@ -24,7 +24,6 @@ from .constants import (
     FILTER_CATEGORY_LIST,
     LISTMODE_MENU,
     M_ALL,
-    M_ALLEMUS,
     M_ASETTINGS,
     M_CAT,
     M_EXIT,
@@ -67,6 +66,7 @@ class MenuCtx:
         screensaver: Context of the screensaver and VGM workflows.
         media: Context of the media list (YouTube shortcut).
         status_overview: Context of the whole-library dashboard.
+        emulator: Context of the emulator dialog (context key on *Machine*).
         exit: Window callback that closes the add-on.
         read_settings: Window callback that reads the settings again and
             hands them to the running services.
@@ -84,12 +84,13 @@ class MenuCtx:
     screensaver: object = None
     media: object = None
     status_overview: object = None
+    emulator: object = None
     exit: object = None
     read_settings: object = None
 
 
 # context key on an entry -> the list it shows instead
-SHORTCUT_LISTS = {M_EXIT: M_PLAYSTAT, M_ASETTINGS: M_LSSAVER, M_MACHINE: M_ALLEMUS}
+SHORTCUT_LISTS = {M_EXIT: M_PLAYSTAT, M_ASETTINGS: M_LSSAVER}
 # entries whose context key shows their list in the list-mode submenu
 SUBMENU_ENTRIES = (M_ALL, M_SOURCE, M_SWL, M_SERIES)
 
@@ -338,6 +339,8 @@ def _entry_shortcut(ctx, entry):
         scan_orchestrator.update_database(ctx.scan)
     elif entry in SHORTCUT_LISTS:
         gamelist_workflows.update_gamelist(ctx.gamelist, SHORTCUT_LISTS[entry])
+    elif entry == M_MACHINE:
+        emulator_setup.manage_emulators(ctx.emulator)
     elif entry == M_SEARCH_NEW:
         if ctx.listing.searchold:
             gamelist_workflows.update_gamelist(ctx.gamelist, M_SEARCH)

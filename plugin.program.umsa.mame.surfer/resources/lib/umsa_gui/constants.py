@@ -129,7 +129,6 @@ SHADOW_DAT = 4203
 KIND_SOFTWARE = 'software'
 KIND_SELECT = 'select'
 KIND_MACHINES = 'machines'
-KIND_EMULATORS = 'emulators'
 KIND_MEDIA = 'media'
 KIND_VGM_TRACKS = 'vgm_tracks'
 KIND_SID_TUNES = 'sid_tunes'
@@ -181,7 +180,6 @@ FILTER_KEY_NEW = 'action::new_filter'
 FILTER_KEY_MORE = 'action::more_filters'
 
 M_MACHINE = 21
-M_ALLEMUS = 22
 M_SERIES = 3
 M_MEDIA = 4
 M_SEARCH = 5

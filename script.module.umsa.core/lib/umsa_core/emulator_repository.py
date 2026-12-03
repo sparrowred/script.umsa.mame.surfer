@@ -140,6 +140,30 @@ class EmulatorRepository:
         finally:
             cursor.close()
 
+    def get_emulator_connections(self, emu_id) -> list[dict]:
+        """Return the links of one emulator to software lists and sources."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                "SELECT id, swl, source FROM emu_conn WHERE emu_id = ? "
+                "ORDER BY swl, source", (emu_id,))
+            return [dict(row) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
+    def get_emulator_defaults(self, emu_id) -> list[dict]:
+        """Return the default mappings that point to one emulator."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                "SELECT id, scope, swl, set_name, source FROM emu_default "
+                "WHERE emu_id = ? ORDER BY scope, swl, source, set_name", (emu_id,))
+            return [dict(row) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
     def get_emulator(self, emu_id=None, emu_conn_id=None) -> dict | None:
         """Return one emulator by ``emu_id`` or ``emu_conn_id``, or ``None``.
 
@@ -287,6 +311,12 @@ class EmulatorRepository:
                 "(scope, swl, set_name, source, builtin, emu_id, game_client) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (scope, swl, set_name, source, builtin, emu_id, game_client))
+
+    def delete_default_emulator(self, default_id) -> None:
+        """Delete one default-emulator mapping."""
+
+        with write_savepoint(self._conn, "umsa_emu_write") as cursor:
+            cursor.execute("DELETE FROM emu_default WHERE id = ?", (default_id,))
 
     def delete_emulator(self, emu_id) -> None:
         """Delete an emulator and all of its connections and defaults.

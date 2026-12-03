@@ -16,7 +16,7 @@ from umsa_core.background_call import CallCancelled
 from umsa_core.support import marp_search
 from umsa_core.window_properties import SCREENSAVER_MODE_NONE
 
-from . import error_notify, progress_call
+from . import default_emulator, error_notify, progress_call
 from . import strings as S
 from .constants import TEXTLIST, TEXTLIST_KEY_EMU_OUTPUT, TEXTLIST_KEY_PROPERTY
 from .strings import tr
@@ -63,6 +63,11 @@ def get_diff_emulator(ctx):
         configure_emulator(ctx)
 
 
+ACTION_SAVE = 'save'
+ACTION_CONNECTIONS = 'connections'
+ACTION_DEFAULTS = 'defaults'
+ACTION_DELETE = 'delete'
+
 # string ids of the option texts; the database stores the index
 EXTRACT_OPTIONS = (S.EMU_EXTRACT, S.EMU_START_ARCHIVE)
 START_MODES = (S.EMU_MODE_NORMAL, S.EMU_MODE_WATCH, S.EMU_MODE_FALLBACK)
@@ -81,10 +86,14 @@ def _option_label(options, index):
     return tr(options[index] if valid else options[0])
 
 
-def _emulator_menu(emu_info, save_label):
-    """Entries of the emulator field menu with the current values."""
+def _emulator_menu(emu_info, save_label, extra=()):
+    """Return ``(keys, labels)`` of the emulator menu with the current values.
 
-    return [
+    ``keys`` are the field numbers 0-4, ``'save'`` and the ``extra`` actions
+    as ``(key, label)`` pairs; control flow uses the keys, never the labels.
+    """
+
+    labels = [
         tr(S.EMU_FIELD_EXECUTABLE, emu_info['exe']),
         tr(S.EMU_FIELD_DIRECTORY, emu_info['dir']),
         tr(S.EMU_FIELD_EXTRACT, _option_label(EXTRACT_OPTIONS, emu_info['zip'])),
@@ -92,6 +101,11 @@ def _emulator_menu(emu_info, save_label):
         tr(S.EMU_FIELD_NAME, emu_info['name']),
         save_label,
     ]
+    keys = [0, 1, 2, 3, 4, ACTION_SAVE]
+    for key, label in extra:
+        keys.append(key)
+        labels.append(label)
+    return keys, labels
 
 
 def _edit_emulator_field(ctx, emu_info, field):
@@ -129,13 +143,100 @@ def _edit_emulator_field(ctx, emu_info, field):
             emu_info['name'] = name
 
 
+def _delete_emulator(ctx, emu_info):
+    """Ask, then delete the emulator; return whether it was deleted."""
+
+    if not ctx.services.dialog.yesno(
+            tr(S.EMU_DELETE_TITLE), tr(S.EMU_DELETE_CONFIRM, emu_info['name'])):
+        return False
+    ctx.services.ggdb.emulators.delete_emulator(emu_info['id'])
+    return True
+
+
+def _connection_label(connection):
+    """Label of a link to a software list or a MAME source."""
+
+    if connection['swl']:
+        return f"{tr(S.STATUS_SOFTWARE_LIST_LINK)} {connection['swl']}"
+    return f"{tr(S.STATUS_SOURCE_LINK)} {connection['source']}"
+
+
+def _edit_connections(ctx, emu_info):
+    """List the links of the emulator and delete the chosen ones.
+
+    Returns ``True`` when the last link was deleted together with the
+    emulator.
+    """
+
+    emulators = ctx.services.ggdb.emulators
+    selected = 0
+    while True:
+        connections = emulators.get_emulator_connections(emu_info['id'])
+        if not connections:
+            ctx.services.dialog.notification(
+                tr(S.EMU_CONNECTIONS), tr(S.EMU_NO_CONNECTIONS),
+                xbmcgui.NOTIFICATION_INFO, 2500, False)
+            return False
+        selected = ctx.services.dialog.select(
+            tr(S.EMU_CONNECTIONS), [_connection_label(c) for c in connections],
+            preselect=min(selected, len(connections) - 1))
+        if selected == -1:
+            return False
+        connection = connections[selected]
+        if len(connections) == 1:
+            if ctx.services.dialog.yesno(
+                    tr(S.EMU_DELETE_TITLE),
+                    tr(S.EMU_DELETE_LAST_CONNECTION, emu_info['name'])):
+                emulators.delete_emulator(emu_info['id'])
+                return True
+        elif ctx.services.dialog.yesno(
+                tr(S.EMU_DELETE_TITLE),
+                tr(S.EMU_REMOVE_CONNECTION_CONFIRM, _connection_label(connection))):
+            emulators.delete_emulator_connection(connection['id'])
+
+
+def _edit_defaults(ctx, emu_info):
+    """List the defaults of the emulator and delete the chosen ones."""
+
+    emulators = ctx.services.ggdb.emulators
+    selected = 0
+    while True:
+        defaults = emulators.get_emulator_defaults(emu_info['id'])
+        if not defaults:
+            return
+        selected = ctx.services.dialog.select(
+            tr(S.EMU_DEFAULTS), [default_emulator.scope_label(d) for d in defaults],
+            preselect=min(selected, len(defaults) - 1))
+        if selected == -1:
+            return
+        default = defaults[selected]
+        if ctx.services.dialog.yesno(
+                tr(S.EMU_DELETE_TITLE),
+                tr(S.EMU_REMOVE_DEFAULT_CONFIRM, default_emulator.scope_label(default))):
+            emulators.delete_default_emulator(default['id'])
+
+
+def _extra_actions(ctx, emu_info):
+    """Menu actions of a stored emulator as ``(key, label)`` pairs."""
+
+    extra = [(ACTION_CONNECTIONS, tr(S.EMU_CONNECTIONS))]
+    if ctx.services.ggdb.emulators.get_emulator_defaults(emu_info['id']):
+        extra.append((ACTION_DEFAULTS, tr(S.EMU_DEFAULTS)))
+    extra.append((ACTION_DELETE, f"[COLOR red]{tr(S.EMU_DELETE)}[/COLOR]"))
+    return extra
+
+
 def configure_emulator(ctx, emu_info=None, reconfigure=False):
     """Dialog to configure emulators.
 
     A new emulator starts with the executable (cancel ends the dialog);
     working directory and name are derived from it. Then a field menu shows
     every value: a field dialog that is cancelled keeps the value, cancelling
-    the menu itself ends without saving - no dialog follows a cancel.
+    the menu itself ends without saving - no dialog follows a cancel. A
+    stored emulator (``reconfigure``) also offers its connections, its
+    defaults and deletion; edited fields are kept until *save*.
+
+    Returns ``True`` when the emulator was deleted.
     """
 
     if not emu_info:
@@ -143,7 +244,7 @@ def configure_emulator(ctx, emu_info=None, reconfigure=False):
         if not exe:
             ctx.services.dialog.notification(tr(S.EMU_CONFIGURE), tr(S.EMU_NO_EXECUTABLE),
                 xbmcgui.NOTIFICATION_ERROR, 3000, False)
-            return
+            return False
         emu_info = {
             'name': os.path.splitext(os.path.basename(exe))[0],
             'exe': exe,
@@ -155,23 +256,34 @@ def configure_emulator(ctx, emu_info=None, reconfigure=False):
         emu_info = dict(emu_info)
 
     save_label = tr(S.EMU_SAVE if reconfigure else S.EMU_SAVE_AND_START)
-    save_index = 5
-    selected = save_index
+    stored = bool(reconfigure and emu_info.get('id'))
+    selected = ACTION_SAVE
     while True:
+        keys, labels = _emulator_menu(
+            emu_info, save_label, _extra_actions(ctx, emu_info) if stored else ())
         selected = ctx.services.dialog.select(
-            tr(S.EMU_TITLE, emu_info['name']).strip(),
-            _emulator_menu(emu_info, save_label), preselect=selected)
+            tr(S.EMU_TITLE, emu_info['name']).strip(), labels,
+            preselect=keys.index(selected) if selected in keys else keys.index(ACTION_SAVE))
         if selected == -1:
             ctx.services.dialog.notification(tr(S.EMU_CONFIGURE), tr(S.EMU_CANCELLED),
                 xbmcgui.NOTIFICATION_INFO, 2500, False)
-            return
-        if selected == save_index:
+            return False
+        selected = keys[selected]
+        if selected == ACTION_SAVE:
             if emu_info['exe'] and emu_info['dir'] and emu_info['name']:
                 break
             ctx.services.dialog.notification(tr(S.EMU_CONFIGURE), tr(S.EMU_INCOMPLETE),
                 xbmcgui.NOTIFICATION_ERROR, 3000, False)
-            continue
-        _edit_emulator_field(ctx, emu_info, selected)
+        elif selected == ACTION_DELETE:
+            if _delete_emulator(ctx, emu_info):
+                return True
+        elif selected == ACTION_CONNECTIONS:
+            if _edit_connections(ctx, emu_info):
+                return True
+        elif selected == ACTION_DEFAULTS:
+            _edit_defaults(ctx, emu_info)
+        else:
+            _edit_emulator_field(ctx, emu_info, selected)
     # stored option indexes stay valid even when an old entry held -1
     emu_info['zip'] = emu_info['zip'] if emu_info['zip'] in (0, 1) else 0
     emu_info['mode'] = emu_info['mode'] if emu_info['mode'] in (0, 1, 2) else 0
@@ -186,6 +298,30 @@ def configure_emulator(ctx, emu_info=None, reconfigure=False):
         if emu_id is not None:
             emu_info['id'] = emu_id
         ctx.run_emulator(emu_info)
+    return False
+
+
+def manage_emulators(ctx):
+    """Show the emulators in a dialog; a choice opens its reconfigure menu.
+
+    The dialog shows again after the menu ends; cancel closes it.
+    """
+
+    emulators = ctx.services.ggdb.emulators
+    selected = 0
+    while True:
+        emus = emulators.get_emulators()
+        if not emus:
+            ctx.services.dialog.notification(
+                tr(S.EMULATORS), tr(S.EMU_NONE), xbmcgui.NOTIFICATION_INFO, 2500, False)
+            return
+        selected = ctx.services.dialog.select(
+            tr(S.EMULATORS), [emu['name'] for emu in emus],
+            preselect=min(selected, len(emus) - 1))
+        if selected == -1:
+            return
+        configure_emulator(
+            ctx, emulators.get_emulator(emu_id=emus[selected]['id']), reconfigure=True)
 
 
 def marp_replayer(ctx, dl_file=None, set_name=None, random=None):

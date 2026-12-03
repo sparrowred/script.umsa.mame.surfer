@@ -1540,3 +1540,27 @@ msgstr ""
 msgctxt "#32390"
 msgid "SPC favourites"
 msgstr ""
+
+msgctxt "#32707"
+msgid "Connections"
+msgstr ""
+
+msgctxt "#32708"
+msgid "Defaults"
+msgstr ""
+
+msgctxt "#32709"
+msgid "No emulators configured"
+msgstr ""
+
+msgctxt "#32710"
+msgid "This emulator has no connections"
+msgstr ""
+
+msgctxt "#32711"
+msgid "Remove {0}?"
+msgstr ""
+
+msgctxt "#32712"
+msgid "Remove default {0}?"
+msgstr ""

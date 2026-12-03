@@ -69,7 +69,6 @@ from .constants import (
     KIND_SPC_TRACKS,
     KIND_VGM_TRACKS,
     LISTMODE_MENU,
-    M_ALLEMUS,
     M_CAT,
     M_FAVORITES,
     M_MACHINE,
@@ -196,19 +195,6 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
             ctx.run_emulator(dict(ACTION_EMULATORS[list_id]))
     elif what == "emu_conn":
         ctx.run_emulator(ctx.services.ggdb.emulators.get_emulator(emu_conn_id=list_id))
-    elif what == "emu":
-        if (ctx.services.dialog.yesno(
-                tr(S.EMU_TITLE, select_label), tr(S.EMU_WHAT_TO_DO),
-                nolabel=tr(S.EMU_RECONFIGURE), yeslabel=tr(S.EMU_DELETE))
-           ):
-            if (ctx.services.dialog.yesno(
-                    tr(S.EMU_DELETE_TITLE), tr(S.EMU_DELETE_CONFIRM, select_label))
-               ):
-                ctx.services.ggdb.emulators.delete_emulator(list_id)
-                gamelist_workflows.update_gamelist(ctx.gamelist, M_ALLEMUS)
-        else:
-            emulator_setup.configure_emulator(ctx.emulator,
-                emu_info=ctx.services.ggdb.emulators.get_emulator(emu_id=list_id), reconfigure=True)
     elif kind == KIND_MACHINES:
         ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
         machine_name, machine_label = ctx.services.ggdb.games.get_machine_name(list_id)
@@ -590,11 +576,11 @@ def gamelist_context(ctx):
                 ctx.services.ggdb.emulators.delete_emulator(last_emu_id)
             gamelist_workflows.update_gamelist(ctx.gamelist, M_MACHINE)
         else:
-            xbmc.log("UMSA gui: reconfigure emulator")
-            xbmc.log(f"UMSA gui: {list_id}")
-            xbmc.log(f'UMSA gui: {dict(ctx.services.ggdb.emulators.get_emulator(emu_conn_id=list_id))}')
-            emulator_setup.configure_emulator(ctx.emulator,
-                emu_info=ctx.services.ggdb.emulators.get_emulator(emu_conn_id=list_id), reconfigure=True)
+            if emulator_setup.configure_emulator(
+                    ctx.emulator,
+                    emu_info=ctx.services.ggdb.emulators.get_emulator(emu_conn_id=list_id),
+                    reconfigure=True):
+                gamelist_workflows.update_gamelist(ctx.gamelist, M_MACHINE)
     elif ctx.listing.listmode_shown == M_FAVORITES and set_id:
         delete_favorite(ctx, int(set_id), label)
     else:

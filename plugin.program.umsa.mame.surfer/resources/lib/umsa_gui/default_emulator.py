@@ -60,6 +60,20 @@ def current_default(ctx):
         return emulator_choice.auto_emulator(mame_available), None
 
 
+def scope_label(mapping):
+    """Return the text of the scope of a default mapping (set, list or source)."""
+
+    scope = mapping["scope"]
+    target = mapping["set_name"] or mapping["swl"] or mapping["source"]
+    if scope == SCOPE_SET:
+        return f'{tr(S.DEFAULT_EMU_SCOPE_SET)} ({target})'
+    if scope == SCOPE_SWL:
+        return tr(S.DEFAULT_EMU_SCOPE_SWL, target)
+    if scope == SCOPE_SOURCE:
+        return tr(S.DEFAULT_EMU_SCOPE_SOURCE, target)
+    return scope
+
+
 def _store(ctx, choice, emu_infos):
     """Write the default of one scope; ``choice`` 0 is the set, 1 the list or source."""
 

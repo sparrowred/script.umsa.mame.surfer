@@ -28,13 +28,11 @@ from .constants import (
     GAME_LIST_OPTIONS,
     GAME_LIST_SORT,
     GAMELIST_SETTLE_DELAY,
-    KIND_EMULATORS,
     KIND_MACHINES,
     KIND_SELECT,
     KIND_SOFTWARE,
     LABEL_STATUS,
     LISTMODE_MENU,
-    M_ALLEMUS,
     M_CAT,
     M_MACHINE,
     M_MAKER,
@@ -75,7 +73,6 @@ OPTION_LABELS = {
 # lists that hold no software entries, by menu code
 LIST_KINDS = {
     M_MACHINE: KIND_MACHINES,
-    M_ALLEMUS: KIND_EMULATORS,
 }
 
 
@@ -331,7 +328,7 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
     # one software result = select (a new search term with one hit leaves the
     # shown list and the stored term alone); a single series row
     # (``series::<id>``) is no software: it fills a list
-    if (focus and len(results) == 1 and item not in (M_MACHINE, M_ALLEMUS)
+    if (focus and len(results) == 1 and item != M_MACHINE
             and '::' not in str(results[0]['id'])):
         ctx.services.dialog.notification(tr(S.SEARCH), tr(S.SEARCH_ONE_HIT),
             xbmcgui.NOTIFICATION_INFO, 2000, False)
