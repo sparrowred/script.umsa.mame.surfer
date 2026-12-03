@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
+from retroplayer_cache import GB64_INFO_FILE
 from umsa_core import ShutdownRequested, log
 from umsa_core.background_call import CallCancelled, run_in_background
 from umsa_core.emulation import CHDExtractionCancelled
@@ -131,7 +132,10 @@ def _choose_savestate(ctx: LaunchCtx) -> bool:
 
 
 def _choose_extracted_file(ctx: LaunchCtx, exe: str, launch_id, emu_infos) -> bool:
-    """Let the user choose the file to start when the extraction left several.
+    """Let the user choose the file to start when there are several.
+
+    Offers the files of the extraction, or the archive and the files of its
+    existing temp folder when the archive is started.
 
     Returns:
         ``False`` when the launch ends: the selection was cancelled (silent)
@@ -140,11 +144,18 @@ def _choose_extracted_file(ctx: LaunchCtx, exe: str, launch_id, emu_infos) -> bo
 
     emurun = ctx.emulation.emurun
     # FS-UAE gets every disk on its command line: nothing to choose.
-    if (emurun.extract_files is None or len(emurun.extract_files) < 2
-            or 'fs-uae' in exe.lower()):
+    if 'fs-uae' in exe.lower():
+        return True
+    choices = [name for name in emurun.archive_choices or [] if name != GB64_INFO_FILE]
+    archive = isinstance(emurun.args, str) and bool(choices)
+    if archive:
+        choices.insert(0, os.path.basename(emurun.args))
+    elif emurun.extract_files is not None and len(emurun.extract_files) > 1:
+        choices = emurun.extract_files
+    else:
         return True
     try:
-        which_file = ctx.dialog.select(tr(S.RUN_SELECT_FILE), emurun.extract_files)
+        which_file = ctx.dialog.select(tr(S.RUN_SELECT_FILE), choices)
     except Exception as error:  # noqa: BLE001 - Kodi dialog; the launch ends with a notification
         log(f'UMSA gui: extracted file selection failed: {error}', level='warning')
         _end_failed_launch(ctx)
@@ -157,8 +168,10 @@ def _choose_extracted_file(ctx: LaunchCtx, exe: str, launch_id, emu_infos) -> bo
         ctx.stop_screensaver()
         _close_emu_dialog(ctx, 'file selection')
         return False
+    if archive and which_file == 0:
+        return True
     try:
-        emurun.args = os.path.join(emurun.folder, emurun.extract_files[which_file])
+        emurun.args = os.path.join(emurun.folder, choices[which_file])
     except (KeyError, IndexError, TypeError) as error:
         log(f'UMSA gui: could not select extracted file: {error}', level='warning')
     return True

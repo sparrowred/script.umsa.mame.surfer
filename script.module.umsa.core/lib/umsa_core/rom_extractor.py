@@ -265,6 +265,21 @@ def _launch_files(folder, plan):
     return names
 
 
+def existing_files(emurun):
+    """Return the file names in ``emurun.folder``, the launch file first; ``None`` when there are none.
+
+    Lists the temp folder of an earlier extraction (or a patched ROM put there)
+    without touching it; the disks of an ``.m3u`` are left out.
+    """
+
+    folder = emurun.folder
+    if not folder or not os.path.isdir(folder) or not os.listdir(folder):
+        return None
+    software = _load_software(emurun)
+    plan = _plan(software, emurun) if software is not None else None
+    return _launch_files(folder, plan)
+
+
 def extract_rom(emurun):
     """Extract or build the ROM of the first ROM zip of ``emurun`` into ``emurun.folder``.
 

@@ -16,7 +16,7 @@ from umsa_core.cmdline import get_cmd_line_options
 from umsa_core.emurun import EmuRun
 from umsa_core.mame_xml import open_index
 from umsa_core.rom_cache import CacheLayout, cache_archives, cache_mame_roms
-from umsa_core.rom_extractor import extract_rom, set_needs_build
+from umsa_core.rom_extractor import existing_files, extract_rom, set_needs_build
 from umsa_core.rom_finder import NONMAME, find_nonmame_roms, find_roms, gb64_archive
 from umsa_core.savestates import state_subdir
 from umsa_core.support import marp_download
@@ -543,6 +543,7 @@ class LaunchPreparer:
                 chds = emurun.chds or []
             if zips and zips[0]:
                 emurun.args = zips[0]
+                emurun.archive_choices = existing_files(emurun)
             elif chds and chds[0]:
                 emurun.args = chds[0]
             log(

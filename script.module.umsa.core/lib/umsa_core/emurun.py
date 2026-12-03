@@ -39,6 +39,8 @@ class EmuRun:
         state_subdir: Save state folder of the set below MAME's state folder.
         extract_files: File names of the extracted ROM zip; ``None`` when no
             zip was extracted.
+        archive_choices: File names in the existing extraction folder offered
+            next to the archive when it is started; ``None`` without any.
         extractcd: Launch file of the extracted CHD (one-element list);
             ``None`` when no CHD was extracted.
         env: Environment of the emulator process; ``None`` = inherit.
@@ -74,6 +76,7 @@ class EmuRun:
     args: Any = None
     state_subdir: str | None = None
     extract_files: list | None = None
+    archive_choices: list | None = None
     extractcd: list | None = None
     env: dict | None = None
     hide_console: bool = False
