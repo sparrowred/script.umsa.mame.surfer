@@ -11,8 +11,9 @@ from __future__ import annotations
 import os
 import sqlite3
 import subprocess
+import threading
 import xml.etree.ElementTree as ET
-import zlib
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -23,6 +24,7 @@ from .sqlite import connect_sqlite_readonly
 
 PROGRESS_EVERY = 1000
 LISTXML_FILE = 'mame.xml'
+LISTXML_TIMEOUT = 60
 
 
 class MameIndexCancelled(Exception):
@@ -34,7 +36,6 @@ class Machine:
     """One machine of the XML, ready to be stored.
 
     Attributes:
-        xml: The zlib-compressed ``<machine>`` element.
         devices: Names of the referenced devices (``device_ref``).
         disks: ``(name, merge)`` of every ``disk``.
         media: ``(type, tag, instance, briefname, interface)`` of every media device.
@@ -46,7 +47,6 @@ class Machine:
     is_bios: int
     is_device: int
     has_roms: int
-    xml: bytes
     devices: tuple
     disks: tuple
     media: tuple
@@ -67,7 +67,6 @@ def _machine(element) -> Machine:
         is_bios=int(element.get('isbios') == 'yes'),
         is_device=int(element.get('isdevice') == 'yes'),
         has_roms=int(any(rom.get('status') != 'nodump' for rom in element.findall('rom'))),
-        xml=zlib.compress(ET.tostring(element, encoding='utf-8')),
         devices=tuple(ref.get('name', '') for ref in element.findall('device_ref')),
         disks=tuple((disk.get('name', ''), disk.get('merge')) for disk in element.findall('disk')),
         media=media,
@@ -141,13 +140,6 @@ def required_disks(index, machine) -> list:
             for disk, merge in index.get_mame_disks(name) if not merge]
 
 
-def machine_xml(index, name):
-    """Return the ``<machine>`` element of ``name``, ``None`` when it is not in the index."""
-
-    packed = index.get_mame_xml(name)
-    return None if packed is None else ET.fromstring(zlib.decompress(packed))
-
-
 def open_index(dat_db):
     """Return a read-only ``DatRepository`` of the machine index, ``None`` without an index.
 
@@ -182,6 +174,34 @@ def find_source(hash_paths, mame_exe):
     return mame_exe if mame_exe and os.path.isfile(mame_exe) else ''
 
 
+@contextmanager
+def _listxml_output(exe, working_dir, machine=None, timeout=None):
+    """Run ``exe -listxml [machine]`` and yield its stdout; the process is gone afterwards.
+
+    With ``timeout`` (seconds) a timer kills a process that is still running
+    then, which ends the read of its output.
+    """
+
+    command = [exe, '-listxml'] + ([machine] if machine else [])
+    process = subprocess.Popen(
+        command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        cwd=working_dir or None, **process_module.hidden_console_kwargs())
+    timer = None
+    if timeout:
+        timer = threading.Timer(timeout, process.kill)
+        timer.daemon = True
+        timer.start()
+    try:
+        yield process.stdout
+    finally:
+        if timer is not None:
+            timer.cancel()
+        if process.poll() is None:
+            process.kill()
+        process.stdout.close()
+        process.wait()
+
+
 def _read(source, working_dir, is_cancelled, progress, info):
     """Yield the machines of ``source`` (an XML file or the MAME executable)."""
 
@@ -189,16 +209,51 @@ def _read(source, working_dir, is_cancelled, progress, info):
         with open(source, 'rb') as handle:
             yield from iter_machines(handle, is_cancelled, progress, info)
         return
-    process = subprocess.Popen(
-        [source, '-listxml'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-        cwd=working_dir or None, **process_module.hidden_console_kwargs())
-    try:
-        yield from iter_machines(process.stdout, is_cancelled, progress, info)
-    finally:
-        if process.poll() is None:
-            process.kill()
-        process.stdout.close()
-        process.wait()
+    with _listxml_output(source, working_dir) as stream:
+        yield from iter_machines(stream, is_cancelled, progress, info)
+
+
+def _find_machine(stream, name, is_cancelled):
+    """Return the ``<machine>`` element ``name`` of a ``-listxml`` stream, ``None`` when it is not there."""
+
+    for _event, element in ET.iterparse(stream):
+        if element.tag != 'machine':
+            continue
+        if element.get('name') == name:
+            return element
+        element.clear()
+        if is_cancelled is not None and is_cancelled():
+            raise MameIndexCancelled()
+    return None
+
+
+def read_machine_element(name, hash_paths, mame_exe, working_dir='', is_cancelled=None):
+    """Return the ``<machine>`` element of ``name``, ``None`` when no source knows it.
+
+    Asks ``mame_exe -listxml name`` first (one machine, killed after
+    :data:`LISTXML_TIMEOUT` seconds), else reads ``mame.xml`` of a hash folder
+    up to the machine. Blocking: call it from a worker thread.
+
+    Raises:
+        MameIndexCancelled: When ``is_cancelled()`` is true.
+        OSError: When ``mame.xml`` cannot be read.
+    """
+
+    if mame_exe and os.path.isfile(mame_exe):
+        try:
+            with _listxml_output(mame_exe, working_dir, name, LISTXML_TIMEOUT) as stream:
+                element = _find_machine(stream, name, is_cancelled)
+        except (OSError, ET.ParseError) as error:
+            # MAME prints nothing on stdout for an unknown machine.
+            log(f'UMSA mame_xml: -listxml {name} gave no machine: {error}', level='warning')
+            element = None
+        if element is not None:
+            return element
+    path = find_source(hash_paths, '')
+    if not path:
+        return None
+    with open(path, 'rb') as handle:
+        return _find_machine(handle, name, is_cancelled)
 
 
 def scan_machine_index(repo, hash_paths, mame_exe, working_dir='',

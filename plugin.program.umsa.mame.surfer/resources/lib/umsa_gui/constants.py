@@ -61,6 +61,10 @@ TEXTLIST_KEY_EMU_OUTPUT = 'emu_output'
 # the 'status' entry after the DAT texts shows the favourite set; a click
 # saves the selected set as favourite
 TEXTLIST_KEY_STATUS = 'status'
+# the 'xml_info' entry before the status entry shows the XML of the set once
+# a click has read it; 'filled' marks that the text is there
+TEXTLIST_KEY_XML_INFO = 'xml_info'
+TEXTLIST_FILLED_PROPERTY = 'filled'
 # placeholder in TEXTLIST_ORDER for DAT labels not listed by name (support
 # files with another name); they sort alphabetically
 TEXTLIST_OTHER_CATEGORIES = None

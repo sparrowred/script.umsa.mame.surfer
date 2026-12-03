@@ -56,6 +56,7 @@ from umsa_gui import (
     screensaver_vgm,
     software_selector,
     startup_import,
+    xml_info,
 )
 from umsa_gui import (
     gamelist as gamelist_workflows,
@@ -104,6 +105,7 @@ from umsa_gui.constants import (
     TEXTLIST_KEY_NO_INFO,
     TEXTLIST_KEY_PROPERTY,
     TEXTLIST_KEY_STATUS,
+    TEXTLIST_KEY_XML_INFO,
 )
 from umsa_gui.filter_ui import empty_filter_lists
 from umsa_gui.gamelist import GamelistSettle
@@ -623,6 +625,8 @@ class UMSA(xbmcgui.WindowXML):
                 return
             if key == TEXTLIST_KEY_STATUS:
                 artwork_presenter.save_favorite(self.ctx.artwork_presenter, selected)
+                return
+            if key == TEXTLIST_KEY_XML_INFO and xml_info.fill(self.ctx.xml_info, selected):
                 return
             # text viewer: show the text of the entry itself, entries like
             # 'Emulator output' exist only in the list, not in all_dat

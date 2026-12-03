@@ -1137,6 +1137,166 @@ msgctxt "#32664"
 msgid "MAME machine index {0}: {1} machines (MAME {2}), scanned {3}"
 msgstr ""
 
+msgctxt "#32665"
+msgid "XML info"
+msgstr ""
+
+msgctxt "#32666"
+msgid "Click to fill"
+msgstr ""
+
+msgctxt "#32667"
+msgid "No XML data found for this set"
+msgstr ""
+
+msgctxt "#32668"
+msgid "XML info could not be read"
+msgstr ""
+
+msgctxt "#32669"
+msgid "Reading the XML data..."
+msgstr ""
+
+msgctxt "#32670"
+msgid "Year"
+msgstr ""
+
+msgctxt "#32671"
+msgid "Publisher"
+msgstr ""
+
+msgctxt "#32672"
+msgid "Manufacturer"
+msgstr ""
+
+msgctxt "#32673"
+msgid "Parent"
+msgstr ""
+
+msgctxt "#32674"
+msgid "ROM parent"
+msgstr ""
+
+msgctxt "#32675"
+msgid "Source file"
+msgstr ""
+
+msgctxt "#32676"
+msgid "Info"
+msgstr ""
+
+msgctxt "#32677"
+msgid "Shared features"
+msgstr ""
+
+msgctxt "#32678"
+msgid "Part {0} ({1})"
+msgstr ""
+
+msgctxt "#32679"
+msgid "Data area {0}: {1} bytes"
+msgstr ""
+
+msgctxt "#32680"
+msgid "{0}: {1} bytes ({2} KiB), CRC32 {3}, SHA-1 {4}, offset {5}"
+msgstr ""
+
+msgctxt "#32681"
+msgid ", load flag {0}"
+msgstr ""
+
+msgctxt "#32682"
+msgid "Disks"
+msgstr ""
+
+msgctxt "#32683"
+msgid "{0}, SHA-1 {1}"
+msgstr ""
+
+msgctxt "#32684"
+msgid "Driver"
+msgstr ""
+
+msgctxt "#32685"
+msgid "Display"
+msgstr ""
+
+msgctxt "#32686"
+msgid "{0}, rotation {1}, {2} x {3}, {4} Hz"
+msgstr ""
+
+msgctxt "#32687"
+msgid "Sound"
+msgstr ""
+
+msgctxt "#32688"
+msgid "{0} channels"
+msgstr ""
+
+msgctxt "#32689"
+msgid "Chips"
+msgstr ""
+
+msgctxt "#32690"
+msgid "{0} ({1}), {2} MHz"
+msgstr ""
+
+msgctxt "#32691"
+msgid "{0} ({1})"
+msgstr ""
+
+msgctxt "#32692"
+msgid "Input"
+msgstr ""
+
+msgctxt "#32693"
+msgid "{0} players, {1} buttons"
+msgstr ""
+
+msgctxt "#32694"
+msgid "{0}, player {1}, buttons {2}, ways {3}"
+msgstr ""
+
+msgctxt "#32695"
+msgid "DIP switches"
+msgstr ""
+
+msgctxt "#32696"
+msgid "{0}: {1}"
+msgstr ""
+
+msgctxt "#32697"
+msgid "Slots"
+msgstr ""
+
+msgctxt "#32698"
+msgid "Media devices"
+msgstr ""
+
+msgctxt "#32699"
+msgid "{0}: {1}"
+msgstr ""
+
+msgctxt "#32700"
+msgid "Software lists"
+msgstr ""
+
+msgctxt "#32701"
+msgid "{0} ({1})"
+msgstr ""
+
+msgctxt "#32702"
+msgid "ROMs"
+msgstr ""
+
+msgctxt "#32703"
+msgid "{0}: {1} bytes ({2} KiB), CRC32 {3}, SHA-1 {4}, region {5}, status {6}"
+msgstr ""
+
+msgctxt "#32704"
+msgid "Device references"
+msgstr ""
+
 msgctxt "#32603"
 msgid "UMSA status overview"
 msgstr ""

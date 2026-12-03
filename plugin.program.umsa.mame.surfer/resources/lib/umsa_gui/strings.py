@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32664) and must stay in step with the English
+the string ids (range 32300-32704) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -369,6 +369,46 @@ MUSIC_STOP = 32661
 MUSIC_SELECT_NEW = 32662
 REASON_MUSIC_START_BUSY = 32663
 STATUS_MACHINE_INDEX = 32664  # {0}: {1} machines (MAME {2}), scanned {3}
+TEXTLIST_XML_INFO = 32665
+XML_INFO_CLICK_TO_FILL = 32666
+XML_INFO_NONE = 32667
+XML_INFO_FAILED = 32668
+XML_INFO_READING = 32669
+XML_YEAR = 32670
+XML_PUBLISHER = 32671
+XML_MANUFACTURER = 32672
+XML_PARENT = 32673
+XML_ROM_PARENT = 32674
+XML_SOURCE_FILE = 32675
+XML_INFO = 32676
+XML_SHARED_FEATURES = 32677
+XML_PART = 32678  # name, interface
+XML_DATA_AREA = 32679  # name, size
+XML_SOFTWARE_ROM_LINE = 32680  # name, size, KiB, crc, sha1, offset
+XML_LOAD_FLAG = 32681
+XML_DISKS = 32682
+XML_DISK_LINE = 32683  # name, sha1
+XML_DRIVER = 32684
+XML_DISPLAY = 32685
+XML_DISPLAY_LINE = 32686  # type, rotate, width, height, refresh
+XML_SOUND = 32687
+XML_SOUND_LINE = 32688
+XML_CHIPS = 32689
+XML_CHIP_LINE = 32690  # name, type, clock
+XML_CHIP_NO_CLOCK = 32691  # name, type
+XML_INPUT = 32692
+XML_INPUT_LINE = 32693  # players, buttons
+XML_CONTROL_LINE = 32694  # type, player, buttons, ways
+XML_DIPSWITCHES = 32695
+XML_DIP_LINE = 32696  # name, default value
+XML_SLOTS = 32697
+XML_MEDIA = 32698
+XML_MEDIA_LINE = 32699  # type, instance name
+XML_SOFTWARE_LISTS = 32700
+XML_SOFTWARE_LIST_LINE = 32701  # name, status
+XML_ROMS = 32702
+XML_MACHINE_ROM_LINE = 32703  # name, size, KiB, crc, sha1, region, status
+XML_DEVICE_REFS = 32704
 
 
 def tr(string_id, *args):

@@ -150,8 +150,7 @@ def _create_mame_index_tables(db_cursor: sqlite3.Cursor) -> None:
             romof     TEXT,
             is_bios   INTEGER NOT NULL,
             is_device INTEGER NOT NULL,
-            has_roms  INTEGER NOT NULL,
-            xml       BLOB NOT NULL
+            has_roms  INTEGER NOT NULL
         )
         """,
         "CREATE TABLE IF NOT EXISTS mame_device_ref(machine TEXT NOT NULL, device TEXT NOT NULL)",
@@ -402,10 +401,9 @@ class DatRepository:
             for machine in machines:
                 cursor.execute(
                     "INSERT OR REPLACE INTO mame_machine(name, cloneof, romof, "
-                    "is_bios, is_device, has_roms, xml) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "is_bios, is_device, has_roms) VALUES (?, ?, ?, ?, ?, ?)",
                     (machine.name, machine.cloneof, machine.romof,
-                     machine.is_bios, machine.is_device, machine.has_roms,
-                     machine.xml))
+                     machine.is_bios, machine.is_device, machine.has_roms))
                 cursor.executemany(
                     "INSERT INTO mame_device_ref(machine, device) VALUES (?, ?)",
                     [(machine.name, device) for device in machine.devices])
@@ -473,19 +471,6 @@ class DatRepository:
                 f"SELECT name, merge FROM {self._qt('mame_disk')} "
                 "WHERE machine = ? ORDER BY name", (name,))
             return [(row[0], row[1]) for row in cursor.fetchall()]
-        finally:
-            cursor.close()
-
-    def get_mame_xml(self, name: str) -> bytes | None:
-        """Return the compressed ``<machine>`` element of a machine, ``None`` when unknown."""
-
-        cursor = self._conn.cursor()
-        try:
-            cursor.execute(
-                f"SELECT xml FROM {self._qt('mame_machine')} WHERE name = ?",
-                (name,))
-            row = cursor.fetchone()
-            return bytes(row[0]) if row is not None else None
         finally:
             cursor.close()
 

@@ -27,6 +27,7 @@ from .spc_playback import SpcPlaybackCtx
 from .startup_import import ImportCtx
 from .status_overview import StatusOverviewCtx
 from .vgm_addon_playback import VgmAddonCtx
+from .xml_info import XmlInfoCtx
 
 
 @dataclass
@@ -49,6 +50,7 @@ class Contexts:
     spc_playback: SpcPlaybackCtx
     status_overview: StatusOverviewCtx
     vgm_addon_playback: VgmAddonCtx
+    xml_info: XmlInfoCtx
 
 
 def build_contexts(*, view, services, history, software, filters, listing,  # noqa: PLR0913 - wires one context per workflow module
@@ -138,4 +140,5 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
         spc_playback=spc,
         status_overview=status_overview,
         vgm_addon_playback=vgm_addon,
+        xml_info=XmlInfoCtx(services=services, software=software, settings=settings),
     )

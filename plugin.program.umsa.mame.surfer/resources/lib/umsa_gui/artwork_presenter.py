@@ -20,6 +20,7 @@ from umsa_core import (
 )
 from umsa_core.dat_parser import DAT_HISTORY, INFO_WIP_LABELS, split_info_text
 from umsa_core.media_files import MEDIA_KINDS, art_file_name, is_sid, media_kind
+from umsa_core.rom_finder import NONMAME
 
 from . import error_notify, media_list, menu, optional_plugins
 from . import strings as S
@@ -38,6 +39,7 @@ from .constants import (
     TEXTLIST_KEY_NO_INFO,
     TEXTLIST_KEY_PROPERTY,
     TEXTLIST_KEY_STATUS,
+    TEXTLIST_KEY_XML_INFO,
     TEXTLIST_ORDER,
     TEXTLIST_OTHER_CATEGORIES,
 )
@@ -357,6 +359,13 @@ def show_text(ctx):
         list_item.setLabel(tr(S.NO_INFO))
         list_item.setProperty(TEXTLIST_KEY_PROPERTY, TEXTLIST_KEY_NO_INFO)
         list_item.setProperty('text', stattext)
+        list_items.append(list_item)
+
+    if ctx.software.actset['swl_name'] not in NONMAME:
+        list_item = xbmcgui.ListItem(offscreen=True)
+        list_item.setLabel(tr(S.TEXTLIST_XML_INFO))
+        list_item.setProperty(TEXTLIST_KEY_PROPERTY, TEXTLIST_KEY_XML_INFO)
+        list_item.setProperty('text', tr(S.XML_INFO_CLICK_TO_FILL))
         list_items.append(list_item)
 
     list_item = xbmcgui.ListItem(offscreen=True)
