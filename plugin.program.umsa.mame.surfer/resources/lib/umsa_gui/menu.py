@@ -52,6 +52,7 @@ from .constants import (
     SERIES_LABEL,
     SUBMENU_ORDER,
 )
+from .music_control import stop_current_music
 from .strings import tr
 
 
@@ -256,7 +257,7 @@ def _music_is_playing(ctx):
 
 def _music_available(ctx):
     random_music = ctx.services.random_music
-    return bool(random_music is not None and random_music.available_kinds())
+    return bool(random_music is not None and random_music.any_kind_playable())
 
 
 def _close(ctx):
@@ -287,8 +288,6 @@ def _open_entry(ctx, entry):
                 return
             if choice == 0:
                 try:
-                    from .random_music import stop_current_music
-
                     stop_current_music(ctx.services)
                 except Exception as error:  # noqa: BLE001 - reported for this user action
                     xbmc.log(f"UMSA gui: could not stop music: {error}\n"

@@ -633,8 +633,7 @@ class Emulation:
         log('UMSA Emu: MAME vgmplay still running after kill', level='warning')
         return None, True
 
-    def play_vgm_thread(self, vgm, sec2run=90, intro=False, close_server=True,
-                    plan=None, info=None):
+    def play_vgm_thread(self, vgm, sec2run=90, intro=False, plan=None, info=None):
         """Play one VGM track in the calling (worker) thread.
 
         ``info`` is the music info title; once vgmplay.lua connected the info
@@ -681,10 +680,7 @@ class Emulation:
             self._vgm_process = None
             self.vgm_player.stop_info_ticker()
             self.playvgm = False
-            if close_server:
-                self._close_vgm_sockets()
-            else:
-                self.vgm_socket.close_client()
+            self._close_vgm_sockets()
             if info:
                 self.vgm_player._notify_vgm_stopped()
 

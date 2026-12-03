@@ -4,6 +4,7 @@ The frontend can start and stop the standalone screensaver add-on and shows
 the VGM information of the running playback.
 """
 
+import threading
 from dataclasses import dataclass
 from random import randint
 
@@ -32,7 +33,7 @@ from umsa_core_kodi import (
     set_screensaver_manual,
 )
 
-from . import emulator_setup
+from . import emulator_setup, error_notify
 from . import strings as S
 from .constants import (
     ACTION_PLAY_NEXTITEM,
@@ -42,10 +43,15 @@ from .constants import (
     ACTION_VOLUME_UP,
     MUSIC_INFO,
 )
+from .music_control import stop_current_music
 from .strings import tr
 
 # optional dependency in addon.xml: check before every start
 SCREENSAVER_ADDON_ID = "screensaver.umsa.mame.surfer"
+
+# a new playlist waits up to START_WAIT_POLLS * START_WAIT_MS for the old music to end
+START_WAIT_POLLS = 20
+START_WAIT_MS = 100
 
 
 @dataclass
@@ -124,8 +130,6 @@ def _stop_video(ctx):
 def choose_playlist_music(ctx, replace_current=False):
     """Choose playable formats and start a randomized playlist from the main menu."""
 
-    from .random_music import stop_current_music
-
     music = ctx.services.random_music
     formats = music.available_kinds()
     if not formats:
@@ -149,12 +153,52 @@ def choose_playlist_music(ctx, replace_current=False):
         kind for index, kind in enumerate(formats) if index in selected)
     if not selected_formats:
         return False
+    include_jingles = len(formats) in selected
+    favorites_only = len(formats) + 1 in selected
     if replace_current:
         stop_current_music(ctx.services)
+        _stop_video(ctx)
+        # a MAME VGM needs a moment to end: no waiting inside a Kodi callback
+        _spawn_thread(
+            _start_when_idle, ctx, selected_formats, include_jingles, favorites_only)
+        return True
     _stop_video(ctx)
     return music.start_playlist(
-        selected_formats, include_jingles=len(formats) in selected,
-        favorites_only=len(formats) + 1 in selected)
+        selected_formats, include_jingles=include_jingles,
+        favorites_only=favorites_only)
+
+
+def _spawn_thread(target, *args):
+    """Run ``target(*args)`` in a daemon thread."""
+
+    threading.Thread(
+        target=target, args=args, name="umsa-start-music", daemon=True).start()
+
+
+def _start_when_idle(ctx, kinds, include_jingles, favorites_only):
+    """Start the playlist once the old music has ended; notify when it never does.
+
+    Runs in a thread: polls ``RandomMusic.busy`` with the abort-aware wait and
+    gives up silently on an abort of Kodi.
+    """
+
+    music = ctx.services.random_music
+    wait = ctx.services.abort_wait
+    for _ in range(START_WAIT_POLLS):
+        if not music.busy():
+            break
+        if wait(START_WAIT_MS):
+            return
+    if music.busy():
+        xbmc.log("UMSA gui: the previous music did not end: no new playlist",
+                 xbmc.LOGWARNING)
+        error_notify.notify_error(
+            ctx.services.dialog, S.VGM_FAILED, reason_id=S.REASON_MUSIC_START_BUSY)
+        return
+    if not music.start_playlist(
+            kinds, include_jingles=include_jingles, favorites_only=favorites_only):
+        error_notify.notify_error(
+            ctx.services.dialog, S.VGM_FAILED, reason_id=S.REASON_NOTHING_FOUND)
 
 
 def stop_screensaver():

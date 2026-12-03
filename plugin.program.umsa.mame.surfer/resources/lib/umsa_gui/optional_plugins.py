@@ -93,9 +93,10 @@ def spc_playable(settings):
 def vgm_addon_selected(settings):
     """Return whether the GME add-on is the effective VGM backend.
 
-    The add-on setting selects GME when it is available. If MAME is selected
-    but has no executable configured, available GME takes over. A requested
-    but missing add-on is logged once and leaves MAME selected.
+    The add-on setting selects GME when it is available. If MAME is selected,
+    GME takes over only when neither a VGM player nor a MAME executable is
+    set. A requested but missing add-on is logged once and leaves MAME
+    selected.
     """
 
     global _missing_gme_logged
@@ -108,6 +109,6 @@ def vgm_addon_selected(settings):
                 f'UMSA gui: VGM backend is {GME_ADDON_ID}, but it is not installed: MAME plays',
                 xbmc.LOGINFO)
         return False
-    if settings.vgmplay_exe:
+    if settings.vgmplay_exe or settings.mame_exe:
         return False
     return gme_available()

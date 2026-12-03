@@ -96,21 +96,6 @@ KIND_SPC = 'spc'
 PLAYLIST_KINDS = (KIND_VGM, KIND_SID, KIND_SPC)
 
 
-def stop_current_music(services):
-    """Stop the playlist, a music session and a Core VGM without waiting."""
-
-    music = services.random_music
-    if music is not None and music.active:
-        music.stop()
-        return
-    session = services.music_session
-    if session is not None and session.active:
-        session.stop()
-    emulation = services.emulation
-    if emulation is not None and emulation.playvgm:
-        emulation.stop_vgm(timeout=0)
-
-
 # what plays now: a track of Core's MAME playback, or a tune of the session
 KIND_SESSION = 'session'
 
@@ -190,13 +175,26 @@ class RandomMusic:
 
         return self._active
 
+    def _vgm_playable(self):
+        """Return whether a MAME, a VGM player or the GME add-on can play VGMs."""
+
+        return bool(getattr(self._settings, "mame_exe", "")
+                    or getattr(self._settings, "vgmplay_exe", "")
+                    or self._vgm_addon())
+
+    def any_kind_playable(self):
+        """Return whether a player for any format exists, without a database query.
+
+        Cheaper than :meth:`available_kinds`, which also looks for a SID row.
+        """
+
+        return bool(self._vgm_playable() or self.sid_playable() or self.spc_playable())
+
     def available_kinds(self):
         """Return the playable music formats in VGM, SID, SPC order."""
 
         kinds = []
-        if (getattr(self._settings, "mame_exe", "")
-                or getattr(self._settings, "vgmplay_exe", "")
-                or self._vgm_addon()):
+        if self._vgm_playable():
             kinds.append(KIND_VGM)
         if (self.sid_playable()
                 and random_sid_batch(self._settings.settings_folder, limit=1)):
@@ -210,7 +208,7 @@ class RandomMusic:
 
         selected = tuple(dict.fromkeys(kinds))
         if (not selected or any(kind not in PLAYLIST_KINDS for kind in selected)
-                or not set(selected).issubset(self.available_kinds()) or self._busy()):
+                or not set(selected).issubset(self.available_kinds()) or self.busy()):
             return False
         in_session = self._vgm_addon()
         with self._lock:
@@ -242,7 +240,7 @@ class RandomMusic:
         Returns ``False`` when something plays already or nothing can play.
         """
 
-        if self._busy():
+        if self.busy():
             return False
         available = self.available_kinds()
         if self._last_playlist is None:
@@ -357,7 +355,7 @@ class RandomMusic:
 
     # -- starting ---------------------------------------------------------
 
-    def _busy(self):
+    def busy(self):
         """Return whether any VGM or music session runs or the playlist is active."""
 
         emulation = self._services.emulation

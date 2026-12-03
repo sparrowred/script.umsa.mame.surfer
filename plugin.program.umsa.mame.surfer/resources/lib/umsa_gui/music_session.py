@@ -381,7 +381,6 @@ class MusicSession:
         self._on_end = None
         self._single = False
         self._advancing = False
-        self._stops = 0
         self._ended_naturally = False
 
     @property
@@ -402,12 +401,6 @@ class MusicSession:
         """Return ``(collection, tune)`` of the tune that plays, ``None`` when none does."""
 
         return self._current
-
-    @property
-    def stop_count(self):
-        """Return how often :meth:`stop` was called; a changed value means somebody stopped."""
-
-        return self._stops
 
     @property
     def ended_naturally(self):
@@ -431,7 +424,6 @@ class MusicSession:
         """Stop the playback and call ``on_end``; never waits (Kodi callbacks)."""
 
         with self._lock:
-            self._stops += 1
             if not self._active:
                 return
             self._token += 1
