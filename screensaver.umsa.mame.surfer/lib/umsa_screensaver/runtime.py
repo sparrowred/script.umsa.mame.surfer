@@ -6,6 +6,7 @@ from umsa_core import set_log
 from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.screensaver_request import REQUEST_MODE_ROTATION, decode_request
+from umsa_core.window_properties import FRONTEND_ADDON_ID
 from umsa_core_kodi import (
     get_archive_cache,
     get_core_data_paths,
@@ -27,8 +28,6 @@ from .constants import (
 )
 from .strings import tr
 from .ui import Monitor, notify_user
-
-FRONTEND_ADDON_ID = "plugin.program.umsa.mame.surfer"
 
 
 class ScreensaverRuntime:

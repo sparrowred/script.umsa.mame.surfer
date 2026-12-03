@@ -186,7 +186,11 @@ class ArtworkRepository:
             cursor.close()
 
     def get_overview_counts(self) -> dict:
-        """Return artwork counts per category and set id for dashboard aggregation."""
+        """Return artwork file counts per category and set id for dashboard aggregation.
+
+        Each category holds ``set_ids`` and ``files_by_set`` (files per set id); the
+        caller totals them after filtering for sets that exist in umsa.db.
+        """
 
         cursor = self._conn.cursor()
         try:
@@ -202,15 +206,11 @@ class ArtworkRepository:
                 f"GROUP BY category, id ORDER BY category, id"
             )
             result: dict[str, dict[str, Any]] = {
-                category: {
-                    "files": 0, "sets": 0, "set_ids": [], "files_by_set": {},
-                }
+                category: {"set_ids": [], "files_by_set": {}}
                 for category in ("images", "videos", "manuals", "music", "extras", "patches")
             }
             for row in cursor.fetchall():
                 category = result[row["category"]]
-                category["files"] += row["files"]
-                category["sets"] += 1
                 category["set_ids"].append(row["id"])
                 category["files_by_set"][row["id"]] = row["files"]
             return result

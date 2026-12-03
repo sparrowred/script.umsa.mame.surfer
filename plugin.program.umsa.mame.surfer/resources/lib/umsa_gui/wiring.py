@@ -8,6 +8,8 @@ contexts of the modules it calls. ``build_contexts`` creates them once.
 import functools
 from dataclasses import dataclass
 
+from umsa_core.database import DBMod
+
 from . import artwork_presenter, default_emulator
 from .artwork_presenter import ArtworkCtx
 from .default_emulator import DefaultEmulatorCtx
@@ -111,7 +113,8 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     menu.screensaver = screensaver
     menu.media = media
     status_overview = StatusOverviewCtx(
-        services=services, core_data_paths=core_data_paths)
+        services=services, core_data_paths=core_data_paths,
+        open_db=lambda: DBMod(str(core_data_paths.data_dir)))
     menu.status_overview = status_overview
 
     return Contexts(

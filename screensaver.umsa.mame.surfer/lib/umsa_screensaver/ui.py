@@ -384,8 +384,32 @@ class Saver(xbmcgui.WindowXMLDialog):
             if gamelist.use_filter != previous:
                 gamelist.set_filter_enabled(previous)
 
+    @property
+    def unfiltered_artwork(self):
+        """Whether the current mode already ignores the artwork filter."""
+
+        return self._unfiltered_artwork
+
+    def use_unfiltered_artwork(self):
+        """Ignore the artwork filter for the rest of the current mode."""
+
+        self._unfiltered_artwork = True
+
+    def own_video_playback(self):
+        """Mark the running video playback as started by the screensaver."""
+
+        self._playback_owned = True
+
+    def release_video_playback(self):
+        """Forget the playback ownership without stopping the player."""
+
+        self._playback_owned = False
+
     def next_mode_after_artwork_failure(self):
-        """Return the next untried idle mode, or stop after all candidates fail."""
+        """Return the next untried idle mode, or ``None`` when all candidates failed.
+
+        The caller reports ``None`` to the user and stops the screensaver.
+        """
 
         self._failed_modes.add(self.running)
         candidates = [
@@ -402,10 +426,7 @@ class Saver(xbmcgui.WindowXMLDialog):
                 xbmc.LOGWARNING)
             return mode
         xbmc.log(
-            "UMSA SSaver: no usable artwork in any enabled mode, stopping the screensaver",
-            xbmc.LOGERROR)
-        self.notify_user(tr(S.NO_USABLE_ARTWORK))
-        self.parent.reallyDeactivateScreensaver()
+            "UMSA SSaver: no usable artwork in any enabled mode", xbmc.LOGERROR)
         return None
 
     def notify_user(self, message):

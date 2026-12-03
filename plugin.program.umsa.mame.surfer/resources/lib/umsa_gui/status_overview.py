@@ -7,18 +7,27 @@ from dataclasses import dataclass
 from datetime import datetime
 
 import xbmc
+from umsa_core.abort import ShutdownRequested
+from umsa_core.background_call import CallCancelled
 
-from . import error_notify
+from . import error_notify, progress_call
 from . import strings as S
 from .strings import tr
 
 
 @dataclass
 class StatusOverviewCtx:
-    """Dependencies used to read and display the frontend status overview."""
+    """Dependencies used to read and display the frontend status overview.
+
+    Attributes:
+        open_db: Factory returning a fresh ``DBMod`` for the worker thread; the
+            window's connections belong to the window thread and cannot be used
+            there. The caller closes the result.
+    """
 
     services: object = None
     core_data_paths: object = None
+    open_db: object = None
 
 
 _MEDIA_LABELS = {
@@ -42,19 +51,41 @@ def show(ctx):
     """Build and display the dashboard, reporting failures to the user."""
 
     try:
-        ctx.services.dialog.textviewer(tr(S.STATUS_TITLE), _build_text(ctx))
+        text = progress_call.call_with_progress(
+            ctx.services, S.STATUS_TITLE, S.LOADING, lambda: _build_text(ctx))
+    except CallCancelled:
+        xbmc.log("UMSA gui: status overview cancelled", xbmc.LOGDEBUG)
+        return
+    except ShutdownRequested:
+        xbmc.log("UMSA gui: status overview stopped by Kodi shutdown", xbmc.LOGINFO)
+        return
     except Exception as error:  # noqa: BLE001 - overview is one user action
         xbmc.log(
             f"UMSA gui: status overview failed: {error}\n{traceback.format_exc()}",
             xbmc.LOGERROR,
         )
         error_notify.notify_error(ctx.services.dialog, S.STATUS_FAILED, error=error)
+        return
+    ctx.services.dialog.textviewer(tr(S.STATUS_TITLE), text)
 
 
 def _build_text(ctx):
-    """Return the localized dashboard text from Core repositories."""
+    """Return the localized dashboard text, read through a worker-owned database.
 
-    db = ctx.services.ggdb
+    Runs in the worker thread of ``call_with_progress``: SQLite connections
+    cannot cross threads, so it opens and closes its own ``DBMod``.
+    """
+
+    db = ctx.open_db()
+    try:
+        return _dashboard_text(ctx, db)
+    finally:
+        db.close()
+
+
+def _dashboard_text(ctx, db):
+    """Return the dashboard text built from the repositories of ``db``."""
+
     overview = db.software.get_overview_statistics()
     lines = []
     _media_section(lines, overview)
@@ -278,6 +309,9 @@ def _scan_logs(lines, paths):
             with path.open("r", encoding="utf-8") as scan_file:
                 first_line = scan_file.readline().strip()
         except FileNotFoundError:
+            continue
+        except (OSError, UnicodeDecodeError) as error:
+            xbmc.log(f"UMSA gui: scan log {path} skipped: {error}", xbmc.LOGDEBUG)
             continue
         if first_line:
             found = True

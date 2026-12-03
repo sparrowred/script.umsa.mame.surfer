@@ -163,7 +163,7 @@ class VideoSession:
         if queued == 0:
             self.kodi.log("UMSA SSaver: no screensaver videos available", self.kodi.LOGWARNING)
             return False
-        saver._playback_owned = True
+        saver.own_video_playback()
         saver.mute_videos()
         saver.parent.player.play(saver.playlist)
         saver.mark_video_start()
@@ -174,8 +174,8 @@ class VideoSession:
 
         if self.saver.add_video_to_playlist():
             return True
-        if self.saver.rotate_modes and not self.saver._unfiltered_artwork:
-            self.saver._unfiltered_artwork = True
+        if self.saver.rotate_modes and not self.saver.unfiltered_artwork:
+            self.saver.use_unfiltered_artwork()
             self.kodi.log(
                 "UMSA SSaver: no playable video with the filter; retrying without the filter",
                 self.kodi.LOGWARNING)
@@ -187,9 +187,12 @@ class VideoSession:
 
         saver = self.saver
         saver.stop_video_playback()
-        saver._playback_owned = False
+        saver.release_video_playback()
         saver.restore_video_sound()
         self.next_mode = saver.next_mode_after_artwork_failure()
+        if self.next_mode is None:
+            saver.notify_user(tr(S.NO_USABLE_ARTWORK))
+            saver.parent.reallyDeactivateScreensaver()
 
     def _fall_back(self, message):
         """Notify the user and continue with an artwork mode; without artwork stop."""

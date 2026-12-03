@@ -5,7 +5,13 @@ from zipfile import BadZipFile, ZipFile
 
 from umsa_core import log
 from umsa_core.rom_cache import staged_dir
-from umsa_core.rom_finder import EXTENSIONS
+from umsa_core.rom_finder import EXTENSIONS, KEEP_EXTENSIONS
+
+# Lists whose two-file sets are concatenated into one ROM.
+_JOINED_LISTS = (
+    'snes', 'gameboy', 'gbcolor', 'gba', 'n64', 'n64dd', 'nes', 'vboy',
+    'megadriv', '32x', 'sms',
+)
 
 
 class _EmptyArchive(Exception):
@@ -27,6 +33,14 @@ def _join_files(folder, first, second):
     os.remove(os.path.join(folder, second))
 
 
+def _needs_extension(name, swl_name):
+    """Return whether ``name`` lacks an extension the cores of the list accept."""
+
+    extension = os.path.splitext(name)[1].lower()
+    return (extension != EXTENSIONS[swl_name]
+            and extension not in KEEP_EXTENSIONS.get(swl_name, ()))
+
+
 def _extract_into(folder, zip_file, swl_name):
     """Extract ``zip_file`` into ``folder`` and rebuild the ROM if needed."""
 
@@ -37,7 +51,7 @@ def _extract_into(folder, zip_file, swl_name):
         raise _EmptyArchive(zip_file)
 
     # Other emulators want one file: two files are concatenated.
-    if len(zfiles) == 2 and swl_name in EXTENSIONS:
+    if len(zfiles) == 2 and swl_name in _JOINED_LISTS:
         # NES: prg before chr; otherwise by name.
         if zfiles[0][-3:] == 'chr' and zfiles[1][-3:] == 'prg':
             _join_files(folder, zfiles[1], zfiles[0])
@@ -48,7 +62,7 @@ def _extract_into(folder, zip_file, swl_name):
         zfiles = _listing(folder)
 
     # Other emulators recognise the system by the extension.
-    if swl_name in EXTENSIONS and os.path.splitext(zfiles[0])[1] != EXTENSIONS[swl_name]:
+    if swl_name in EXTENSIONS and _needs_extension(zfiles[0], swl_name):
         os.rename(
             os.path.join(folder, zfiles[0]),
             # EXTENSIONS values already start with a dot.

@@ -1,7 +1,9 @@
 """Kodi RetroPlayer launch: find the ROM, prepare the file to play, start.
 
-ZIPs are extracted except for MAME arcade and eXoDOS. Other files play from
-their original path, or from a copy in the cache when ``rom_cache`` is on.
+ZIPs are extracted except for MAME arcade and eXoDOS; ``rom_extractor`` then
+joins split files of some lists and appends the extension of the list
+(``EXTENSIONS``, unless ``KEEP_EXTENSIONS`` accepts the file's own). Other files
+play from their original path, or from a copy in the cache when ``rom_cache`` is on.
 """
 
 import os

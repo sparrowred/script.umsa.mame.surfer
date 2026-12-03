@@ -2,12 +2,14 @@
 
 Defined once here, because a copy would silently break when the other side is
 renamed. Also holds the VGM action verbs sent through ``NotifyAll`` and the
-values of the screensaver mode property. The
+values of the screensaver mode property, and the add-on id of the frontend,
+which the screensaver addresses. The
 screensaver skin ``umsa_saver.xml`` has to repeat ``SCREENSAVER_MODE_PROPERTY``
 and ``umsa_overlay.xml`` ``VGM_INFO_PROPERTY`` literally.
 """
 
 SHARED_WINDOW_ID = 10000
+FRONTEND_ADDON_ID = "plugin.program.umsa.mame.surfer"
 
 SCREENSAVER_MODE_PROPERTY = "UMSA.Screensaver.Mode"
 SCREENSAVER_RUNNING_PROPERTY = "UMSA.Screensaver.Running"

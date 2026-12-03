@@ -17,7 +17,32 @@ EXTENSIONS = {
     'vboy': '.vb',
     'megadriv': '.md',
     '32x': '.32x',
-    'sms': '.sms'
+    'sms': '.sms',
+    'gamegear': '.gg',
+    'sg1000': '.sg',
+    'pico': '.pco',
+    'a2600': '.a26',
+    'a5200': '.a52',
+    'a7800': '.a78',
+    'lynx': '.lnx',
+    'ngp': '.ngp',
+    'ngpc': '.ngc',
+    'wswan': '.ws',
+    'wscolor': '.wsc',
+    'pokemini': '.min',
+    'vectrex': '.vec',
+    'channelf': '.chf',
+    'sgx': '.sgx',
+    'coleco': '.col',
+    'svision': '.sv',
+    'msx1_cart': '.rom',
+    'msx2_cart': '.rom',
+}
+# Extensions a list's cores already accept: a start file that has one keeps its name.
+_MSX_KEEP = ('.rom', '.dsk', '.mx1', '.mx2', '.cas')
+KEEP_EXTENSIONS = {
+    'msx1_cart': _MSX_KEEP,
+    'msx2_cart': _MSX_KEEP,
 }
 
 

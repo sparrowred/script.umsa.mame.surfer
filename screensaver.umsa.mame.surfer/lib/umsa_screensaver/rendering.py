@@ -381,6 +381,7 @@ class RenderSession:
                 self.next_mode = self.saver.next_mode_after_artwork_failure()
                 if self.next_mode is not None:
                     return False
+                self.saver.notify_user(tr(S.NO_USABLE_ARTWORK))
             else:
                 self.kodi.log(
                     f"UMSA SSaver: no usable artwork after {self._failures} "
