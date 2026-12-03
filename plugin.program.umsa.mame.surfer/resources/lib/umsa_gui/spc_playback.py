@@ -539,7 +539,7 @@ def play_spc_track(ctx, number):
 
     emulation = ctx.services.emulation
     music = ctx.services.random_music
-    if ((emulation is not None and (emulation.playvgm or emulation.playrandomvgm))
+    if ((emulation is not None and emulation.playvgm)
             or (music is not None and music.active)):
         log("UMSA gui: SPC start refused, music plays", level='debug')
         return

@@ -833,10 +833,6 @@ msgctxt "#32548"
 msgid "Already a favourite: {0}"
 msgstr ""
 
-msgctxt "#32549"
-msgid "No VGM favourites yet"
-msgstr ""
-
 msgctxt "#32550"
 msgid "UMSA migration"
 msgstr ""

@@ -917,10 +917,9 @@ class UMSA(xbmcgui.WindowXML):
             except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
                 xbmc.log(f"UMSA gui: exit: could not stop random music: {exc}", xbmc.LOGERROR)
 
-        # random playback sits between two tracks with playvgm off; a window
-        # that closed before its first init has no emulation yet
+        # a window that closed before its first init has no emulation yet
         emulation = self.services.emulation
-        if emulation is not None and (emulation.playvgm or emulation.playrandomvgm):
+        if emulation is not None and emulation.playvgm:
             try:
                 emulation.stop_vgm()
             except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error

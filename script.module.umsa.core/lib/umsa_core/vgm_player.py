@@ -1,4 +1,4 @@
-"""VGM track preparation, random track selection and the music info.
+"""VGM track preparation and the music info.
 
 Sockets, processes and the playback threads belong to
 :class:`umsa_core.emulation.Emulation`.
@@ -8,53 +8,17 @@ import os
 import secrets
 import time
 from threading import Event, Thread
-from zipfile import BadZipFile, ZipFile
 
 from umsa_core import log
 from umsa_core import process as process_module
-from umsa_core.music_lists import VGMPLAY_LIST
-from umsa_core.rom_finder import find_roms
-from umsa_core.vgm_favorites import (
-    add_vgm_favorite,
-    remove_vgm_favorite,
-)
 from umsa_core.vgm_header import (
     FADE_OUT_SECONDS,
     MAX_PLAYBACK_SECONDS,
-    calculate_playback_plan,
     format_vgm_status,
-    format_vgm_title,
     mame_seconds_to_run,
-    parse_vgm_header,
-)
-from umsa_core.vgm_random import (
-    VGM_MODE_ALL,
-    VGM_MODE_FAVORITES,
-    VGM_MODE_SKIP_SHORT,  # noqa: F401  (re-exported)
-    VGM_MODES,
-    VGM_RANDOM_BATCH_SIZE,  # noqa: F401  (re-exported)
-    VgmPickState,
-    choose_vgm_track,
-    pick_vgm_candidate,
 )
 from umsa_core.vgm_socket import _parse_vgmplay_port, parse_lua_level
 
-# Modes of the frontend's random music that play SIDs and SPC tracks:
-# ``VgmPlayer`` itself only knows ``VGM_MODES``. SID and SPC: every tune
-# without jingles, every tune, favourite tunes; mix: VGM, SID and SPC take
-# turns (the kinds that can play), over everything or over the favourites.
-SID_MODE_SKIP_SHORT = 'sid_skip_short'
-SID_MODE_ALL = 'sid_all'
-SID_MODE_FAVORITES = 'sid_favorites'
-SPC_MODE_SKIP_SHORT = 'spc_skip_short'
-SPC_MODE_ALL = 'spc_all'
-SPC_MODE_FAVORITES = 'spc_favorites'
-MIX_MODE_ALL = 'mix_all'
-MIX_MODE_FAVORITES = 'mix_favorites'
-SID_MODES = (SID_MODE_SKIP_SHORT, SID_MODE_ALL, SID_MODE_FAVORITES)
-SPC_MODES = (SPC_MODE_SKIP_SHORT, SPC_MODE_ALL, SPC_MODE_FAVORITES)
-MIX_MODES = (MIX_MODE_ALL, MIX_MODE_FAVORITES)
-VGM_RANDOM_MAX_CONSECUTIVE_UNPLAYABLE = 5
 # Music info countdown: refresh interval and bounded join on stop (seconds).
 VGM_INFO_TICK_SECONDS = 1.0
 VGM_INFO_TICKER_JOIN_TIMEOUT = 1.5
@@ -65,7 +29,7 @@ VGM_WAIT_MARGIN_SECONDS = 30.0
 
 
 class VgmPlayer:
-    """Prepare VGM tracks, pick random ones and keep the music info.
+    """Prepare VGM tracks and keep the music info.
 
     ``vgm_info_callback(text)`` gets the music info line,
     ``vgm_stopped_callback()`` the end of a playback (once per playback).
@@ -93,7 +57,6 @@ class VgmPlayer:
 
         self.playvgm = False
         self.playintrovgm = False
-        self.playrandomvgm = False
         self._vgm_stopped_notified = False
         # Session token of the current playback (VGMPLAY_TOKEN): only the
         # MAME of this playback may connect.
@@ -104,13 +67,6 @@ class VgmPlayer:
         self._level = None  # (gain_db, state) of the last level frame
         self._info_ticker = None
         self._info_ticker_stop = None
-
-        # random playback: its mode, Core data directory and the playing track
-        # (``{'set_id', 'member', 'title'}``); read
-        # by toggle_favorite on another thread
-        self.random_mode = VGM_MODE_ALL
-        self._random_db_path = None
-        self.current_track = None
 
     @property
     def vgm_info_callback(self):
@@ -230,7 +186,7 @@ class VgmPlayer:
         self._vgm_stopped_notified = False
 
     def prepare_vgm_run(self, emurun, vgm, sec2run=90, intro=False, plan=None, info=None,
-                        vgm_port_env=None, title=None):
+                        vgm_port_env=None):
         """Fill ``emurun`` for a VGM track and start a new session token.
 
         Args:
@@ -240,8 +196,6 @@ class VgmPlayer:
             plan: Optional :class:`~umsa_core.vgm_header.PlaybackPlan`.
             info: Optional music info title (``format_vgm_title``).
             vgm_port_env: ``VGMPLAY_PORT`` value for the process environment.
-            title: Music info title without the stop notification of ``info``
-                (random playback); default ``info``.
 
         Returns:
             ``(vgm_args, env)`` of the MAME process.
@@ -262,7 +216,7 @@ class VgmPlayer:
         )
         # One token per playback: only the MAME of this playback may connect.
         self.vgm_token = secrets.token_hex(8)
-        self._vgm_title = title or info
+        self._vgm_title = info
         # The info counts down from what MAME really runs.
         self._planned_seconds = mame_seconds_to_run(actual_sec)
         self._level = None
@@ -283,174 +237,3 @@ class VgmPlayer:
         emurun.env = self._vgm_process_env(
             vgm_port_env, FADE_OUT_SECONDS if fade_out else None, self.vgm_token)
         return vgm_args, emurun.env
-
-    def play_random_vgm_thread(self, emurun, textinfo=None, db_path=None,  # noqa: C901, PLR0912, PLR0915 - playback loop with many stop conditions
-                               find_roms_func=None, run_func=None,
-                               stop_requested=None, mode=VGM_MODE_ALL):
-        """Play random VGM tracks until stopped (runs in the worker thread).
-
-        Candidates come from umsa.db in batches. After
-        ``VGM_RANDOM_MAX_CONSECUTIVE_UNPLAYABLE`` candidates in a row cannot
-        play (missing or broken archive, ``run_func`` returning ``False``),
-        the playback stops.
-
-        Args:
-            textinfo: Optional Kodi text control for the title.
-            db_path: Core data directory; without one nothing is played.
-            find_roms_func: ``(emurun, rom_paths) -> None``; default
-                :func:`umsa_core.rom_finder.find_roms`.
-            run_func: Plays one track ``(vgm, close_server, plan, title)``;
-                ``False`` means MAME could not play it.
-            stop_requested: Optional predicate; ``True`` ends the playback,
-                also when the stop came before this worker started.
-            mode: One of :data:`VGM_MODES`. ``VGM_MODE_FAVORITES`` stops when
-                there is no favourite (left).
-        """
-        self.playrandomvgm = True
-        self.random_mode = mode if mode in VGM_MODES else VGM_MODE_ALL
-        self._random_db_path = db_path
-        pick_state = VgmPickState()
-        consecutive_unplayable = 0
-
-        def keep_playing():
-            if not self.playrandomvgm:
-                return False
-            return not (stop_requested and stop_requested())
-
-        def note_unplayable(message):
-            """Log an unusable candidate and report whether to stop playback."""
-            nonlocal consecutive_unplayable
-            log(message, level='warning')
-            consecutive_unplayable += 1
-            if consecutive_unplayable >= VGM_RANDOM_MAX_CONSECUTIVE_UNPLAYABLE:
-                log(
-                    'UMSA Emu: play random vgm - stopping after '
-                    f'{VGM_RANDOM_MAX_CONSECUTIVE_UNPLAYABLE} consecutive '
-                    'unplayable candidates',
-                    level='warning')
-                return True
-            return False
-
-        try:
-            while keep_playing():
-                if not db_path:
-                    break
-                random_vgm = pick_vgm_candidate(db_path, self.random_mode, pick_state)
-                if random_vgm is None:
-                    if self.random_mode == VGM_MODE_FAVORITES:
-                        log('UMSA Emu: play random vgm - no favourites, stopping',
-                            level='info')
-                    else:
-                        log(
-                            'UMSA Emu: play random vgm - no candidates in '
-                            'database batch, stopping',
-                            level='warning')
-                    break
-                emurun.swl_name = VGMPLAY_LIST
-                emurun.set_name = random_vgm['name']
-                if find_roms_func:
-                    find_roms_func(emurun, self.rom_paths)
-                else:
-                    find_roms(emurun, self.rom_paths)
-                if not emurun.zips:
-                    if note_unplayable(
-                            f"UMSA Emu: play random vgm - {random_vgm['name']}.zip not found"):
-                        break
-                    continue
-                vgm_zipfile = emurun.zips[0]
-                try:
-                    with ZipFile(vgm_zipfile) as archive:
-                        vgm_tracklist = archive.namelist()
-                    random_track = choose_vgm_track(
-                        vgm_zipfile, vgm_tracklist, self.random_mode, random_vgm)
-                except (BadZipFile, OSError) as error:
-                    if note_unplayable(
-                            f'UMSA Emu: play random vgm - unreadable '
-                            f'{random_vgm["name"]}.zip: {error}'):
-                        break
-                    continue
-                if not vgm_tracklist:
-                    if note_unplayable(
-                            f'UMSA Emu: play random vgm - no tracks in '
-                            f'{random_vgm["name"]}.zip'):
-                        break
-                    continue
-                if random_track is None:
-                    if note_unplayable(
-                            f'UMSA Emu: play random vgm - no track for mode '
-                            f'{self.random_mode} in {random_vgm["name"]}.zip'):
-                        break
-                    continue
-                play_vgm = f'{random_vgm["name"]}:{random_track:03d}'
-                header = parse_vgm_header(
-                    vgm_zipfile,
-                    vgm_tracklist[random_track - 1],
-                    logger=log,
-                )
-                plan = calculate_playback_plan(
-                    header, max_seconds=self.max_vgm_duration)
-                log(
-                    f'UMSA Emu: VGM PLAN: {play_vgm} | {plan.reason} \n'
-                    f'UMSA Emu: VGM total={header.total_seconds:.1f}s loop={header.loop_seconds:.1f}s \n'
-                    f'UMSA Emu: VGM intro={header.intro_seconds:.1f}s -> run={plan.seconds_to_run:.1f}s '
-                    f'reps={plan.loop_repetitions} \n',
-                    level='debug')
-                vgm_title = format_vgm_title(
-                    vgm_tracklist[random_track - 1], random_vgm["gamename"])
-                vgm_nice = format_vgm_status(
-                    vgm_title, min(plan.seconds_to_run, self.max_vgm_duration))
-                self._notify_vgm_info(vgm_nice)
-                if textinfo:
-                    try:
-                        textinfo.setLabel(vgm_nice)
-                    except Exception as error:  # noqa: BLE001 - Kodi label update; the playback goes on
-                        log(f'UMSA Emu: VGM label update failed: {error}', level='debug')
-                if not keep_playing():
-                    # Stopped while this track was prepared.
-                    break
-                started = True
-                self.current_track = {
-                    'set_id': random_vgm.get('id'),
-                    'member': vgm_tracklist[random_track - 1],
-                    'title': vgm_title,
-                }
-                try:
-                    if run_func:
-                        started = run_func(play_vgm, close_server=False,
-                                           plan=plan, title=vgm_title)
-                finally:
-                    self.current_track = None
-                if started is False:
-                    # A broken setup must not skip through tracks forever.
-                    if note_unplayable(
-                            f'UMSA Emu: play random vgm - MAME could not play {play_vgm}'):
-                        break
-                    continue
-                consecutive_unplayable = 0
-        finally:
-            self.current_track = None
-            self.playrandomvgm = False
-            self._notify_vgm_stopped()
-
-    def toggle_favorite(self):
-        """Save the playing random track as favourite, or remove it in favourites mode.
-
-        Safe to call from any thread.
-
-        Returns:
-            ``(result, title)`` with result ``'added'``, ``'exists'`` or
-            ``'removed'``, or ``None`` when no random track plays.
-
-        Raises:
-            sqlite3.Error: status.db could not be written.
-        """
-
-        track = self.current_track
-        db_path = self._random_db_path
-        if track is None or not self.playrandomvgm or not db_path or track['set_id'] is None:
-            return None
-        if self.random_mode == VGM_MODE_FAVORITES:
-            remove_vgm_favorite(db_path, track['set_id'], track['member'])
-            return 'removed', track['title']
-        added = add_vgm_favorite(db_path, track['set_id'], track['member'])
-        return ('added' if added else 'exists'), track['title']

@@ -209,7 +209,7 @@ def play_vgm_track_addon(ctx, set_name, track):
     services = ctx.services
     emulation = services.emulation
     music = services.random_music
-    if ((emulation is not None and (emulation.playvgm or emulation.playrandomvgm))
+    if ((emulation is not None and emulation.playvgm)
             or (music is not None and music.active)):
         log("UMSA gui: VGM start refused, music plays", level='debug')
         return

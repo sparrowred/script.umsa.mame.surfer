@@ -250,7 +250,7 @@ def _music_is_playing(ctx):
     emulation = services.emulation
     return bool(
         emulation is not None
-        and (emulation.playvgm or emulation.playrandomvgm)
+        and emulation.playvgm
     )
 
 

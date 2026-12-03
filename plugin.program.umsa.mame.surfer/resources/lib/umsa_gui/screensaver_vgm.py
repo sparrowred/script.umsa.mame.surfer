@@ -4,7 +4,6 @@ The frontend can start and stop the standalone screensaver add-on and shows
 the VGM information of the running playback.
 """
 
-import traceback
 from dataclasses import dataclass
 from random import randint
 
@@ -33,7 +32,7 @@ from umsa_core_kodi import (
     set_screensaver_manual,
 )
 
-from . import emulator_setup, error_notify
+from . import emulator_setup
 from . import strings as S
 from .constants import (
     ACTION_PLAY_NEXTITEM,
@@ -212,7 +211,7 @@ def apply_music_info_setting(ctx):
     """
 
     emulation = ctx.services.emulation
-    vgm_playing = ((emulation is not None and (emulation.playvgm or emulation.playrandomvgm))
+    vgm_playing = ((emulation is not None and emulation.playvgm)
                    or _music_plays(ctx))
     try:
         control = ctx.view.getControl(MUSIC_INFO)
@@ -285,9 +284,7 @@ def handle_vgm_action(ctx, action):
         xbmc.log("UMSA gui: VGM action from screensaver: start_random", xbmc.LOGDEBUG)
         start_random_music(ctx)
         return
-    # random playback stays active between two tracks (playvgm is off then);
-    # a stop must still end it
-    if not (ctx.services.emulation.playvgm or ctx.services.emulation.playrandomvgm):
+    if not ctx.services.emulation.playvgm:
         return
     xbmc.log(f"UMSA gui: VGM action from screensaver: {action}", xbmc.LOGDEBUG)
     if action == VGM_ACTION_STOP:
@@ -304,34 +301,16 @@ def handle_vgm_action(ctx, action):
 
 
 def toggle_vgm_favorite(ctx):
-    """Save the playing random track as favourite VGM, or remove it in favourites mode.
+    """Save the title of the playlist as favourite, or remove it in a favourites-only playlist.
 
-    Does nothing without a playing random track; the result is shown as a
-    notification. Runs on the window and on the monitor thread.
+    Does nothing without an active playlist; the result is shown as a
+    notification by ``RandomMusic``. Runs on the window and on the monitor
+    thread.
     """
 
     music = ctx.services.random_music
-    if music is not None and music.toggle_favorite():
-        return
-    try:
-        outcome = ctx.services.emulation.toggle_vgm_favorite()
-    except Exception as error:  # noqa: BLE001 - reported to the user
-        xbmc.log(f"UMSA gui: VGM favourite could not be changed: {error}\n"
-                 f"{traceback.format_exc()}", xbmc.LOGERROR)
-        error_notify.notify_error(ctx.services.dialog, S.FAVORITE_FAILED, error=error)
-        return
-    if outcome is None:
-        xbmc.log("UMSA gui: VGM favourite: no random track plays", xbmc.LOGDEBUG)
-        return
-    result, title = outcome
-    if result == 'added':
-        message = tr(S.VGM_FAVORITE_ADDED, title)
-    elif result == 'removed':
-        message = tr(S.VGM_FAVORITE_REMOVED, title)
-    else:
-        message = tr(S.VGM_FAVORITE_EXISTS, title)
-    ctx.services.dialog.notification(
-        tr(S.VGM_FAVORITES), message, xbmcgui.NOTIFICATION_INFO, 3000, False)
+    if music is None or not music.toggle_favorite():
+        xbmc.log("UMSA gui: VGM favourite: no playlist plays", xbmc.LOGDEBUG)
 
 
 def choose_screensaver(ctx):
@@ -397,10 +376,7 @@ def _on_sid_process_key(ctx, action_id):
 
 
 def on_vgm_key(ctx, action_id):
-    """Answer the player keys while VGM plays: stop, next track, volume, favourite.
-
-    Stop also ends a random playback that sits between two tracks.
-    """
+    """Answer the player keys while VGM plays: stop, next track, volume, favourite."""
 
     music = ctx.services.random_music
     if music is not None and music.active:
@@ -410,15 +386,13 @@ def on_vgm_key(ctx, action_id):
         _on_sid_process_key(ctx, action_id)
         return
     emulation = ctx.services.emulation
-    if action_id in ACTION_STOP and emulation.playrandomvgm and not emulation.playvgm:
-        emulation.stop_vgm(timeout=0)
     if not emulation.playvgm:
         return
     if action_id in ACTION_STOP:
         # no waiting inside a window handler
         emulation.stop_vgm(timeout=0)
         _reset_music_label(ctx)
-    # next track, the random playback goes on
+    # next track
     elif action_id in ACTION_PLAY_NEXTITEM:
         emulation.send_vgmaction(b'exit')
     elif action_id in ACTION_VOLUME_UP:

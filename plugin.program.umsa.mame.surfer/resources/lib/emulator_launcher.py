@@ -136,9 +136,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
     emu_infos = ctx.emu_infos or {}
     launch_id = uuid4().hex[:8]
 
-    # Random playback sits between two tracks with playvgm off.
-    if (getattr(ctx.emulation, 'playvgm', False)
-            or getattr(ctx.emulation, 'playrandomvgm', False)):
+    if getattr(ctx.emulation, 'playvgm', False):
         try:
             ctx.emulation.stop_vgm()
         except Exception as error:  # noqa: BLE001 - Kodi call and VGM stop; the launch goes on, logged

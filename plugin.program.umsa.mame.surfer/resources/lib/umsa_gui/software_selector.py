@@ -357,7 +357,7 @@ def _music_plays(ctx):
     random_music = services.random_music
     return bool(
         services.player.isPlayingAudio()
-        or emulation.playvgm or emulation.playrandomvgm
+        or emulation.playvgm
         or (session is not None and session.active)
         or (random_music is not None and random_music.active))
 

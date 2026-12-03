@@ -46,12 +46,7 @@ from umsa_core.vgm_header import (
     MAX_PLAYBACK_SECONDS,
     format_vgm_title,  # noqa: F401  (re-exported for the GUI)
 )
-from umsa_core.vgm_player import (
-    VGM_MODE_ALL,
-    VGM_RANDOM_BATCH_SIZE,  # noqa: F401  (re-exported)
-    VGM_RANDOM_MAX_CONSECUTIVE_UNPLAYABLE,  # noqa: F401  (re-exported)
-    VgmPlayer,
-)
+from umsa_core.vgm_player import VgmPlayer
 from umsa_core.vgm_socket import VgmSocketServer
 
 CHD_PROCESS_STOP_TIMEOUT = 2
@@ -146,7 +141,6 @@ class Emulation:
         self._vgm_process = None
         self._vgm_stop = Event()
         self._vgm_start_lock = Lock()
-        self.rvgm_thread = None
         self.pvgm_thread = None
         self.process_runner = ProcessRunner()
         self.temp_dir = temp_dir
@@ -257,14 +251,6 @@ class Emulation:
     @playintrovgm.setter
     def playintrovgm(self, value):
         self.vgm_player.playintrovgm = value
-
-    @property
-    def playrandomvgm(self):
-        return self.vgm_player.playrandomvgm
-
-    @playrandomvgm.setter
-    def playrandomvgm(self, value):
-        self.vgm_player.playrandomvgm = value
 
     @property
     def snapshot_directory(self):
@@ -547,7 +533,7 @@ class Emulation:
     def _vgm_workers(self):
         """Return the running VGM worker threads, without the calling thread."""
         return [
-            thread for thread in (self.rvgm_thread, self.pvgm_thread)
+            thread for thread in (self.pvgm_thread,)
             if thread is not None and thread is not current_thread()
             and thread.is_alive()]
 
@@ -558,7 +544,7 @@ class Emulation:
         moment; its ``finally`` resets the playback state and closes the
         socket server, so no new playback may start before it ended.
         """
-        return bool(self.playvgm or self.playrandomvgm or self._vgm_workers())
+        return bool(self.playvgm or self._vgm_workers())
 
     @property
     def vgm_stop_requested(self):
@@ -579,18 +565,16 @@ class Emulation:
                 level='warning')
 
     def stop_vgm(self, timeout=VGM_STOP_TIMEOUT):
-        """Stop the VGM playback (random and single track) in every state.
+        """Stop the VGM playback in every state.
 
         ``exit`` over the Lua socket ends a connected track. Without a
-        connection (MAME still starting) the process is terminated, and a
-        random playback that sits between two tracks starts no further one.
+        connection (MAME still starting) the process is terminated.
         The workers get ``timeout`` seconds to end; the process is killed
         when they do not. ``timeout=0`` does not wait (Kodi window handlers).
 
         Returns True when no VGM worker runs any more. Never raises.
         """
         self._vgm_stop.set()
-        self.playrandomvgm = False
         try:
             sent = self.send_vgmaction(b'exit')
         except Exception as error:  # noqa: BLE001 - stop path; falls back to terminate, logged
@@ -619,8 +603,8 @@ class Emulation:
 
         A MAME that does not end on its own (hangs, runs much slower than
         real time) is ended like ``stop_vgm`` does: ``exit`` over the socket,
-        then terminate, then kill. The stop request stays unset, so a random
-        playback goes on with the next track.
+        then terminate, then kill. The stop request stays unset, so the caller
+        sees an ended track, not a stop.
 
         Returns ``(returncode, timed_out)``; returncode is None when even
         kill did not end the process.
@@ -650,12 +634,12 @@ class Emulation:
         return None, True
 
     def play_vgm_thread(self, vgm, sec2run=90, intro=False, close_server=True,
-                    plan=None, info=None, title=None):
+                    plan=None, info=None):
         """Play one VGM track in the calling (worker) thread.
 
-        ``info`` (single track) and ``title`` (random playback, no stop
-        notification per track) are the music info title; once vgmplay.lua
-        connected the info counts the remaining time down.
+        ``info`` is the music info title; once vgmplay.lua connected the info
+        counts the remaining time down and the end of the track is reported
+        through ``vgm_stopped_callback``.
 
         Returns ``False`` when MAME failed before vgmplay.lua connected
         (broken setup or script) or had to be stopped because it did not end
@@ -663,8 +647,7 @@ class Emulation:
         """
         port = self.vgm_socket.bound_port
         port_str = str(port) if port is not None else None
-        self.vgm_player.prepare_vgm_run(self.emurun, vgm, sec2run, intro, plan, info, port_str,
-                                        title=title)
+        self.vgm_player.prepare_vgm_run(self.emurun, vgm, sec2run, intro, plan, info, port_str)
         try:
             if self._vgm_stop.is_set():
                 # Stopped while the track was prepared: do not start MAME.
@@ -705,33 +688,6 @@ class Emulation:
             if info:
                 self.vgm_player._notify_vgm_stopped()
 
-    def play_random_vgm_thread(self, textinfo=None, db_path=None, mode=VGM_MODE_ALL):
-        """Play random VGM tracks until ``stop_vgm``; runs in the worker thread.
-
-        ``mode`` is one of ``vgm_player.VGM_MODES``.
-        """
-        self.vgm_player.begin_vgm_playback()
-        if not self._start_vgm_server():
-            self.playrandomvgm = False
-            self.vgm_player._notify_vgm_stopped()
-            return
-        def run_func(vgm, close_server=True, plan=None, info=None, title=None):
-            return self.play_vgm_thread(
-                vgm, sec2run=90, intro=False,
-                close_server=close_server, plan=plan, info=info, title=title)
-
-        try:
-            self.vgm_player.play_random_vgm_thread(
-                self.emurun, textinfo, db_path,
-                find_roms_func=lambda emurun, rom_paths: self.find_roms(),
-                run_func=run_func,
-                stop_requested=self._vgm_stop.is_set,
-                mode=mode)
-        except Exception as error:  # noqa: BLE001 - a worker must not die silently
-            self._report_vgm_error(error)
-        finally:
-            self._close_vgm_sockets()
-
     def _report_vgm_error(self, error):
         """Log a failed VGM playback and hand it to ``on_vgm_error``."""
 
@@ -744,38 +700,6 @@ class Emulation:
         except Exception as callback_error:  # noqa: BLE001 - only a report
             log(f'UMSA VGM: error callback failed: {callback_error}',
                 level='warning')
-
-    def play_random_vgm(self, textinfo=None, db_path=None, mode=VGM_MODE_ALL):
-        """Start random VGM playback in a worker thread.
-
-        ``mode`` is one of ``vgm_player.VGM_MODES``. Returns ``False`` when a
-        VGM playback runs (or still ends) or the worker did not start.
-        """
-        with self._vgm_start_lock:
-            if self._vgm_busy():
-                log('UMSA Emu: play random vgm - a VGM playback runs, not started',
-                    level='debug')
-                return False
-            self._vgm_stop.clear()
-            self.vgm_player.begin_vgm_playback()
-            # Visible at once: a stop before the worker runs must end it.
-            self.playrandomvgm = True
-            thread = Thread(target=self.play_random_vgm_thread,
-                args=(textinfo, db_path, mode))
-            try:
-                thread.start()
-            except RuntimeError as error:
-                log(f'UMSA Emu: play random vgm - worker did not start: {error}',
-                    level='warning')
-                self.playrandomvgm = False
-                return False
-            self.rvgm_thread = thread
-            return True
-
-    def toggle_vgm_favorite(self):
-        """Save or remove the playing random track as favourite (``VgmPlayer.toggle_favorite``)."""
-
-        return self.vgm_player.toggle_favorite()
 
     def play_vgm(self, vgm, sec2run=90, intro=False, info=None, plan=None):
         """Start a single VGM track in a thread.
