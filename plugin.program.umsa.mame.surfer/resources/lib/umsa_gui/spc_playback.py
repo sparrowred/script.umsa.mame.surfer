@@ -2,14 +2,16 @@
 
 A set is one ``<set>.rsn`` archive of ``.spc`` files. Its tracks are made
 local in a cache folder (through Kodi's ``vfs.rar``, else an archive program),
-so Kodi's GME decoder and the command line player play the same files.
-:class:`SpcSet` is the tune collection the generic session of
-``music_session`` plays.
+so Kodi's GME decoder and the command line player play the same files. The
+track list unpacks the whole set; a random title lists the archive and
+copies only the chosen member. :class:`SpcSet` is the tune collection the
+generic session of ``music_session`` plays.
 """
 
 from __future__ import annotations
 
 import os
+import random
 from dataclasses import dataclass
 from urllib.parse import quote
 
@@ -17,9 +19,17 @@ import xbmcvfs
 from umsa_core import ShutdownRequested, log
 from umsa_core.background_call import CallCancelled
 from umsa_core.game_repository import random_spc_batch
-from umsa_core.rsn_archive import archiver_candidates, empty_folder, extract_rsn, rsn_path
+from umsa_core.rsn_archive import (
+    archiver_candidates,
+    empty_folder,
+    extract_rsn,
+    extract_rsn_member,
+    list_rsn,
+    rsn_path,
+)
 from umsa_core.spc_tunes import SpcTag, format_spc_title, read_id666, spc_members
 from umsa_core.vgm_favorites import load_spc_favorites
+from umsa_core.vgm_header import SHORT_VGM_SECONDS
 
 from . import error_notify, optional_plugins, progress_call, screensaver_vgm
 from . import gamelist as gamelist_workflows
@@ -27,6 +37,12 @@ from . import strings as S
 from .constants import ENTRY_SPC_TRACK, KIND_SPC_TRACKS
 from .sid_playback import format_minutes
 from .strings import tr
+
+# random members tried when the chosen ones are jingles
+SPC_MEMBER_TRIES = 4
+LISTING_MEMO_MAX = 64
+# member lists of archives, per frontend run; key (path, size, mtime_ns) of the archive
+_listing_memo: dict = {}
 
 
 @dataclass
@@ -236,19 +252,178 @@ def prepare_spc_set(set_info, settings, cache, wait):
         tags=tuple(_read_tag(folder, member) for member in members))
 
 
-def load_random_spc(row, settings, cache, wait):
-    """Return the :class:`SpcSet` of a row of ``random_spc_batch``.
+def list_rsn_members(archive):
+    """Return the ``.spc`` members of ``archive`` through ``vfs.rar``, ``None`` when it cannot.
 
-    Unpacks the set on its first use, which can take seconds; runs in the
-    picking thread.
+    Reads only the archive headers. ``None`` means no ``vfs.rar``, a listing
+    that failed, sub-folders in the archive or no ``.spc`` member.
+    """
+
+    if not optional_plugins.rar_vfs_available():
+        return None
+    try:
+        folders, files = xbmcvfs.listdir(_vfs_url(archive))
+    except Exception as error:  # noqa: BLE001 - any vfs.rar failure means no listing
+        log(f"UMSA gui: vfs.rar could not list {archive!r}: {error}", level='debug')
+        return None
+    if folders:
+        return None
+    return tuple(spc_members(files)) or None
+
+
+def _list_members(archive, settings, wait):
+    """Return the ``.spc`` members of ``archive``: ``vfs.rar`` first, then an archive program.
+
+    A found list is remembered for the run, keyed by path, size and
+    modification time of the archive.
+    """
+
+    try:
+        stat = os.stat(archive)
+    except OSError:
+        return None
+    key = (os.path.abspath(archive), stat.st_size, stat.st_mtime_ns)
+    members = _listing_memo.get(key)
+    if members is not None:
+        return members
+    members = list_rsn_members(archive)
+    if members is None:
+        candidates = archiver_candidates(settings.archiver_exe)
+        members = list_rsn(archive, candidates, wait=wait) if candidates else None
+    if members is not None:
+        if len(_listing_memo) >= LISTING_MEMO_MAX:
+            _listing_memo.pop(next(iter(_listing_memo)))
+        _listing_memo[key] = members
+    return members
+
+
+def _copy_member_through_vfs(archive, member, target, wait):
+    """Copy the one ``member`` of ``archive`` into ``target`` with Kodi's VFS.
+
+    Returns:
+        Whether a non-empty file arrived; an empty or failed copy is removed.
 
     Raises:
-        FileNotFoundError: The set has no ``.rsn`` file.
-        LookupError: The archive cannot be unpacked or holds no track.
+        ShutdownRequested: ``wait(0)`` reports that Kodi shuts down.
+    """
+
+    if wait is not None and wait(0):
+        raise ShutdownRequested()
+    url = f"{_vfs_url(archive)}{member.replace(os.sep, '/')}"
+    destination = os.path.join(target, member)
+    os.makedirs(os.path.dirname(destination), exist_ok=True)
+    if xbmcvfs.copy(url, destination) and os.path.getsize(destination) > 0:
+        return True
+    log(f"UMSA gui: vfs.rar could not copy {url}", level='debug')
+    if os.path.exists(destination):
+        os.remove(destination)
+    return False
+
+
+def _unpack_member(archive, member, target, settings, wait):
+    """Fill ``target`` with the one ``member``: ``vfs.rar`` first, then an archive program.
+
+    Raises:
+        LookupError: Neither way unpacked the member.
+        ShutdownRequested: Kodi shuts down while copying.
+    """
+
+    if optional_plugins.rar_vfs_available():
+        try:
+            if _copy_member_through_vfs(archive, member, target, wait):
+                return
+        except ShutdownRequested:
+            raise
+        except Exception as error:  # noqa: BLE001 - any vfs.rar failure falls back to the archive program
+            log(f"UMSA gui: vfs.rar failed for {member!r} of {archive!r}: {error}",
+                level='warning')
+        empty_folder(target)
+    candidates = archiver_candidates(settings.archiver_exe)
+    if candidates and extract_rsn_member(archive, member, target, candidates, wait=wait):
+        return
+    raise LookupError(f"no way to unpack {member!r} of {archive!r}")
+
+
+def prepare_spc_member(set_info, member, settings, cache, wait):
+    """Make one member of an SPC set local and read its tag.
+
+    Like :func:`prepare_spc_set`, but only ``member`` is copied or unpacked
+    into its own cache folder; the result holds that one track.
+
+    Raises:
+        FileNotFoundError: The set has no ``.rsn`` file in ``spcsets_dir``.
+        LookupError: No way to unpack the member worked.
         OSError: The cache folder cannot be used.
         ShutdownRequested: Kodi shuts down while unpacking.
     """
 
+    archive = rsn_path(settings.spcsets_dir, set_info['name'])
+    if archive is None:
+        raise FileNotFoundError(f"{set_info['name']}.rsn")
+    folder = cache.extract_tree(
+        archive, lambda part: _unpack_member(archive, member, part, settings, wait),
+        part_name=member)
+    members = _members_below(folder)
+    if not members:
+        raise LookupError(f"no track {member!r} in {archive!r}")
+    return SpcSet(
+        set_id=set_info['id'], set_name=set_info['name'], gamename=set_info['gamename'],
+        folder=folder, members=tuple(members[:1]), tags=(_read_tag(folder, members[0]),))
+
+
+class _OnlyJingles(LookupError):
+    """Every tried member of a set is a jingle."""
+
+
+def _random_member(row, members, settings, cache, wait, skip_short, rng):
+    """Return a one-member set of a random member of ``members``.
+
+    Tries up to ``SPC_MEMBER_TRIES`` members; with ``skip_short`` a jingle
+    makes it try another one.
+
+    Raises:
+        _OnlyJingles: Every tried member is a jingle.
+    """
+
+    for member in rng.sample(list(members), min(SPC_MEMBER_TRIES, len(members))):
+        spc = prepare_spc_member(row, member, settings, cache, wait)
+        if not (skip_short and 0 < spc.length_of(1) < SHORT_VGM_SECONDS):
+            return spc
+        log(f"UMSA gui: SPC {row['name']} {member!r} is a jingle, trying another", level='debug')
+    raise _OnlyJingles(f"only jingles tried in {row['name']}")
+
+
+def load_random_spc(row, settings, cache, wait, rng=random, skip_short=False):
+    """Return the :class:`SpcSet` of a row of ``random_spc_batch`` or a favourite.
+
+    A favourite row (``row['member']``) makes only that member local. For a
+    set the archive is listed (``vfs.rar``, else an archive program) and only
+    a random member is made local; ``skip_short`` tries another member when
+    one is a jingle. When nothing can list the archive or unpack a single
+    member, the whole set is unpacked for this title. Runs in a picking
+    thread; may take seconds.
+
+    Raises:
+        FileNotFoundError: The set has no ``.rsn`` file.
+        LookupError: The archive cannot be unpacked, holds no track or only jingles.
+        OSError: The cache folder cannot be used.
+        ShutdownRequested: Kodi shuts down while unpacking.
+    """
+
+    member = row.get('member')
+    try:
+        if member:
+            return prepare_spc_member(row, member, settings, cache, wait)
+        archive = rsn_path(settings.spcsets_dir, row['name'])
+        if archive is None:
+            raise FileNotFoundError(f"{row['name']}.rsn")
+        members = _list_members(archive, settings, wait)
+        if members:
+            return _random_member(row, members, settings, cache, wait, skip_short, rng)
+    except _OnlyJingles:
+        raise
+    except LookupError as error:
+        log(f"UMSA gui: single SPC member failed, unpacking the set: {error}", level='debug')
     return prepare_spc_set(row, settings, cache, wait)
 
 
@@ -282,7 +457,12 @@ def spc_member_tune(collection, row):
     try:
         return collection.members.index(row['member']) + 1
     except ValueError:
-        return None
+        pass
+    # a member unpacked alone lies directly in its folder, whatever its path in the archive
+    if collection.songs == 1 and (os.path.basename(collection.members[0])
+                                  == os.path.basename(row['member'].replace('\\', '/'))):
+        return 1
+    return None
 
 
 def open_spc(ctx, set_name):

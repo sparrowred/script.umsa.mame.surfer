@@ -47,7 +47,8 @@ class VgmZipSet:
         members: Zip members in zip order; the position is the track number.
         seconds: Play seconds per track from its header (capped), ``0`` when
             the header cannot be used.
-        urls: Local cache paths of the extracted tracks Kodi opens.
+        urls: Local cache paths of the extracted tracks Kodi opens; ``''`` for
+            a track that was not extracted (a set loaded for one member).
     """
 
     set_id: int
@@ -94,9 +95,16 @@ class VgmZipSet:
         return os.path.splitext(self.members[tune - 1])[0]
 
     def kodi_url(self, tune):
-        """Return what Kodi's player opens for the 1-based ``tune``."""
+        """Return what Kodi's player opens for the 1-based ``tune``.
 
-        return self.urls[tune - 1]
+        Raises:
+            LookupError: The track was not extracted.
+        """
+
+        url = self.urls[tune - 1]
+        if not url:
+            raise LookupError(f"{self.set_name} track {tune} was not extracted")
+        return url
 
     def process_file(self, tune):
         """Refuse to name a file for a command line player: MAME is the one for VGM.
@@ -115,7 +123,7 @@ class VgmZipSet:
         """
 
         for tune, track_url in enumerate(self.urls, start=1):
-            if url == track_url or url.startswith(track_url + '/'):
+            if track_url and (url == track_url or url.startswith(track_url + '/')):
                 return tune
         return None
 
@@ -141,31 +149,39 @@ def _play_seconds(archive, member, max_seconds):
     return 0 if plan.fallback_used else plan.seconds_to_run
 
 
-def load_vgm_zip_set(set_id, set_name, gamename, archive, cache, max_seconds):
+def load_vgm_zip_set(set_id, set_name, gamename, archive, cache, max_seconds, member=None):
     """Return the :class:`VgmZipSet` of the zip ``archive`` with its URLs and lengths.
 
-    Reads every header and extracts every member: run it in a thread that may wait.
+    Reads every header and extracts every member: run it in a thread that may
+    wait. With ``member`` only that member is read and extracted; the other
+    tracks keep ``''`` as URL and ``0`` as length.
 
     Raises:
         BadZipFile, OSError: The zip cannot be read or a member cannot be extracted.
         KeyError: A member is missing while it is extracted.
-        LookupError: The zip holds no track.
+        LookupError: The zip holds no track, or ``member`` is not in it.
     """
 
     with ZipFile(archive) as zipped:
         members = tuple(zipped.namelist())
     if not members:
         raise LookupError(f"no track in {archive!r}")
+    if member is not None and member not in members:
+        raise LookupError(f"{member!r} is not in {archive!r}")
+    wanted = [name for name in members if member is None or name == member]
+    seconds = {name: _play_seconds(archive, name, max_seconds) for name in wanted}
+    urls = {name: vgm_url(archive, name, cache) for name in wanted}
     return VgmZipSet(
         set_id=set_id, set_name=set_name, gamename=gamename, archive=archive,
         members=members,
-        seconds=tuple(_play_seconds(archive, member, max_seconds) for member in members),
-        urls=tuple(vgm_url(archive, member, cache) for member in members))
+        seconds=tuple(seconds.get(name, 0) for name in members),
+        urls=tuple(urls.get(name, '') for name in members))
 
 
-def load_random_vgm(row, emulation, cache, max_seconds):
+def load_random_vgm(row, emulation, cache, max_seconds, member=None):
     """Return the :class:`VgmZipSet` of a row ``{'id', 'name', 'gamename'}`` of a random pick.
 
+    With ``member`` only that member is extracted (see :func:`load_vgm_zip_set`).
     Runs in a thread that may wait.
 
     Raises:
@@ -177,7 +193,7 @@ def load_random_vgm(row, emulation, cache, max_seconds):
     if archive is None:
         raise LookupError(f"{row['name']}.zip")
     return load_vgm_zip_set(
-        row['id'], row['name'], row['gamename'], archive, cache, max_seconds)
+        row['id'], row['name'], row['gamename'], archive, cache, max_seconds, member)
 
 
 def play_vgm_track_addon(ctx, set_name, track):

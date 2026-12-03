@@ -205,7 +205,7 @@ class ArchiveCache:
                 self._worker.start()
             self._warm_cond.notify()
 
-    def extract_tree(self, archive_path, fill) -> str:
+    def extract_tree(self, archive_path, fill, part_name="") -> str:
         """Return a cache folder filled by ``fill(part_dir)`` for ``archive_path``.
 
         The folder is named like the files of :meth:`extract` (path, size and
@@ -215,6 +215,10 @@ class ArchiveCache:
         concurrent winner keeps its folder and ours is dropped. When ``fill``
         raises, the ``.part`` folder is removed and the error propagates.
 
+        ``part_name`` selects a folder inside the archive's own: the empty
+        default is the folder of the whole archive, a member name gives a
+        separate folder that holds only that member.
+
         ``fill`` may take long (a copy through Kodi's VFS, an archive
         program): call this from a thread that may wait.
 
@@ -223,7 +227,7 @@ class ArchiveCache:
         """
 
         key = _key_of(archive_path, os.stat(archive_path))
-        target = self._target(key, "\0tree")
+        target = self._target(key, "\0tree" + part_name, name="")
         if self._reuse_tree(target):
             return target
         os.makedirs(self._cache_dir, exist_ok=True)

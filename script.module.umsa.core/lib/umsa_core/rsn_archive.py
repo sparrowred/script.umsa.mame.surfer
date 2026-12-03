@@ -1,4 +1,4 @@
-"""Unpack an ``.rsn`` (RAR) archive of SPC files with an archive program.
+"""List and unpack an ``.rsn`` (RAR) archive of SPC files with an archive program.
 
 Kodi-free: the programs (7-Zip family, ``unrar``) run through
 :class:`umsa_core.process.ProcessRunner`. Python's standard library cannot read RAR.
@@ -70,10 +70,40 @@ def extract_command(exe, archive, target_dir) -> list:
     taken for the 7-Zip family (no prompts, no progress, ``-o<dir>``).
     """
 
-    name = os.path.basename(str(exe).replace("\\", "/")).lower()
-    if name.startswith("unrar"):
+    if _is_unrar(exe):
         return [exe, "x", "-o+", "-y", "-idq", archive, target_dir + os.sep]
     return [exe, "x", "-y", "-bd", f"-o{target_dir}", archive]
+
+
+def _is_unrar(exe) -> bool:
+    """Return whether ``exe`` is an ``unrar`` program (else the 7-Zip family)."""
+
+    return os.path.basename(str(exe).replace("\\", "/")).lower().startswith("unrar")
+
+
+def list_command(exe, archive) -> list:
+    """Return the command line that lists the members of ``archive``.
+
+    ``unrar lb`` prints bare names, one per line; the 7-Zip family prints
+    ``Path = <name>`` blocks (``-slt``), folders carry ``Folder = +``.
+    """
+
+    if _is_unrar(exe):
+        return [exe, "lb", archive]
+    return [exe, "l", "-slt", "-ba", archive]
+
+
+def member_command(exe, archive, member, target_dir) -> list:
+    """Return the command line that unpacks only ``member`` into ``target_dir``.
+
+    Both programs use their no-folders command (``e``): the file arrives
+    directly in ``target_dir``, also when the member lies in a sub-folder (it
+    is passed with its path).
+    """
+
+    if _is_unrar(exe):
+        return [exe, "e", "-o+", "-y", "-idq", archive, member, target_dir + os.sep]
+    return [exe, "e", "-y", "-bd", f"-o{target_dir}", archive, member]
 
 
 def _spc_files(folder) -> list:
@@ -125,34 +155,132 @@ def _output_tail(runner) -> str:
     return " | ".join(lines[-3:])
 
 
-def _run_one(exe, archive, target_dir, runner_factory, wait, timeout) -> bool | None:
-    """Run one program; return whether it succeeded, ``None`` when the wait was aborted."""
+def _run(command, runner_factory, wait, timeout):
+    """Run one command to its end and return ``(outcome, runner)``.
 
+    ``outcome`` is ``True`` for exit code 0, ``False`` for a start error, a
+    timeout or another exit code, and ``None`` when ``wait`` aborted (the
+    program is killed). ``runner`` is ``None`` when the program did not start.
+    """
+
+    exe = command[0]
     runner = runner_factory()
     try:
-        runner.start(extract_command(exe, archive, target_dir), None, capture_output=True,
-                     hide_console=True, stdin_devnull=True)
+        runner.start(command, None, capture_output=True, hide_console=True, stdin_devnull=True)
     except ProcessLaunchError as error:
         log(f"UMSA rsn: cannot start {exe}: {error}", level="debug")
-        return False
+        return False, None
     deadline = time.monotonic() + timeout
     while runner.status().state is ProcessState.RUNNING:
         if wait(POLL_MS):
             runner.kill()
-            return None
+            return None, runner
         if time.monotonic() >= deadline:
             runner.kill()
             log(f"UMSA rsn: {exe} did not finish within {timeout} s", level="debug")
-            return False
+            return False, runner
     status = runner.status()
     if status.exit_code != 0:
         log(f"UMSA rsn: {exe} exit code {status.exit_code}: {_output_tail(runner)}",
             level="debug")
-        return False
-    if not _spc_files(target_dir):
+        return False, runner
+    return True, runner
+
+
+def _run_one(exe, archive, target_dir, runner_factory, wait, timeout) -> bool | None:
+    """Run one program; return whether it succeeded, ``None`` when the wait was aborted."""
+
+    outcome, runner = _run(extract_command(exe, archive, target_dir), runner_factory, wait,
+                           timeout)
+    if outcome and not _spc_files(target_dir):
         log(f"UMSA rsn: {exe} unpacked no .spc file: {_output_tail(runner)}", level="debug")
         return False
-    return True
+    return outcome
+
+
+def _parse_list(exe, text) -> list:
+    """Return the file names of the output of :func:`list_command` (folders left out)."""
+
+    if _is_unrar(exe):
+        return [line.strip().replace("\\", "/") for line in text.splitlines() if line.strip()]
+    names = []
+    path = None
+    folder = False
+    for line in [*text.splitlines(), ""]:
+        line = line.strip()
+        if not line:
+            if path is not None and not folder:
+                names.append(path.replace("\\", "/"))
+            path = None
+            folder = False
+        elif line.startswith("Path = "):
+            path = line[len("Path = "):]
+        elif line.startswith("Folder = "):
+            folder = line[len("Folder = "):] == "+"
+    return names
+
+
+def list_rsn(archive, candidates,
+             runner_factory: Callable[[], ProcessRunner] = ProcessRunner,
+             wait: Wait | None = None, timeout=30) -> tuple | None:
+    """Return the ``.spc`` members of ``archive`` in natural order, listed by a program.
+
+    The first candidate that lists without an error and finds a member wins;
+    members in sub-folders come with their path. ``wait`` and ``timeout`` as
+    for :func:`extract_rsn`.
+
+    Returns:
+        The member names, ``None`` when no program could list a member or the
+        wait was aborted.
+    """
+
+    wait = resolve_wait(wait)
+    for exe in candidates:
+        outcome, runner = _run(list_command(exe, archive), runner_factory, wait, timeout)
+        if outcome is None:
+            return None
+        if not outcome:
+            continue
+        try:
+            out, _err = runner.read_output()
+        except (RuntimeError, OSError, ValueError):
+            continue
+        members = spc_members(_parse_list(exe, out.decode("utf-8", "replace")))
+        if members:
+            return tuple(members)
+        log(f"UMSA rsn: {exe} listed no .spc member of {archive!r}", level="debug")
+    return None
+
+
+def extract_rsn_member(archive, member, target_dir, candidates,
+                       runner_factory: Callable[[], ProcessRunner] = ProcessRunner,
+                       wait: Wait | None = None, timeout=60) -> bool:
+    """Unpack only ``member`` of ``archive`` into ``target_dir`` with the first program that works.
+
+    Like :func:`extract_rsn`, a program that fails or leaves the member empty
+    (a 7-Zip without the RAR codec writes 0 bytes) counts as failed;
+    ``target_dir`` is emptied and the next candidate tries.
+
+    Returns:
+        ``True`` when the member arrived non-empty.
+    """
+
+    wait = resolve_wait(wait)
+    expected = os.path.join(target_dir, os.path.basename(member.replace("\\", "/")))
+    for exe in candidates:
+        outcome, _runner = _run(
+            member_command(exe, archive, member, target_dir), runner_factory, wait, timeout)
+        if outcome:
+            try:
+                if os.path.getsize(expected) > 0:
+                    return True
+            except OSError:
+                pass
+            log(f"UMSA rsn: {exe} did not unpack {member!r}", level="debug")
+        empty_folder(target_dir)
+        if outcome is None:
+            return False
+    return False
 
 
 def extract_rsn(archive, target_dir, candidates,

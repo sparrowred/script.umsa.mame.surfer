@@ -11,19 +11,6 @@ from random import randint
 import xbmc
 import xbmcgui
 from umsa_core.screensaver_request import REQUEST_MODE_ROTATION, encode_request
-from umsa_core.vgm_player import (
-    MIX_MODE_ALL,
-    MIX_MODE_FAVORITES,
-    SID_MODE_ALL,
-    SID_MODE_FAVORITES,
-    SID_MODE_SKIP_SHORT,
-    SPC_MODE_ALL,
-    SPC_MODE_FAVORITES,
-    SPC_MODE_SKIP_SHORT,
-    VGM_MODE_ALL,
-    VGM_MODE_FAVORITES,
-    VGM_MODE_SKIP_SHORT,
-)
 from umsa_core.window_properties import (
     SCREENSAVER_MODE_CROSS,
     SCREENSAVER_MODE_NONE,
@@ -251,90 +238,14 @@ def hide_vgm_info(ctx):
         xbmc.log(f"UMSA gui: could not reset VGM label: {error}", xbmc.LOGDEBUG)
 
 
-def _count(ctx, counter):
-    """Return the number a status.db counter gives, ``0`` when it fails."""
+def start_random_music(ctx):
+    """Start the random music the screensaver key asks for; ``False`` when nothing started.
 
-    try:
-        return counter()
-    except Exception as error:  # noqa: BLE001 - the choice still works
-        xbmc.log(f"UMSA gui: favourites could not be counted: {error}", xbmc.LOGWARNING)
-        return 0
-
-
-def _random_music_entries(ctx):
-    """Return ``(mode, label, size)`` of the random modes the available players offer.
-
-    ``size`` is ``0`` for a favourites mode without favourites. The mix
-    entries come last, when a SID or SPC player is available.
+    Repeats the last main-menu playlist; before the first one every playable
+    format plays (``RandomMusic.start_again``).
     """
 
-    status = ctx.services.ggdb.status
-    music = ctx.services.random_music
-    favorites = _count(ctx, status.count_vgm_favorites)
-    entries = [
-        (VGM_MODE_SKIP_SHORT, tr(S.VGM_MODE_SKIP_SHORT), 1),
-        (VGM_MODE_ALL, tr(S.VGM_MODE_ALL), 1),
-        (VGM_MODE_FAVORITES, tr(S.VGM_MODE_FAVORITES, favorites), favorites),
-    ]
-    total = favorites
-    if music.sid_playable():
-        favorites = _count(ctx, status.count_sid_favorites)
-        total += favorites
-        entries += [
-            (SID_MODE_SKIP_SHORT, tr(S.SID_MODE_SKIP_SHORT), 1),
-            (SID_MODE_ALL, tr(S.SID_MODE_ALL), 1),
-            (SID_MODE_FAVORITES, tr(S.SID_MODE_FAVORITES, favorites), favorites),
-        ]
-    if music.spc_playable():
-        favorites = _count(ctx, status.count_spc_favorites)
-        total += favorites
-        entries += [
-            (SPC_MODE_SKIP_SHORT, tr(S.SPC_MODE_SKIP_SHORT), 1),
-            (SPC_MODE_ALL, tr(S.SPC_MODE_ALL), 1),
-            (SPC_MODE_FAVORITES, tr(S.SPC_MODE_FAVORITES, favorites), favorites),
-        ]
-    if len(entries) > 3:
-        entries += [
-            (MIX_MODE_ALL, tr(S.MIX_MODE_ALL), 1),
-            (MIX_MODE_FAVORITES, tr(S.MIX_MODE_FAVORITES, total), total),
-        ]
-    return entries
-
-
-def choose_random_music(ctx):
-    """Ask which random music to play (VGM, SID, SPC, a mix) and start it.
-
-    The SID and SPC entries are offered only when a player for them is
-    available. A running video is stopped before the start.
-    Returns False when nothing was started (cancelled, no favourites, busy).
-    """
-
-    entries = _random_music_entries(ctx)
-    ret = ctx.services.dialog.select(
-        tr(S.RANDOM_MUSIC_TITLE), [label for _mode, label, _size in entries])
-    if ret < 0:
-        return False
-    mode, _label, size = entries[ret]
-    if size == 0:
-        heading, message = {
-            VGM_MODE_FAVORITES: (S.VGM_FAVORITES, S.VGM_FAVORITES_NONE),
-            SPC_MODE_FAVORITES: (S.SPC_FAVORITES, S.RANDOM_FAVORITES_NONE),
-        }.get(mode, (S.SID_FAVORITES, S.RANDOM_FAVORITES_NONE))
-        ctx.services.dialog.notification(
-            tr(heading), tr(message), xbmcgui.NOTIFICATION_INFO, 3000, False)
-        return False
-    _stop_video(ctx)
-    return start_random_vgm(ctx, mode)
-
-
-def start_random_vgm(ctx, mode=VGM_MODE_ALL):
-    """Start the random music in ``mode``; False when a VGM or SID plays already.
-
-    ``mode`` is one of the VGM, SID or mix modes of ``umsa_core.vgm_player``;
-    the coordinator remembers it as the mode the screensaver key repeats.
-    """
-
-    return ctx.services.random_music.start(mode)
+    return ctx.services.random_music.start_again()
 
 
 def _handle_music_action(ctx, action):
@@ -372,7 +283,7 @@ def handle_vgm_action(ctx, action):
         if is_emulator_running():
             return
         xbmc.log("UMSA gui: VGM action from screensaver: start_random", xbmc.LOGDEBUG)
-        start_random_vgm(ctx, ctx.services.random_music.last_mode)
+        start_random_music(ctx)
         return
     # random playback stays active between two tracks (playvgm is off then);
     # a stop must still end it
@@ -424,7 +335,7 @@ def toggle_vgm_favorite(ctx):
 
 
 def choose_screensaver(ctx):
-    """Let the user pick a screensaver mode, the rotation, a MARP replay or random music and start it."""
+    """Let the user pick a screensaver mode, the rotation or a MARP replay and start it."""
 
     ret = ctx.services.dialog.select(
         tr(S.SAVER_WHICH_SHOW), [
@@ -434,7 +345,6 @@ def choose_screensaver(ctx):
             tr(S.SAVER_SHOW_WALL),
             tr(S.SAVER_SHOW_ROTATION),
             tr(S.SAVER_SHOW_MARP),
-            tr(S.SAVER_SHOW_VGM),
         ])
     if ret == 0:
         start_screensaver(ctx, SCREENSAVER_MODE_VIDEOS)
@@ -452,8 +362,6 @@ def choose_screensaver(ctx):
         start_screensaver(ctx, REQUEST_MODE_ROTATION)
     elif ret == 5:
         emulator_setup.marp_replayer(ctx.emulator)
-    elif ret == 6:
-        choose_random_music(ctx)
 
 
 def start_random_screensaver(ctx):

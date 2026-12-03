@@ -801,10 +801,6 @@ msgctxt "#32536"
 msgid "Astonish me with a MARP replay"
 msgstr ""
 
-msgctxt "#32537"
-msgid "Play random Video Game Music"
-msgstr ""
-
 msgctxt "#32538"
 msgid "What do you want to see?"
 msgstr ""
@@ -819,18 +815,6 @@ msgstr ""
 
 msgctxt "#32541"
 msgid "Random music"
-msgstr ""
-
-msgctxt "#32542"
-msgid "Play no intros"
-msgstr ""
-
-msgctxt "#32543"
-msgid "Just play everything"
-msgstr ""
-
-msgctxt "#32544"
-msgid "Play only favourites ({0})"
 msgstr ""
 
 msgctxt "#32545"
@@ -1039,26 +1023,6 @@ msgstr ""
 
 msgctxt "#32597"
 msgid "Tune {0} (start tune)"
-msgstr ""
-
-msgctxt "#32503"
-msgid "Random SID (no jingles)"
-msgstr ""
-
-msgctxt "#32504"
-msgid "Random SID"
-msgstr ""
-
-msgctxt "#32505"
-msgid "SID favourites ({0})"
-msgstr ""
-
-msgctxt "#32506"
-msgid "Random music mix"
-msgstr ""
-
-msgctxt "#32507"
-msgid "Random favourites mix ({0})"
 msgstr ""
 
 msgctxt "#32508"
@@ -1403,16 +1367,4 @@ msgstr ""
 
 msgctxt "#32390"
 msgid "SPC favourites"
-msgstr ""
-
-msgctxt "#32391"
-msgid "Random SPC music (without jingles)"
-msgstr ""
-
-msgctxt "#32392"
-msgid "Random SPC music (all tracks)"
-msgstr ""
-
-msgctxt "#32393"
-msgid "Random SPC favourites ({0})"
 msgstr ""

@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import random
 import threading
+import time
 from collections import deque
 from dataclasses import dataclass
 
@@ -49,6 +50,16 @@ START_POLLS = 20
 START_POLL_SECONDS = 0.25
 TICK_SECONDS = 1.0
 REAP_POLL_SECONDS = 0.1
+# Longest a tune that ended waits for the pick that is prepared ahead; after
+# that the next pick is prepared at once (a slow share must not stop the music).
+PREFETCH_WAIT_SECONDS = 10.0
+PREFETCH_POLL_SECONDS = 0.5
+
+
+def _spawn_prefetch(target):
+    """Run ``target()`` in the daemon thread of a prepared-ahead pick."""
+
+    threading.Thread(target=target, name="umsa-music-prefetch", daemon=True).start()
 
 
 def _tune_item(collection, tune):
@@ -208,6 +219,15 @@ class ProcessMusicBackend:
         self._player.kill_if_alive(force=wait is not None)
 
 
+def _row_key(row):
+    """Return what tells two candidate rows apart: their values, else the object."""
+
+    try:
+        return tuple(sorted(row.items()))
+    except (AttributeError, TypeError):
+        return id(row)
+
+
 @dataclass(frozen=True)
 class TunePick:
     """One random pick: the tune collection and its 1-based tune."""
@@ -225,7 +245,7 @@ class RandomTuneSource:
     once per batch; with ``reload`` (favourites) every pick asks again, so a
     favourite removed meanwhile is not played. ``open_file(row)`` returns the
     tune collection of a row and raises when the file cannot be used.
-    ``prepare_pick(row, tune)`` reopens a queued candidate at playback time.
+    ``prepare_pick(row, tune)`` opens a queued candidate at playback time.
     With ``skip_short`` a tune below ``SHORT_VGM_SECONDS`` is never chosen;
     an unknown length counts as long. ``choose_tune(collection, row)``
     replaces the random choice: it returns the 1-based tune or ``None`` when
@@ -233,11 +253,16 @@ class RandomTuneSource:
 
     After ``MAX_FAILURES`` unusable files or starts in a row the source gives
     up: ``next_pick`` returns ``None`` and ``failed`` is true. Safe to call
-    from the refill and playback threads.
+    from the refill, prefetch and playback threads; no lock is held while a
+    file is opened.
+
+    :meth:`prefetch` prepares one pick ahead in a thread of its own, so the
+    next tune does not wait for its file.
     """
 
     MAX_FAILURES = 10
     MAX_SKIPS = 200
+    DRY_READS = 3
 
     def __init__(self, candidates, open_file, skip_short=False, reload=False, choose_tune=None):
         self._candidates = candidates
@@ -250,6 +275,10 @@ class RandomTuneSource:
         self._failures = 0
         self.failed = False
         self._lock = threading.RLock()
+        self._ahead = threading.Condition(self._lock)
+        self._ahead_pick = None
+        self._ahead_running = False
+        self._ahead_generation = 0
 
     def note_success(self):
         """Forget the failures in a row: a tune plays."""
@@ -268,10 +297,6 @@ class RandomTuneSource:
     def next_pick(self):
         """Return the next :class:`TunePick`, ``None`` when the source gave up or is empty."""
 
-        with self._lock:
-            return self._next_pick()
-
-    def _next_pick(self):
         skips = 0
         while not self.failed and skips < self.MAX_SKIPS:
             candidate = self._take()
@@ -285,43 +310,150 @@ class RandomTuneSource:
                     f"skipped: {error}", level='warning')
                 self.note_failure()
                 continue
-            if not tune:
-                tune = (self._choose_tune_hook(collection, row) if self._choose_tune_hook
-                        else self._choose_tune(collection))
-            elif (self._skip_short and 0 < collection.length_of(tune) < SHORT_VGM_SECONDS):
+            pick = self._select(collection, row, tune)
+            if pick is None:
                 skips += 1
                 continue
-            if tune is None or not 1 <= tune <= collection.songs:
-                skips += 1
-                continue
-            return TunePick(collection, tune, row)
+            return pick
         return None
 
-    def prepare_pick(self, row, tune):
-        """Reopen a queued row at playback time and return its selected tune."""
+    def take_candidates(self, count):
+        """Return up to ``count`` different ``(row, tune)`` candidates without opening a file.
+
+        The pool is read again until ``count`` are found or ``DRY_READS``
+        reads in a row bring nothing new: a pool smaller than ``count`` gives
+        each of its candidates once per call, never twice in one batch.
+        """
+
+        candidates = []
+        seen = set()
+        dry = 0
+        reads = 0
+        while len(candidates) < count and dry < self.DRY_READS and reads < 2 * count:
+            reads += 1
+            new = 0
+            for row, tune in self._read_pool():
+                key = (_row_key(row), tune)
+                if key in seen:
+                    continue
+                seen.add(key)
+                candidates.append((row, tune))
+                new += 1
+                if len(candidates) >= count:
+                    break
+            dry = 0 if new else dry + 1
+        return candidates
+
+    def _read_pool(self):
+        """Return the buffered candidates, or a fresh read of the pool (shuffled with ``reload``)."""
+
+        with self._lock:
+            if self._reload:
+                pool = list(self._candidates())
+                random.shuffle(pool)
+                return pool
+            if not self._buffer:
+                self._buffer.extend(self._candidates())
+            pool = list(self._buffer)
+            self._buffer.clear()
+            return pool
+
+    def prepare_pick(self, row, tune=None):
+        """Open a queued row at playback time and return its :class:`TunePick`.
+
+        ``tune`` ``None`` chooses like :meth:`next_pick`. The result is
+        ``None`` when the file has no usable tune.
+        """
 
         collection = self._open_file(row)
-        if not 1 <= tune <= collection.songs:
+        return self._select(collection, row, tune)
+
+    def prefetch(self, spawn=_spawn_prefetch):
+        """Prepare the next pick in a thread; at most one runs or waits at a time.
+
+        ``spawn(target)`` runs ``target()`` (a test passes a synchronous one).
+        A failure only counts as a failure; the next :meth:`next_pick` tries
+        again.
+        """
+
+        with self._lock:
+            if self.failed or self._ahead_running or self._ahead_pick is not None:
+                return
+            self._ahead_running = True
+            generation = self._ahead_generation
+        spawn(lambda: self._prefetch_run(generation))
+
+    def take_prefetched(self):
+        """Return the pick prepared ahead and forget it; ``None`` when there is none.
+
+        Waits for a preparation that is still running, at most
+        ``PREFETCH_WAIT_SECONDS``; a :meth:`discard` ends the wait.
+        """
+
+        deadline = time.monotonic() + PREFETCH_WAIT_SECONDS
+        with self._ahead:
+            generation = self._ahead_generation
+            while (self._ahead_running and generation == self._ahead_generation
+                   and time.monotonic() < deadline):
+                self._ahead.wait(PREFETCH_POLL_SECONDS)
+            pick, self._ahead_pick = self._ahead_pick, None
+            return pick
+
+    def discard(self):
+        """Drop the pick prepared ahead and let a running preparation end unused."""
+
+        with self._ahead:
+            self._ahead_generation += 1
+            self._ahead_pick = None
+            self._ahead_running = False
+            self._ahead.notify_all()
+
+    def _prefetch_run(self, generation):
+        """Thread: prepare the next pick unless :meth:`discard` came first."""
+
+        pick = None
+        try:
+            pick = self.next_pick()
+        except Exception as error:  # noqa: BLE001 - a prefetch must end quietly, logged
+            log(f"UMSA gui: random music prefetch failed: {error}", level='warning')
+            self.note_failure()
+        with self._ahead:
+            if generation == self._ahead_generation:
+                self._ahead_pick = pick
+                self._ahead_running = False
+                self._ahead.notify_all()
+
+    def _select(self, collection, row, tune):
+        """Return the :class:`TunePick` of ``tune`` (chosen when ``None``) in ``collection``.
+
+        ``None`` when no usable tune is left.
+        """
+
+        if not tune:
+            tune = (self._choose_tune_hook(collection, row) if self._choose_tune_hook
+                    else self._choose_tune(collection))
+        elif self._skip_short and 0 < collection.length_of(tune) < SHORT_VGM_SECONDS:
             return None
-        if (self._skip_short and 0 < collection.length_of(tune) < SHORT_VGM_SECONDS):
+        if tune is None or not 1 <= tune <= collection.songs:
             return None
         return TunePick(collection, tune, row)
 
     def _take(self):
         """Return the next ``(row, tune)`` candidate, ``None`` when there is none."""
 
-        if self._reload:
-            options = [item for item in self._candidates()
-                       if (item[0].get('art_id'), item[1]) != self._last]
-            pool = options or self._candidates()
-            if not pool:
-                return None
-            row, tune = random.choice(pool)
-            self._last = (row.get('art_id'), tune)
-            return row, tune
-        if not self._buffer:
-            self._buffer.extend(self._candidates())
-        return self._buffer.popleft() if self._buffer else None
+        with self._lock:
+            if self._reload:
+                options = [item for item in self._candidates()
+                           if (item[0].get('art_id'), item[1]) != self._last]
+                pool = options or self._candidates()
+                if not pool:
+                    return None
+                row, tune = random.choice(pool)
+                self._last = (row.get('art_id'), tune)
+                return row, tune
+            if not self._buffer:
+                self._buffer.extend(self._candidates())
+            return self._buffer.popleft() if self._buffer else None
 
     def _choose_tune(self, collection):
         """Return a random tune of ``collection`` that is no jingle, ``None`` when all are."""
@@ -354,7 +486,8 @@ class MusicSession:
     never called by its ticker.
 
     A start with a :class:`RandomTuneSource` goes on with the next pick when a
-    tune ends on its own (its length, the process, the ``next`` request); a
+    tune ends on its own (its length, the process, the ``next`` request); the
+    source prepares that pick while the tune plays. A
     stop, a foreign player or Kodi's stop key end the session. A ``single``
     start plays one tune of the file and leaves what follows to the caller.
     """
@@ -370,6 +503,7 @@ class MusicSession:
         self._active = False
         self._current = None
         self._collection = None
+        self._source = None
         self._on_end = None
         self._single = False
         self._advancing = False
@@ -457,6 +591,9 @@ class MusicSession:
             on_end = self._take_end()
             self._ended_naturally = False
             backend = self._backend
+            source, self._source = self._source, None
+        if source is not None:
+            source.discard()
         try:
             backend.stop()
         except Exception as error:  # noqa: BLE001 - player call; the info must still go
@@ -513,6 +650,9 @@ class MusicSession:
         self._active = True
         self._current = None
         self._collection = run.collection
+        if self._source is not None and self._source is not run.source:
+            self._source.discard()
+        self._source = run.source
         self._single = run.single
         self._advancing = False
         return self._token, previous
@@ -553,6 +693,7 @@ class MusicSession:
             if started:
                 if run.source is not None:
                     run.source.note_success()
+                    run.source.prefetch()
                 ended = self._tick(token, run, monitor)
             elif started is False and run.source is not None and token == self._token:
                 # nothing played within the wait: an unusable pick
@@ -614,7 +755,7 @@ class MusicSession:
         """
 
         while True:
-            pick = run.source.next_pick()
+            pick = run.source.take_prefetched() or run.source.next_pick()
             if pick is None:
                 return False
             next_run = _Run(
