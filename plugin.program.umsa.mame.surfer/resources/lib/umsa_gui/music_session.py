@@ -48,6 +48,8 @@ from umsa_core.vgm_header import SHORT_VGM_SECONDS, format_vgm_status
 START_POLLS = 20
 START_POLL_SECONDS = 0.25
 TICK_SECONDS = 1.0
+# a decoder that ends this close to the tune's end ended on its own, not by Kodi's stop key
+END_SLACK_SECONDS = 3.0
 REAP_POLL_SECONDS = 0.1
 
 
@@ -576,10 +578,14 @@ class MusicSession:
 
         backend, collection = run.backend, run.collection
         seen = None
+        remaining = None
         while token == self._token:
             tune = backend.playing_tune(collection)
             if tune is None:
-                return self._advancing or (
+                # decoders without a fade (snesapu) end at the tag length, often
+                # before the ticker gets there
+                near_end = remaining is not None and remaining <= END_SLACK_SECONDS
+                return self._advancing or near_end or (
                     not backend.external_stop and not backend.is_playing())
             remaining = (play_seconds(collection.length_of(tune), run.max_seconds)
                          - backend.elapsed())
