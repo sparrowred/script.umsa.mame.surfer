@@ -4,8 +4,10 @@ A set is one ``<set>.rsn`` archive of ``.spc`` files. Its tracks are made
 local in a cache folder (through Kodi's ``vfs.rar``, else an archive program),
 so Kodi's GME decoder and the command line player play the same files. The
 track list unpacks the whole set; a random title lists the archive and
-copies only the chosen member. :class:`SpcSet` is the tune collection the
-generic session of ``music_session`` plays.
+copies only the chosen member. With the snesapu decoder a random title is not
+copied at all: :class:`RsnTrack` names the member inside the RSN. :class:`SpcSet`
+and :class:`RsnTrack` are the tune collections the generic session of
+``music_session`` plays.
 """
 
 from __future__ import annotations
@@ -27,7 +29,7 @@ from umsa_core.rsn_archive import (
     list_rsn,
     rsn_path,
 )
-from umsa_core.spc_tunes import SpcTag, format_spc_title, read_id666, spc_members
+from umsa_core.spc_tunes import SpcTag, format_spc_title, parse_id666, read_id666, spc_members
 from umsa_core.vgm_favorites import load_spc_favorites
 from umsa_core.vgm_header import SHORT_VGM_SECONDS
 
@@ -138,6 +140,92 @@ class SpcSet:
             if url == path or url.startswith(path + '/'):
                 return tune
         return None
+
+
+@dataclass(frozen=True)
+class RsnTrack:
+    """One track of an RSN that Kodi's snesapu decoder plays straight from the archive.
+
+    Implements the tune collection protocol of ``music_session`` with one
+    tune. Nothing is copied; the command line player cannot play it.
+
+    Attributes:
+        archive: Path of the ``.rsn`` file.
+        member: Name of the ``.spc`` member in the archive.
+        number: 1-based position of the member in the ``vfs.rar`` listing, the
+            index snesapu reads from the URL.
+        count: Number of ``.spc`` members in that listing.
+        tag: ID666 tag of the member.
+    """
+
+    set_id: int
+    set_name: str
+    gamename: str
+    archive: str
+    member: str
+    number: int
+    count: int
+    tag: SpcTag
+
+    kind = 'spc'
+    songs = 1
+
+    @property
+    def members(self):
+        """Return the one member, so favourites treat it like a set of one track."""
+
+        return (self.member,)
+
+    @property
+    def artist(self):
+        """Return the artist of the tag."""
+
+        return self.tag.artist
+
+    @property
+    def log_name(self):
+        """Return the set name used in log lines."""
+
+        return self.set_name
+
+    def length_of(self, tune):
+        """Return the length of the tune before its fade in seconds, ``0`` when unknown."""
+
+        return self.tag.seconds if tune == 1 else 0
+
+    def title_of(self, tune):
+        """Return the music info title of the tune."""
+
+        return format_spc_title(self.tag, self.number, self.count, self.gamename)
+
+    def label_of(self, tune):
+        """Return the playlist label of the tune."""
+
+        return tr(S.SPC_TRACK, self.number)
+
+    def process_file(self, tune):
+        """Refuse to name a file: the command line player needs files and never gets this track.
+
+        Raises:
+            NotImplementedError: Always.
+        """
+
+        raise NotImplementedError("an RSN track has no local file")
+
+    def kodi_url(self, tune):
+        """Return the URL snesapu plays: ``<archive>/<stem>-<number>.spc_adecstrm``.
+
+        Only the ``-<number>`` suffix and the ending count for the decoder; the
+        number is the position in the listing of the same archive.
+        """
+
+        stem = os.path.splitext(os.path.basename(self.member))[0]
+        return os.path.join(self.archive, f"{stem}-{self.number}.spc_adecstrm")
+
+    def tune_of_url(self, url):
+        """Return ``1`` for the URL of this track, ``None`` for any other."""
+
+        return 1 if url == self.kodi_url(1) else None
 
 
 def _vfs_url(archive):
@@ -271,6 +359,83 @@ def list_rsn_members(archive):
     return tuple(spc_members(files)) or None
 
 
+def _rsn_listing(archive):
+    """Return the ``.spc`` names of ``archive`` in ``vfs.rar`` listing order, ``None`` when it cannot.
+
+    snesapu counts the tracks in this order, so a track number is the index
+    here plus one. ``None`` means no ``vfs.rar``, a failed listing, sub-folders
+    or no ``.spc`` member.
+    """
+
+    if not optional_plugins.rar_vfs_available():
+        return None
+    try:
+        folders, files = xbmcvfs.listdir(_vfs_url(archive))
+    except Exception as error:  # noqa: BLE001 - any vfs.rar failure means no listing
+        log(f"UMSA gui: vfs.rar could not list {archive!r}: {error}", level='debug')
+        return None
+    if folders:
+        return None
+    return tuple(name for name in files if name.lower().endswith('.spc')) or None
+
+
+def _read_member_tag(archive, member):
+    """Return the ID666 tag of a member read through ``vfs.rar``; unreadable gives an empty tag with its stem."""
+
+    stem = os.path.splitext(os.path.basename(member))[0]
+    handle = None
+    try:
+        handle = xbmcvfs.File(f"{_vfs_url(archive)}{member}")
+        data = bytes(handle.readBytes(0x100))
+        return parse_id666(data, fallback_title=stem)
+    except Exception as error:  # noqa: BLE001 - any vfs.rar failure leaves the track without a tag
+        log(f"UMSA gui: SPC tag of {member!r} in {archive!r} unreadable: {error}", level='warning')
+        return SpcTag(stem, '', '', '', 0, 0.0)
+    finally:
+        if handle is not None:
+            handle.close()
+
+
+def _rsn_track(row, archive, listing, member, skip_short):
+    """Return the :class:`RsnTrack` of ``member``, ``None`` for a jingle when ``skip_short``.
+
+    Raises:
+        LookupError: ``member`` is not in ``listing``; no number outside the
+            listing may reach the decoder, which has no bounds check.
+    """
+
+    if member not in listing:
+        raise LookupError(f"{member!r} is not in {archive!r}")
+    number = listing.index(member) + 1
+    if not 1 <= number <= len(listing):
+        raise LookupError(f"track {number} outside 1..{len(listing)} of {archive!r}")
+    track = RsnTrack(
+        set_id=row['id'], set_name=row['name'], gamename=row['gamename'],
+        archive=archive, member=member, number=number, count=len(listing),
+        tag=_read_member_tag(archive, member))
+    if skip_short and 0 < track.length_of(1) < SHORT_VGM_SECONDS:
+        return None
+    return track
+
+
+def _random_rsn_track(row, archive, listing, skip_short, rng):
+    """Return an :class:`RsnTrack` of a random member of ``listing``.
+
+    Tries up to ``SPC_MEMBER_TRIES`` members; with ``skip_short`` a jingle
+    makes it try another one.
+
+    Raises:
+        _OnlyJingles: Every tried member is a jingle.
+    """
+
+    for member in rng.sample(list(listing), min(SPC_MEMBER_TRIES, len(listing))):
+        track = _rsn_track(row, archive, listing, member, skip_short)
+        if track is not None:
+            return track
+        log(f"UMSA gui: SPC {row['name']} {member!r} is a jingle, trying another", level='debug')
+    raise _OnlyJingles(f"only jingles tried in {row['name']}")
+
+
 def _list_members(archive, settings, wait):
     """Return the ``.spc`` members of ``archive``: ``vfs.rar`` first, then an archive program.
 
@@ -393,15 +558,38 @@ def _random_member(row, members, settings, cache, wait, skip_short, rng):
     raise _OnlyJingles(f"only jingles tried in {row['name']}")
 
 
-def load_random_spc(row, settings, cache, wait, rng=random, skip_short=False):
-    """Return the :class:`SpcSet` of a row of ``random_spc_batch`` or a favourite.
+def _load_direct_rsn(row, settings, skip_short, rng):
+    """Return the :class:`RsnTrack` of ``row``, ``None`` when the archive has no usable listing.
 
-    A favourite row (``row['member']``) makes only that member local. For a
-    set the archive is listed (``vfs.rar``, else an archive program) and only
-    a random member is made local; ``skip_short`` tries another member when
-    one is a jingle. When nothing can list the archive or unpack a single
-    member, the whole set is unpacked for this title. Runs in a picking
-    thread; may take seconds.
+    Raises:
+        FileNotFoundError: The set has no ``.rsn`` file.
+        LookupError: A favourite member is not in the listing, or only jingles.
+    """
+
+    archive = rsn_path(settings.spcsets_dir, row['name'])
+    if archive is None:
+        raise FileNotFoundError(f"{row['name']}.rsn")
+    listing = _rsn_listing(archive)
+    if listing is None:
+        return None
+    member = row.get('member')
+    if member:
+        return _rsn_track(row, archive, listing, member, False)
+    return _random_rsn_track(row, archive, listing, skip_short, rng)
+
+
+def load_random_spc(row, settings, cache, wait, rng=random, skip_short=False):
+    """Return the :class:`SpcSet` or :class:`RsnTrack` of a row of ``random_spc_batch`` or a favourite.
+
+    With the snesapu decoder and no command line player (``spc_direct_rsn``)
+    and a ``vfs.rar`` listing of the archive the result is an :class:`RsnTrack`
+    and nothing is copied; a favourite member that the listing lacks raises
+    ``LookupError``. Otherwise a favourite row (``row['member']``) makes only
+    that member local. For a set the archive is listed (``vfs.rar``, else an
+    archive program) and only a random member is made local; ``skip_short``
+    tries another member when one is a jingle. When nothing can list the
+    archive or unpack a single member, the whole set is unpacked for this
+    title. Runs in a picking thread; may take seconds.
 
     Raises:
         FileNotFoundError: The set has no ``.rsn`` file.
@@ -410,6 +598,10 @@ def load_random_spc(row, settings, cache, wait, rng=random, skip_short=False):
         ShutdownRequested: Kodi shuts down while unpacking.
     """
 
+    if optional_plugins.spc_direct_rsn(settings):
+        track = _load_direct_rsn(row, settings, skip_short, rng)
+        if track is not None:
+            return track
     member = row.get('member')
     try:
         if member:

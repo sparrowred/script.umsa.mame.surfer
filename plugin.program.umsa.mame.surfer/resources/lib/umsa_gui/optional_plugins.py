@@ -1,8 +1,8 @@
 """Optional Kodi plugin bridges.
 
-The PDF reader, the YouTube plugin, the SID decoder, the GME decoder (SPC and VGM) and
-Kodi's RAR VFS (``vfs.rar``, SPC archives) are optional add-on dependencies: the frontend must
-start when they are missing.
+The PDF reader, the YouTube plugin, the SID decoder, the GME decoder (SPC and VGM), the
+snesapu decoder (SPC straight from an RSN) and Kodi's RAR VFS (``vfs.rar``, SPC archives) are
+optional add-on dependencies: the frontend must start when they are missing.
 """
 
 import xbmc
@@ -23,6 +23,7 @@ except Exception as error:  # noqa: BLE001 - a broken optional plugin must not s
 YOUTUBE_ADDON_ID = "plugin.video.youtube"
 SIDPLAY_ADDON_ID = "audiodecoder.sidplay"
 GME_ADDON_ID = "audiodecoder.gme"
+SNESAPU_ADDON_ID = "audiodecoder.snesapu"
 VFSRAR_ADDON_ID = "vfs.rar"
 YOUTUBE_PLAY_URL = f"plugin://{YOUTUBE_ADDON_ID}/play/?video_id={{}}"
 
@@ -63,6 +64,15 @@ def gme_available():
     return _addon_enabled(GME_ADDON_ID)
 
 
+def snesapu_available():
+    """Return ``True`` when the snesapu decoder add-on (SPC) is installed and enabled.
+
+    Checked at call time, like :func:`youtube_available`.
+    """
+
+    return _addon_enabled(SNESAPU_ADDON_ID)
+
+
 def rar_vfs_available():
     """Return ``True`` when Kodi's RAR VFS (``vfs.rar``) is installed and enabled.
 
@@ -82,12 +92,22 @@ def sid_playable(settings):
 
 
 def spc_playable(settings):
-    """Return ``True`` when SPC music can be played: a command line player is set or the add-on is there.
+    """Return ``True`` when SPC music can be played: a command line player is set or an add-on is there.
 
-    The command line player (``spcplay_exe``) has priority over the add-on.
+    The command line player (``spcplay_exe``) has priority over the add-ons;
+    the add-ons are snesapu and GME.
     """
 
-    return bool(settings.spcplay_exe) or gme_available()
+    return bool(settings.spcplay_exe) or snesapu_available() or gme_available()
+
+
+def spc_direct_rsn(settings):
+    """Return whether random SPC titles play straight from the RSN through snesapu.
+
+    The command line player needs local files, so it excludes the direct way.
+    """
+
+    return not settings.spcplay_exe and snesapu_available()
 
 
 def vgm_addon_selected(settings):
