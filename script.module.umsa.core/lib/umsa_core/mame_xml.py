@@ -1,0 +1,243 @@
+"""Machine index of MAME (``mame -listxml``) for the DAT scan and the ROM cache.
+
+The scan reads ``mame.xml`` of a hash folder or the output of ``mame -listxml``
+as a stream and stores parent, BIOS, device ROMs, disks and media devices of
+every machine in dat.db. The ROM cache reads that index instead of parsing XML
+at a start.
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import subprocess
+import xml.etree.ElementTree as ET
+import zlib
+from dataclasses import dataclass
+from datetime import datetime
+
+from . import process as process_module
+from .dat_repository import DatRepository
+from .logging import log
+from .sqlite import connect_sqlite_readonly
+
+PROGRESS_EVERY = 1000
+LISTXML_FILE = 'mame.xml'
+
+
+class MameIndexCancelled(Exception):
+    """Raised while reading the machine XML when the scan is cancelled."""
+
+
+@dataclass(frozen=True)
+class Machine:
+    """One machine of the XML, ready to be stored.
+
+    Attributes:
+        xml: The zlib-compressed ``<machine>`` element.
+        devices: Names of the referenced devices (``device_ref``).
+        disks: ``(name, merge)`` of every ``disk``.
+        media: ``(type, tag, instance, briefname, interface)`` of every media device.
+    """
+
+    name: str
+    cloneof: str | None
+    romof: str | None
+    is_bios: int
+    is_device: int
+    has_roms: int
+    xml: bytes
+    devices: tuple
+    disks: tuple
+    media: tuple
+
+
+def _machine(element) -> Machine:
+    """Return the :class:`Machine` of a ``<machine>`` element."""
+
+    media = tuple(
+        (device.get('type'), device.get('tag'), instance.get('name'),
+         instance.get('briefname'), device.get('interface'))
+        for device in element.findall('device')
+        for instance in device.findall('instance'))
+    return Machine(
+        name=element.get('name', ''),
+        cloneof=element.get('cloneof'),
+        romof=element.get('romof'),
+        is_bios=int(element.get('isbios') == 'yes'),
+        is_device=int(element.get('isdevice') == 'yes'),
+        has_roms=int(any(rom.get('status') != 'nodump' for rom in element.findall('rom'))),
+        xml=zlib.compress(ET.tostring(element, encoding='utf-8')),
+        devices=tuple(ref.get('name', '') for ref in element.findall('device_ref')),
+        disks=tuple((disk.get('name', ''), disk.get('merge')) for disk in element.findall('disk')),
+        media=media,
+    )
+
+
+def iter_machines(stream, is_cancelled=None, progress=None, info=None):
+    """Yield the :class:`Machine` of every ``<machine>`` of a ``-listxml`` stream.
+
+    Elements are cleared after use, so the whole tree is never in memory.
+    ``info['build']`` gets the ``build`` attribute of ``<mame>`` (MAME
+    version). ``progress(count)`` is called every :data:`PROGRESS_EVERY`
+    machines.
+
+    Raises:
+        MameIndexCancelled: When ``is_cancelled()`` is true.
+        xml.etree.ElementTree.ParseError: On damaged XML.
+    """
+
+    root = None
+    count = 0
+    for event, element in ET.iterparse(stream, events=('start', 'end')):
+        if event == 'start':
+            if root is None:
+                root = element
+                if info is not None:
+                    info['build'] = element.get('build', '')
+            continue
+        if element.tag != 'machine':
+            continue
+        yield _machine(element)
+        root.clear()
+        count += 1
+        if is_cancelled is not None and is_cancelled():
+            raise MameIndexCancelled()
+        if progress is not None and count % PROGRESS_EVERY == 0:
+            progress(count)
+
+
+def required_zips(index, machine) -> list:
+    """Return the names of the ROM sets ``machine`` needs, itself first.
+
+    The machine, its ``cloneof`` and ``romof`` chain and every device with ROMs
+    that these reference (each once; the devices again reference devices).
+    ``index`` is a :class:`umsa_core.dat_repository.DatRepository`.
+    """
+
+    names: list = []
+    queue = [machine]
+    while queue:
+        name = queue.pop(0)
+        if name in names:
+            continue
+        row = index.get_mame_machine(name)
+        if row is None:
+            continue
+        names.append(name)
+        queue.extend(parent for parent in (row['cloneof'], row['romof']) if parent)
+        queue.extend(index.get_mame_devices(name))
+    return names
+
+
+def required_disks(index, machine) -> list:
+    """Return ``(set, disk name)`` of the CHDs ``machine`` needs.
+
+    A disk with ``merge`` is stored in the parent set, which is part of the
+    chain as well, so only the disks a set holds itself are listed.
+    """
+
+    return [(name, disk) for name in required_zips(index, machine)
+            for disk, merge in index.get_mame_disks(name) if not merge]
+
+
+def machine_xml(index, name):
+    """Return the ``<machine>`` element of ``name``, ``None`` when it is not in the index."""
+
+    packed = index.get_mame_xml(name)
+    return None if packed is None else ET.fromstring(zlib.decompress(packed))
+
+
+def open_index(dat_db):
+    """Return a read-only ``DatRepository`` of the machine index, ``None`` without an index.
+
+    The caller closes ``repo.connection``.
+    """
+
+    try:
+        connection = connect_sqlite_readonly(dat_db, row_factory=sqlite3.Row)
+    except sqlite3.Error:
+        return None
+    repo = DatRepository(connection)
+    try:
+        if repo.get_mame_source() is not None:
+            return repo
+    except sqlite3.Error:
+        pass
+    connection.close()
+    return None
+
+
+def find_source(hash_paths, mame_exe):
+    """Return the file the index is read from, ``''`` when there is none.
+
+    ``mame.xml`` of the first hash folder that has one, else the MAME executable
+    (its ``-listxml`` output is streamed).
+    """
+
+    for directory in hash_paths or ():
+        path = os.path.join(directory, LISTXML_FILE)
+        if os.path.isfile(path):
+            return path
+    return mame_exe if mame_exe and os.path.isfile(mame_exe) else ''
+
+
+def _read(source, working_dir, is_cancelled, progress, info):
+    """Yield the machines of ``source`` (an XML file or the MAME executable)."""
+
+    if source.lower().endswith('.xml'):
+        with open(source, 'rb') as handle:
+            yield from iter_machines(handle, is_cancelled, progress, info)
+        return
+    process = subprocess.Popen(
+        [source, '-listxml'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        cwd=working_dir or None, **process_module.hidden_console_kwargs())
+    try:
+        yield from iter_machines(process.stdout, is_cancelled, progress, info)
+    finally:
+        if process.poll() is None:
+            process.kill()
+        process.stdout.close()
+        process.wait()
+
+
+def scan_machine_index(repo, hash_paths, mame_exe, working_dir='',
+                       progress=None, is_cancelled=None) -> str:
+    """Fill the machine index of ``repo`` (a ``DatRepository`` of dat.db) and return a report line.
+
+    The source is :func:`find_source`. An unchanged source (path, size,
+    mtime) is not read again. A failure or a cancel keeps the old index and is
+    reported in the line, never raised.
+    """
+
+    source = find_source(hash_paths, mame_exe)
+    if not source:
+        return 'Machine index: skipped, no mame.xml in the hashpath and no MAME executable'
+    stat = os.stat(source)
+    known = repo.get_mame_source()
+    if known and (known['path_or_exe'], known['size'], known['mtime']) == (
+            source, stat.st_size, int(stat.st_mtime)):
+        return (f"Machine index: unchanged, {known['machines']} machines "
+                f"from {source} (MAME {known['version']})")
+
+    # iter_machines adds the MAME build to this dict while the rows are written.
+    info = {
+        'path': source, 'size': stat.st_size, 'mtime': int(stat.st_mtime),
+        'scanned_at': datetime.now().isoformat(timespec='seconds'),
+    }
+
+    def report(count):
+        if progress is not None:
+            progress(None, f'MAME machines: {count}')
+
+    report(0)
+
+    try:
+        count = repo.replace_mame_index(
+            _read(source, working_dir, is_cancelled, report, info), info)
+    except MameIndexCancelled:
+        return 'Machine index: cancelled, the old index is kept'
+    except (OSError, ET.ParseError, sqlite3.Error) as error:
+        log(f'UMSA mame index: cannot read {source}: {error}', level='error')
+        return f'Machine index: failed ({error}), the old index is kept'
+    return f"Machine index: {count} machines from {source} (MAME {info.get('build', '')})"

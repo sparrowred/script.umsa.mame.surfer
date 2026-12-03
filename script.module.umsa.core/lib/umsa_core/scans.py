@@ -15,6 +15,7 @@ from .dat_repository import create_dat_tables
 from .dat_scanner import DatScanner
 from .exodos_scanner import ExodosScanner
 from .gb64_scanner import GB64Scanner
+from .mame_xml import scan_machine_index
 from .scan_coordinator import ScanBusyError, ScanLockContext, scan_coordinator
 
 
@@ -86,11 +87,14 @@ class Scans:
         nonmame: Getter of the ``{'exodos', 'gb64', 'whdload'}`` roots
             (``SharedSettings.nonmame``); asked on every scan, so changed
             settings apply to the next one.
+        mame_source: Getter of ``(hash_paths, mame_exe, working_dir)`` for the
+            machine index of the DAT scan; ``None`` skips the index.
     """
 
-    def __init__(self, db_paths, nonmame=lambda: None):
+    def __init__(self, db_paths, nonmame=lambda: None, mame_source=None):
         self.db_paths = db_paths
         self._nonmame = nonmame
+        self._mame_source = mame_source
         self.state = ScanState()
 
     def _root(self, key):
@@ -99,7 +103,12 @@ class Scans:
         return roots.get(key, '')
 
     def dats(self, datdir):
-        """Read all MAME DAT files of ``datdir`` (see :meth:`DatScanner.scan`)."""
+        """Read all MAME DAT files of ``datdir`` and the machine index (see :meth:`DatScanner.scan`)."""
+
+        def machine_index(repo, progress, is_cancelled):
+            hash_paths, mame_exe, working_dir = self._mame_source()
+            return scan_machine_index(
+                repo, hash_paths, mame_exe, working_dir, progress, is_cancelled)
 
         with self.state.own('files'):
             return DatScanner(
@@ -107,6 +116,7 @@ class Scans:
                 initialize_tables=create_dat_tables,
                 progress=self.state.report,
                 is_cancelled=self.state.is_cancelled,
+                machine_index=machine_index if self._mame_source else None,
             ).scan(datdir)
 
     def artwork(self, paths, scandir=None, source=None, cancel_event=None,

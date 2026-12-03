@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32663) and must stay in step with the English
+the string ids (range 32300-32664) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -368,6 +368,7 @@ MUSIC_FAVORITES_ONLY = 32660
 MUSIC_STOP = 32661
 MUSIC_SELECT_NEW = 32662
 REASON_MUSIC_START_BUSY = 32663
+STATUS_MACHINE_INDEX = 32664  # {0}: {1} machines (MAME {2}), scanned {3}
 
 
 def tr(string_id, *args):

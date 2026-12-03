@@ -135,7 +135,52 @@ def create_dat_tables(db_cursor: sqlite3.Cursor) -> None:
         )
         """
     )
+    _create_mame_index_tables(db_cursor)
     _backfill_origin(db_cursor)
+
+
+def _create_mame_index_tables(db_cursor: sqlite3.Cursor) -> None:
+    """Create the machine index tables read from ``mame -listxml``."""
+
+    for statement in (
+        """
+        CREATE TABLE IF NOT EXISTS mame_machine(
+            name      TEXT PRIMARY KEY,
+            cloneof   TEXT,
+            romof     TEXT,
+            is_bios   INTEGER NOT NULL,
+            is_device INTEGER NOT NULL,
+            has_roms  INTEGER NOT NULL,
+            xml       BLOB NOT NULL
+        )
+        """,
+        "CREATE TABLE IF NOT EXISTS mame_device_ref(machine TEXT NOT NULL, device TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS mame_disk(machine TEXT NOT NULL, name TEXT NOT NULL, merge TEXT)",
+        """
+        CREATE TABLE IF NOT EXISTS mame_media(
+            machine   TEXT NOT NULL,
+            type      TEXT,
+            tag       TEXT,
+            instance  TEXT,
+            briefname TEXT,
+            interface TEXT
+        )
+        """,
+        """
+        CREATE TABLE IF NOT EXISTS mame_source(
+            path_or_exe TEXT PRIMARY KEY,
+            version     TEXT,
+            size        INTEGER,
+            mtime       INTEGER,
+            machines    INTEGER,
+            scanned_at  TEXT
+        )
+        """,
+        "CREATE INDEX IF NOT EXISTS mame_device_ref_idx ON mame_device_ref(machine)",
+        "CREATE INDEX IF NOT EXISTS mame_disk_idx ON mame_disk(machine)",
+        "CREATE INDEX IF NOT EXISTS mame_media_idx ON mame_media(machine)",
+    ):
+        db_cursor.execute(statement)
 
 
 def _ensure_origin_column(db_cursor: sqlite3.Cursor) -> None:
@@ -334,6 +379,113 @@ class DatRepository:
                     (origin,),
                 )
             return [dict(row) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
+    # -- machine index ---------------------------------------------------
+
+    def replace_mame_index(self, machines: Iterable, source: dict) -> int:
+        """Replace the machine index and its ``mame_source`` row; return the machine count.
+
+        ``machines`` are :class:`umsa_core.mame_xml.Machine` records. One
+        savepoint: an exception raised while the iterable is consumed (a
+        cancelled scan) keeps the old index. ``source`` holds ``path``,
+        ``size``, ``mtime``, ``scanned_at`` and the ``build`` the iterable
+        has set by the time it is exhausted.
+        """
+
+        count = 0
+        with write_savepoint(self._conn, "umsa_dat_mame_index") as cursor:
+            for table in ("mame_machine", "mame_device_ref", "mame_disk",
+                          "mame_media", "mame_source"):
+                cursor.execute(f"DELETE FROM {table}")
+            for machine in machines:
+                cursor.execute(
+                    "INSERT OR REPLACE INTO mame_machine(name, cloneof, romof, "
+                    "is_bios, is_device, has_roms, xml) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (machine.name, machine.cloneof, machine.romof,
+                     machine.is_bios, machine.is_device, machine.has_roms,
+                     machine.xml))
+                cursor.executemany(
+                    "INSERT INTO mame_device_ref(machine, device) VALUES (?, ?)",
+                    [(machine.name, device) for device in machine.devices])
+                cursor.executemany(
+                    "INSERT INTO mame_disk(machine, name, merge) VALUES (?, ?, ?)",
+                    [(machine.name, *disk) for disk in machine.disks])
+                cursor.executemany(
+                    "INSERT INTO mame_media(machine, type, tag, instance, "
+                    "briefname, interface) VALUES (?, ?, ?, ?, ?, ?)",
+                    [(machine.name, *media) for media in machine.media])
+                count += 1
+            # Only devices that bring ROM files matter for the cache.
+            cursor.execute(
+                "DELETE FROM mame_device_ref WHERE device NOT IN "
+                "(SELECT name FROM mame_machine WHERE has_roms = 1)")
+            cursor.execute(
+                "INSERT INTO mame_source(path_or_exe, version, size, mtime, "
+                "machines, scanned_at) VALUES (?, ?, ?, ?, ?, ?)",
+                (source['path'], source.get('build', ''), source['size'],
+                 source['mtime'], count, source['scanned_at']))
+        return count
+
+    def get_mame_source(self) -> dict | None:
+        """Return the ``mame_source`` row of the machine index, ``None`` without an index."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(f"SELECT * FROM {self._qt('mame_source')} LIMIT 1")
+            row = cursor.fetchone()
+            return dict(row) if row is not None else None
+        finally:
+            cursor.close()
+
+    def get_mame_machine(self, name: str) -> dict | None:
+        """Return ``cloneof``, ``romof`` and ``has_roms`` of a machine, ``None`` when unknown."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT cloneof, romof, has_roms FROM {self._qt('mame_machine')} "
+                "WHERE name = ?", (name,))
+            row = cursor.fetchone()
+            return dict(row) if row is not None else None
+        finally:
+            cursor.close()
+
+    def get_mame_devices(self, name: str) -> list:
+        """Return the devices with ROMs that a machine references."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT device FROM {self._qt('mame_device_ref')} "
+                "WHERE machine = ? ORDER BY device", (name,))
+            return [row[0] for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
+    def get_mame_disks(self, name: str) -> list:
+        """Return the ``(disk name, merge)`` pairs of a machine."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT name, merge FROM {self._qt('mame_disk')} "
+                "WHERE machine = ? ORDER BY name", (name,))
+            return [(row[0], row[1]) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
+    def get_mame_xml(self, name: str) -> bytes | None:
+        """Return the compressed ``<machine>`` element of a machine, ``None`` when unknown."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT xml FROM {self._qt('mame_machine')} WHERE name = ?",
+                (name,))
+            row = cursor.fetchone()
+            return bytes(row[0]) if row is not None else None
         finally:
             cursor.close()
 

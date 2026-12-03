@@ -477,7 +477,8 @@ class UMSA(xbmcgui.WindowXML):
             vgm_stopped_callback=functools.partial(
                 screensaver_vgm.hide_vgm_info, self.ctx.screensaver_vgm),
             vgm_max_duration=self.settings.vgm_max_duration, rom_cache=self.settings.rom_cache,
-            cache_layout=self.settings.cache_layout, vgm_port=self.settings.vgm_port)
+            cache_layout=self.settings.cache_layout, vgm_port=self.settings.vgm_port,
+            dat_db=str(CORE_DATA_PATHS.dat_db))
         self.services.random_music = RandomMusic(
             self.services, self.settings,
             functools.partial(screensaver_vgm.show_vgm_info, self.ctx.screensaver_vgm),
@@ -504,7 +505,10 @@ class UMSA(xbmcgui.WindowXML):
 
         # scans write through their own connections; created before the
         # first start's DAT scan and kept when update('db') replaces ggdb
-        self.services.scans = Scans(CORE_DATA_PATHS, lambda: self.settings.nonmame)
+        self.services.scans = Scans(
+            CORE_DATA_PATHS, lambda: self.settings.nonmame,
+            lambda: (self.services.emulation.mame_ini.get('hashpath', []),
+                     self.settings.mame_exe, self.settings.mame_dir))
 
         if CORE_DATA_PATHS.umsa_db.is_file():
             self.services.ggdb = DBMod(

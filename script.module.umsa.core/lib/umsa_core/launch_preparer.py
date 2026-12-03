@@ -14,7 +14,8 @@ from umsa_core import process as process_module
 from umsa_core.chd_extractor import extract_chd
 from umsa_core.cmdline import get_cmd_line_options
 from umsa_core.emurun import EmuRun
-from umsa_core.rom_cache import CacheLayout, cache_archives
+from umsa_core.mame_xml import open_index
+from umsa_core.rom_cache import CacheLayout, cache_archives, cache_mame_roms
 from umsa_core.rom_extractor import extract_rom, set_needs_build
 from umsa_core.rom_finder import NONMAME, find_nonmame_roms, find_roms, gb64_archive
 from umsa_core.savestates import state_subdir
@@ -158,6 +159,7 @@ class LaunchPreparer:
         extract_chd: Callable | None = None,
         rom_cache: bool = False,
         cache_layout: CacheLayout | None = None,
+        dat_db=None,
     ):
         self.mame_exe = mame_exe
         self.mame_dir = mame_dir
@@ -173,6 +175,8 @@ class LaunchPreparer:
         # Setting rom_cache: copy archives that are started directly.
         self.rom_cache = rom_cache
         self._cache_layout = cache_layout
+        # dat.db with the machine index; without it MAME starts without the cache.
+        self.dat_db = dat_db
 
     @property
     def cache_layout(self):
@@ -223,8 +227,13 @@ class LaunchPreparer:
         emurun.args = [
             emu_infos['set_name'], "-playback", inp_file, "-exit_after_playback"]
 
-    def prepare_mame_run(self, emurun, ggdb, actset, dialog=None):
-        """Set ``emurun.args`` and ``state_subdir`` for MAME and the set ``actset``."""
+    def prepare_mame_run(self, emurun, ggdb, actset, dialog=None, wait=None):
+        """Set ``emurun.args`` and ``state_subdir`` for MAME and the set ``actset``.
+
+        With ``rom_cache`` and a machine index the sets MAME needs are copied
+        into the cache and ``-rompath`` lists them before the original rompath.
+        Raises like :func:`umsa_core.rom_cache.copy_to_cache`.
+        """
         emurun.emu_exe = self.mame_exe
         if actset['swl_name'] == 'mame':
             emurun.args = actset['name']
@@ -240,6 +249,31 @@ class LaunchPreparer:
                 ggdb.games, actset['id'], actset['name'],
                 actset['machine_name'], actset['swl_name'])
         emurun.state_subdir = state_subdir(actset, emurun.args)
+        if self.rom_cache and not actset['swl_name'].startswith('gb64_'):
+            self._cache_mame_roms(emurun, actset, dialog, wait)
+
+    def _cache_mame_roms(self, emurun, actset, dialog, wait):
+        """Copy the sets of the machine index into the cache and add ``-rompath`` to the arguments."""
+
+        index = open_index(self.dat_db) if self.dat_db else None
+        if index is None:
+            log('UMSA Emu: no machine index (DAT scan), MAME starts without the ROM cache',
+                level='info')
+            return
+        arcade = actset['swl_name'] == 'mame'
+        rom_paths = self.mame_ini.get('rompath', [])
+        try:
+            if dialog is not None:
+                dialog.update(30, 'caching roms/chds...')
+            roots = cache_mame_roms(
+                index, actset['name'] if arcade else actset['machine_name'],
+                None if arcade else (actset['swl_name'], actset['name']),
+                self.cache_layout, self.mame_ini, dialog, wait, emurun.source)
+        finally:
+            index.connection.close()
+        if roots:
+            args = [emurun.args] if isinstance(emurun.args, str) else list(emurun.args)
+            emurun.args = [*args, '-rompath', ';'.join([*roots, *rom_paths])]
 
     def demul(self, emurun):
         """Set the Demul arguments ``-run=[dc,naomi,awave,...] -rom=``.

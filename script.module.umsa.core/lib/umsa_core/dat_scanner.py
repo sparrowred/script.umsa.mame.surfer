@@ -61,15 +61,19 @@ class DatScanner:
         is_cancelled: Optional predicate returning ``True`` when the host wants
             the scan to stop.
         listdir: Directory listing callable (default ``os.listdir``).
+        machine_index: Optional ``machine_index(repo, progress, is_cancelled)``
+            run after the DAT files were published; returns one report line
+            (:func:`umsa_core.mame_xml.scan_machine_index`).
     """
 
     def __init__(self, db_paths, initialize_tables=None, progress=None,
-                 is_cancelled=None, listdir=None):
+                 is_cancelled=None, listdir=None, machine_index=None):
         self._db_paths = db_paths
         self._initialize_tables = initialize_tables
         self._progress = progress
         self._is_cancelled = is_cancelled or (lambda: False)
         self._listdir = listdir or os.listdir
+        self._machine_index = machine_index
 
     def _report(self, percent=None, what=None):
         """Forward a progress update to the host, if a callback was given."""
@@ -142,6 +146,8 @@ class DatScanner:
                   'aborted' if summary['aborted'] else 'not published')
         scan_log.line(f"Status: {status}")
         scan_log.line(f"Sets in umsa.db: {set_count}")
+        if summary.get('machine_index'):
+            scan_log.line(summary['machine_index'])
         for report in reports:
             scan_log.section(report.file, (
                 f"Version: {report.version or '-'}, date: {report.date or '-'}",
@@ -188,8 +194,9 @@ class DatScanner:
         Returns:
             Summary with ``files``, ``entries``, ``published``, ``cancelled``,
             ``aborted``, ``errors``, ``busy``, the sums ``unmatched_entries``,
-            ``unmatched_sets``, ``unmatched_drivers`` and ``log`` (path of
-            ``datscan.log`` or ``None``).
+            ``unmatched_sets``, ``unmatched_drivers``, ``machine_index`` (report
+            line of the machine index step, ``None`` when it did not run) and
+            ``log`` (path of ``datscan.log`` or ``None``).
         """
 
         summary = {
@@ -203,6 +210,7 @@ class DatScanner:
             'unmatched_entries': 0,
             'unmatched_sets': 0,
             'unmatched_drivers': 0,
+            'machine_index': None,
             'log': None,
         }
 
@@ -373,6 +381,10 @@ class DatScanner:
                     log(f"UMSA dat scan: publish failed: {exc}", level='error')
                     summary['aborted'] = True
                     summary['errors'] += 1
+
+            if summary['published'] and self._machine_index is not None:
+                summary['machine_index'] = self._machine_index(
+                    repo, self._progress or (lambda *_: None), self._is_cancelled)
 
             return summary
         finally:

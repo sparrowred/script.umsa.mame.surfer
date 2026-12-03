@@ -1,8 +1,9 @@
 """ROM cache in the temp folder: extracted sets and copies of ROM zips and CHDs.
 
 Copies are laid out like a MAME rompath and made only while the setting
-``rom_cache`` is on. A cache entry only exists once it is complete. MAME,
-MARP replays and the eXoDOS launcher never use the cache.
+``rom_cache`` is on. A cache entry only exists once it is complete. MARP
+replays and the eXoDOS launcher never use the cache; MAME uses it only for
+the sets of its machine index (:func:`cache_mame_roms`).
 """
 
 import os
@@ -13,6 +14,8 @@ from time import monotonic, sleep
 from umsa_core import log
 from umsa_core import process as process_module
 from umsa_core.abort import ShutdownRequested, resolve_wait
+from umsa_core.mame_xml import required_disks, required_zips
+from umsa_core.swl_xml import find_hash_file, load_software
 
 COPY_BLOCK_SIZE = 1024 * 1024
 # Seconds between two progress updates / abort checks of a running copy.
@@ -210,3 +213,75 @@ def cache_archives(emurun, layout, dialog=None, wait=None):
                 dialog, wait)
     emurun.zips = zips
     emurun.chds = chds
+
+
+def _software_chain(hash_paths, swl_name, set_name):
+    """Return ``(swl, set, Software or None)`` of a software set, its parents and required sets.
+
+    Follows ``cloneof`` and the ``requirement`` shared feature (``name`` of
+    the same list or ``list:name``), each set once.
+    """
+
+    chain, queue = [], [(swl_name, set_name)]
+    while queue:
+        swl, name = queue.pop(0)
+        if any(entry[:2] == (swl, name) for entry in chain):
+            continue
+        hash_file = find_hash_file(hash_paths, swl)
+        software = load_software(hash_file, name) if hash_file else None
+        chain.append((swl, name, software))
+        if software is None:
+            continue
+        if software.cloneof:
+            queue.append((swl, software.cloneof))
+        requirement = software.sharedfeat.get('requirement')
+        if requirement:
+            queue.append(tuple(requirement.split(':', 1)) if ':' in requirement
+                         else (swl, requirement))
+    return chain
+
+
+def cache_mame_roms(index, machine, software, layout, mame_ini,
+                    dialog=None, wait=None, source=None):
+    """Copy the ROM sets and CHDs a MAME start needs; return the folders to put in ``-rompath``.
+
+    The sets are the machine closure of the machine index
+    (:func:`umsa_core.mame_xml.required_zips`) and, for a software-list start
+    ``software=(list, set)``, the software ZIP, its parent and required
+    software. Only files found in the ``rompath`` of ``mame_ini`` (the
+    ``hashpath`` gives the software lists) are copied; MAME finds the rest in
+    the original rompath. ``source`` is the driver source of ``machine``
+    (Batocera layout). Raises like :func:`copy_to_cache`.
+    """
+
+    rom_paths = mame_ini.get('rompath', [])
+    wanted = []
+    for name in required_zips(index, machine):
+        wanted.append((f'{name}.zip', 'mame', name, False,
+                       source if name == machine else None))
+    for name, disk in required_disks(index, machine):
+        wanted.append((os.path.join(name, f'{disk}.chd'), 'mame', name, True,
+                       source if name == machine else None))
+    for swl, name, entry in _software_chain(mame_ini.get('hashpath', []), *software) if software else ():
+        wanted.append((os.path.join(swl, f'{name}.zip'), swl, name, False, None))
+        for part in entry.parts if entry else ():
+            for area in part.diskareas:
+                for disk in area.disks:
+                    wanted.append((os.path.join(swl, name, f'{disk.name}.chd'),
+                                   swl, name, True, None))
+
+    roots = []
+    for rel, swl, name, chd, driver in wanted:
+        original = next((path for path in (os.path.join(base, rel) for base in rom_paths)
+                         if os.path.isfile(path)), None)
+        if original is None:
+            continue
+        copy = copy_to_cache(
+            original, layout.archive_path(swl, name, rel, driver, chd=chd), dialog, wait)
+        # The rompath folder is the copy without the components of ``rel``.
+        root = copy
+        for _ in range(rel.count(os.sep) + 1):
+            root = os.path.dirname(root)
+        if root not in roots:
+            roots.append(root)
+    return roots

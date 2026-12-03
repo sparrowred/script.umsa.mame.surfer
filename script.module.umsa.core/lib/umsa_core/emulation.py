@@ -126,7 +126,7 @@ class Emulation:
                     chdman_exe=None, vgmlua_script=None, vgm_info_callback=None, nonmame=None,
                     terminal='', vgmplay_exe='', vgm_stopped_callback=None,
                     vgm_max_duration=MAX_PLAYBACK_SECONDS, rom_cache=False,
-                    cache_layout=None, vgm_port=None):
+                    cache_layout=None, vgm_port=None, dat_db=None):
         self.percent = 0 # chd convert
         # None: VGMPLAY_PORT of the environment, else the default port.
         self.vgm_port = vgm_port
@@ -167,6 +167,7 @@ class Emulation:
             extract_chd=extract_chd,
             rom_cache=rom_cache,
             cache_layout=cache_layout,
+            dat_db=dat_db,
         )
 
         self.vgm_player = VgmPlayer(
@@ -400,8 +401,8 @@ class Emulation:
     def prepare_marp_run(self, emu_infos):
         self.launch_preparer.prepare_marp_run(self.emurun, emu_infos)
 
-    def prepare_mame_run(self, ggdb, actset, dialog=None):
-        self.launch_preparer.prepare_mame_run(self.emurun, ggdb, actset, dialog)
+    def prepare_mame_run(self, ggdb, actset, dialog=None, wait=None):
+        self.launch_preparer.prepare_mame_run(self.emurun, ggdb, actset, dialog, wait)
 
     def wait_for_completion(self, dialog=None, sleep=None, wait=None):
         """Wait for the running emulator to stop or the user to cancel.

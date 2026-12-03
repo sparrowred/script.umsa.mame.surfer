@@ -272,7 +272,8 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
                 lambda: ctx.emulation.prepare_marp_run(emu_infos),
                 wait=ctx.wait, is_cancelled=ctx.emu_dialog.iscanceled)
         elif exe == "mame":
-            ctx.emulation.prepare_mame_run(ctx.ggdb, ctx.actset, dialog=ctx.emu_dialog)
+            ctx.emulation.prepare_mame_run(
+                ctx.ggdb, ctx.actset, dialog=ctx.emu_dialog, wait=ctx.wait)
         else:
             ready = ctx.emulation.other_emulator(
                 emu_infos, sleep=ctx.sleep, dialog=ctx.emu_dialog,

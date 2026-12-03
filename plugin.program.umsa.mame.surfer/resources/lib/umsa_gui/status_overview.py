@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import traceback
 from dataclasses import dataclass
 from datetime import datetime
@@ -89,7 +90,7 @@ def _dashboard_text(ctx, db):
     overview = db.software.get_overview_statistics()
     lines = []
     _media_section(lines, overview)
-    _support_section(lines, db.dats.get_sources())
+    _support_section(lines, db.dats.get_sources(), _machine_source(db.dats))
     emulators = db.emulators.get_emulators()
     _play_section(lines, overview, emulators)
     _favorites_section(lines, overview["favorites"])
@@ -114,8 +115,17 @@ def _media_section(lines, overview):
                 total_sets, coverage))
 
 
-def _support_section(lines, sources):
-    """Append scanned support DAT versions and matched-entry coverage."""
+def _machine_source(dats):
+    """Return the ``mame_source`` row of the machine index, ``None`` without an index."""
+
+    try:
+        return dats.get_mame_source()
+    except sqlite3.Error:
+        return None
+
+
+def _support_section(lines, sources, machine_source=None):
+    """Append scanned support DAT versions, matched-entry coverage and the machine index."""
 
     _section(lines, S.STATUS_SUPPORT)
     if sources:
@@ -134,6 +144,11 @@ def _support_section(lines, sources):
                     S.STATUS_SUPPORT_NO_COVERAGE, filename, version, entries))
     else:
         lines.append(tr(S.STATUS_NO_SUPPORT))
+    if machine_source:
+        lines.append(tr(
+            S.STATUS_MACHINE_INDEX, machine_source["path_or_exe"],
+            machine_source["machines"], machine_source["version"] or "",
+            machine_source["scanned_at"] or ""))
 
 
 def _play_section(lines, overview, emulators):

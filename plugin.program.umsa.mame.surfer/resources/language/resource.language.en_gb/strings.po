@@ -1133,6 +1133,10 @@ msgctxt "#32663"
 msgid "The previous music did not stop in time"
 msgstr ""
 
+msgctxt "#32664"
+msgid "MAME machine index {0}: {1} machines (MAME {2}), scanned {3}"
+msgstr ""
+
 msgctxt "#32603"
 msgid "UMSA status overview"
 msgstr ""
