@@ -756,6 +756,7 @@ class Emulation:
         return extract_chd(self.emurun, self.chdman_exe, sleep, dialog, wait)
 
     def extract_rom(self):
+        self.emurun.hash_paths = self.mame_ini.get('hashpath', [])
         return extract_rom(self.emurun)
 
     def demul(self):

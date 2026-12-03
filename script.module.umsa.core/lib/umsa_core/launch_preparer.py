@@ -15,7 +15,7 @@ from umsa_core.chd_extractor import extract_chd
 from umsa_core.cmdline import get_cmd_line_options
 from umsa_core.emurun import EmuRun
 from umsa_core.rom_cache import CacheLayout, cache_archives
-from umsa_core.rom_extractor import extract_rom
+from umsa_core.rom_extractor import extract_rom, set_needs_build
 from umsa_core.rom_finder import NONMAME, find_nonmame_roms, find_roms, gb64_archive
 from umsa_core.savestates import state_subdir
 from umsa_core.support import marp_download
@@ -292,7 +292,7 @@ class LaunchPreparer:
             params.append(f'--cdrom-drive-0={emurun.chds[0]}')
         else:
             params.append(f'--floppies_dir={emurun.folder}')
-            for count, file_name in enumerate(emurun.extract_files or []):
+            for count, file_name in enumerate(self._floppy_files(emurun)):
                 # All images, so switching disks in fs-uae is available.
                 image = os.path.join(emurun.folder, file_name)
                 params.append(f'--floppy_image_{count}={image}')
@@ -300,6 +300,19 @@ class LaunchPreparer:
                 if count <= 3:
                     params.append(f'--floppy_drive_{count}={image}')
         emurun.args = params
+
+    @staticmethod
+    def _floppy_files(emurun):
+        """Return the disk images of the extracted folder; an m3u stands for the disks it lists."""
+
+        names = []
+        for name in emurun.extract_files or []:
+            if name.lower().endswith('.m3u'):
+                with open(os.path.join(emurun.folder, name), encoding='utf-8', errors='replace') as handle:
+                    names.extend(line.strip() for line in handle if line.strip())
+            else:
+                names.append(name)
+        return names
 
     def _prepare_chd_directory_symlink(self, emurun):
         """Link the CHD folder beside the ROM ZIP if needed; return the link or ``None``.
@@ -440,7 +453,11 @@ class LaunchPreparer:
                 level='warning',
             )
             return False
-        if not emu_infos.get('zip', False):
+        emurun.hash_paths = self.mame_ini.get('hashpath', [])
+        start_archive = emu_infos.get('zip', False)
+        # A set that is assembled from chips cannot start from its archive.
+        build_zip = bool(start_archive and zips and zips[0] and set_needs_build(emurun))
+        if not start_archive or build_zip:
             log(
                 f"UMSA Emu: launch={launch_id} extraction requested "
                 f"for ZIPs={zips!r} CHDs={chds!r}",
@@ -460,7 +477,7 @@ class LaunchPreparer:
                         level='warning',
                     )
                     return False
-            if chds and chds[0]:
+            if not start_archive and chds and chds[0]:
                 update_dialog(dialog, 20, 'extracting chd...')
                 extract_chd_func = self._extract_chd
                 if extract_chd_func is None:

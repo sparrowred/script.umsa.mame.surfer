@@ -25,6 +25,8 @@ class EmuRun:
             arcade sets.
         set_clone: Set name of the parent of a clone, else ``None``.
         disks: Disk rows of the set from umsa.db (``games.get_disks``).
+        hash_paths: Directories of the MAME software-list XML files (``hashpath``
+            of mame.ini); filled before a ROM zip is extracted.
         zips: Found ROM zips; after a ROM cache copy the cached paths.
         chds: Found CHDs; after a ROM cache copy the cached paths.
         source_zips: The zips before the ROM cache copy.
@@ -60,6 +62,7 @@ class EmuRun:
     publisher: str | None = None
     set_clone: str | None = None
     disks: list = field(default_factory=list)
+    hash_paths: list = field(default_factory=list)
     zips: list = field(default_factory=list)
     chds: list = field(default_factory=list)
     source_zips: list = field(default_factory=list)

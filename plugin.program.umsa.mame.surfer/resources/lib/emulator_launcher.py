@@ -130,6 +130,40 @@ def _choose_savestate(ctx: LaunchCtx) -> bool:
     return True
 
 
+def _choose_extracted_file(ctx: LaunchCtx, exe: str, launch_id, emu_infos) -> bool:
+    """Let the user choose the file to start when the extraction left several.
+
+    Returns:
+        ``False`` when the launch ends: the selection was cancelled (silent)
+        or the dialog failed (one notification).
+    """
+
+    emurun = ctx.emulation.emurun
+    # FS-UAE gets every disk on its command line: nothing to choose.
+    if (emurun.extract_files is None or len(emurun.extract_files) < 2
+            or 'fs-uae' in exe.lower()):
+        return True
+    try:
+        which_file = ctx.dialog.select(tr(S.RUN_SELECT_FILE), emurun.extract_files)
+    except Exception as error:  # noqa: BLE001 - Kodi dialog; the launch ends with a notification
+        log(f'UMSA gui: extracted file selection failed: {error}', level='warning')
+        _end_failed_launch(ctx)
+        error_notify.notify_error(
+            ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''), error=error)
+        return False
+    if which_file < 0:
+        log(f'UMSA gui: launch={launch_id} extracted file selection cancelled',
+            level='debug')
+        ctx.stop_screensaver()
+        _close_emu_dialog(ctx, 'file selection')
+        return False
+    try:
+        emurun.args = os.path.join(emurun.folder, emurun.extract_files[which_file])
+    except (KeyError, IndexError, TypeError) as error:
+        log(f'UMSA gui: could not select extracted file: {error}', level='warning')
+    return True
+
+
 def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - one branch per launch kind
     """Run the launch workflow of every emulator except RetroPlayer."""
 
@@ -293,30 +327,8 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
                 ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''),
                 reason_id=S.RUN_ROM_NOT_FOUND)
             return
-        if (ctx.emulation.emurun.extract_files is not None and
-                len(ctx.emulation.emurun.extract_files) > 1):
-            try:
-                which_file = ctx.dialog.select(
-                    tr(S.RUN_SELECT_FILE), ctx.emulation.emurun.extract_files)
-            except Exception as error:  # noqa: BLE001 - Kodi dialog; the launch ends with a notification
-                log(
-                    f'UMSA gui: extracted file selection failed: {error}',
-                    level='warning')
-                _end_failed_launch(ctx)
-                error_notify.notify_error(
-                    ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''),
-                    error=error)
-                return
-            if which_file > -1:
-                try:
-                    ctx.emulation.emurun.args = os.path.join(
-                        ctx.emulation.emurun.folder,
-                        ctx.emulation.emurun.extract_files[which_file]
-                    )
-                except (KeyError, IndexError, TypeError) as error:
-                    log(
-                        f'UMSA gui: could not select extracted file: {error}',
-                        level='warning')
+        if not _choose_extracted_file(ctx, exe, launch_id, emu_infos):
+            return
 
     try:
         if ctx.player.isPlayingVideo():

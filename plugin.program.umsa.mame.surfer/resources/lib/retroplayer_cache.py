@@ -1,9 +1,12 @@
 """Kodi RetroPlayer launch: find the ROM, prepare the file to play, start.
 
 ZIPs are extracted except for MAME arcade and eXoDOS; ``rom_extractor`` then
-joins split files of some lists and appends the extension of the list
-(``EXTENSIONS``, unless ``KEEP_EXTENSIONS`` accepts the file's own). Other files
-play from their original path, or from a copy in the cache when ``rom_cache`` is on.
+builds the ROM from the software-list XML (clean name, ``.m3u`` for disk sets) or
+extracts it plain with the extension of the list (``EXTENSIONS``, unless
+``KEEP_EXTENSIONS`` accepts the file's own). When the folder holds more than one
+startable file (for example a patched ROM next to the clean one) the user chooses,
+like for the other emulators. Other files play from their original path, or from a
+copy in the cache when ``rom_cache`` is on.
 """
 
 import os
@@ -26,6 +29,10 @@ from umsa_gui.strings import tr
 EMULATOR_NAME = "Retroplayer"
 # documentation file inside the Gamebase64 archives
 GB64_INFO_FILE = 'VERSION.NFO'
+
+
+class SelectionCancelled(Exception):
+    """Raised when the user closes the file selection."""
 
 
 @dataclass
@@ -151,7 +158,8 @@ def prepare_playfile(ctx):
     """Return the file RetroPlayer plays, or None when there is none.
 
     Fills ``ctx.emulation.emurun`` with the found ROMs; raises
-    ``CacheCopyCancelled`` / ``ShutdownRequested`` from a copy into the cache.
+    ``CacheCopyCancelled`` / ``ShutdownRequested`` from a copy into the cache
+    and ``SelectionCancelled`` when the user closes the file selection.
     """
 
     emurun = ctx.emulation.emurun
@@ -176,9 +184,12 @@ def prepare_playfile(ctx):
         if error:
             xbmc.log(f"UMSA gui: retroplayer: {error}", xbmc.LOGWARNING)
             return None
-        files = sorted(
-            name for name in emurun.extract_files or []
-            if name != GB64_INFO_FILE)
+        files = [name for name in emurun.extract_files or [] if name != GB64_INFO_FILE]
+        if len(files) > 1:
+            choice = ctx.dialog.select(tr(S.RUN_SELECT_FILE), files)
+            if choice < 0:
+                raise SelectionCancelled()
+            files = [files[choice]]
         return os.path.join(emurun.folder, files[0]) if files else None
 
     if ctx.rom_cache:
@@ -211,6 +222,10 @@ def run_retroplayer(ctx):
     except CacheCopyCancelled:
         xbmc.log("UMSA gui: retroplayer: copy into the ROM cache cancelled",
                  xbmc.LOGDEBUG)
+        _close(ctx)
+        return
+    except SelectionCancelled:
+        xbmc.log("UMSA gui: retroplayer: file selection cancelled", xbmc.LOGDEBUG)
         _close(ctx)
         return
     except OSError as error:
