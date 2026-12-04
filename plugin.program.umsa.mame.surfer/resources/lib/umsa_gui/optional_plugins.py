@@ -1,24 +1,12 @@
 """Optional Kodi plugin bridges.
 
-The PDF reader, the YouTube plugin, the SID decoder, the GME decoder (SPC and VGM), the
-snesapu decoder (SPC straight from an RSN) and Kodi's RAR VFS (``vfs.rar``, SPC archives) are
-optional add-on dependencies: the frontend must start when they are missing.
+The YouTube plugin, the SID decoder, the GME decoder (SPC and VGM), the snesapu decoder
+(SPC straight from an RSN) and Kodi's RAR VFS (``vfs.rar``, SPC archives) are optional
+add-on dependencies: the frontend must start when they are missing.
 """
 
 import xbmc
 from umsa_core.settings import VGM_BACKEND_ADDON
-
-try:
-    from pdf import play_pdf
-    KODIPDF = True
-except ImportError as error:
-    xbmc.log(f'UMSA gui: PDF reader plugin not available: {error}', xbmc.LOGDEBUG)
-    KODIPDF = False
-    play_pdf = None
-except Exception as error:  # noqa: BLE001 - a broken optional plugin must not stop the start
-    xbmc.log(f'UMSA gui: PDF reader plugin failed to load: {error}', xbmc.LOGWARNING)
-    KODIPDF = False
-    play_pdf = None
 
 YOUTUBE_ADDON_ID = "plugin.video.youtube"
 SIDPLAY_ADDON_ID = "audiodecoder.sidplay"

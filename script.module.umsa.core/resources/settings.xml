@@ -354,6 +354,14 @@
 						<heading>30124</heading>
 					</control>
 				</setting>
+				<setting id="pdf_prefer_external" type="boolean" label="30129" help="30229">
+					<level>0</level>
+					<default>false</default>
+					<dependencies>
+						<dependency type="enable" setting="pdf_viewer" operator="!is"></dependency>
+					</dependencies>
+					<control type="toggle"/>
+				</setting>
 				<setting id="aspect_ratio" type="string" label="30125" help="30225">
 					<level>0</level>
 					<default>16:9</default>

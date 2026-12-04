@@ -132,7 +132,7 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
         media_list=media,
         gamelist_actions=GamelistActionsCtx(
             view=view, services=services, software=software, listing=listing,
-            settings=settings, run_emulator=run_emulator, exit=exit,
+            settings=settings, run_emulator=run_emulator,
             emulator=emulator, gamelist=gamelist, artwork=artwork,
             selector=selector, sid=sid, spc=spc, vgm_addon=vgm_addon),
         scan_orchestrator=scan,

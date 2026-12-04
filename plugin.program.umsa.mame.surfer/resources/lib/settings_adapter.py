@@ -50,6 +50,7 @@ class FrontendSettings:
     pref_country: str = ''
     temp_dir: str = ''
     pdfviewer: str = ''
+    pdf_prefer_external: bool = False
     terminal: object = False
     emulation_start: int = 0
     playvideo: bool = False
@@ -86,6 +87,7 @@ class FrontendSettings:
         self.pref_country = core.pref_country
         self.temp_dir = core.rom_temp_dir
         self.pdfviewer = core.pdf_viewer
+        self.pdf_prefer_external = core.pdf_prefer_external
         self.terminal = core.terminal
         self.emulation_start = core.emulation_start
         self.playvideo = bool(core.auto_play_videos)

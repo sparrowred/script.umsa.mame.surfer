@@ -111,7 +111,6 @@ from umsa_gui.filter_ui import empty_filter_lists
 from umsa_gui.gamelist import GamelistSettle
 from umsa_gui.music_session import KodiMusicBackend, MusicSession, ProcessMusicBackend
 from umsa_gui.optional_plugins import (
-    KODIPDF,
     sid_playable,
     spc_playable,
     vgm_addon_selected,
@@ -358,7 +357,6 @@ class UMSA(xbmcgui.WindowXML):
                 self.ctx.software_selector, refresh_text=played)
 
         xbmc.log("UMSA gui: onInit: done")
-        xbmc.log(f"UMSA gui: PDF Reader import: {KODIPDF}")
         xbmc.log(f"UMSA gui: YouTube add-on available: {youtube_available()}")
 
     def _after_retroplayer_game(self):

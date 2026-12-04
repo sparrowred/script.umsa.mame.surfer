@@ -11,6 +11,7 @@ from json import dumps
 
 import xbmc
 import xbmcgui
+import xbmcvfs
 from umsa_core import (
     ProcessRunner,
     ShutdownRequested,
@@ -24,6 +25,7 @@ from umsa_core.emulation import format_vgm_title
 from umsa_core.emulator_choice import BUILTIN_EMULATORS
 from umsa_core.game_labels import split_gamename
 from umsa_core.media_files import art_file_name, media_kind, read_text
+from umsa_core.pdf_pages import extract_page_images
 from umsa_core.support import marp_search
 from umsa_core.vgm_header import track_member
 
@@ -84,6 +86,9 @@ from .constants import (
 )
 from .strings import tr
 
+# own temp folder: only its page files are replaced by the next manual
+MANUAL_PAGES_DIR = 'special://temp/umsa_manual/'
+
 # emulators started by the action rows of the machine list
 ACTION_EMULATORS = {
     ACTION_START_MAME: dict(BUILTIN_EMULATORS['mame']),
@@ -108,7 +113,6 @@ class GamelistActionsCtx:
 
     Attributes:
         run_emulator: Window callback that starts the emulator.
-        exit: Window callback that closes the add-on.
         emulator: Context of the emulator setup, which an entry leads to.
         gamelist: Context of the game list, which an entry leads to.
         artwork: Context of the artwork presenter, which an entry leads to.
@@ -124,7 +128,6 @@ class GamelistActionsCtx:
     listing: object = None
     settings: object = None
     run_emulator: object = None
-    exit: object = None
     emulator: object = None
     gamelist: object = None
     artwork: object = None
@@ -497,28 +500,61 @@ def open_sid_file(ctx, art_id):
 
 
 def open_manual(ctx, path):
-    """Open a PDF manual.
+    """Open a PDF manual; the window stays open.
 
-    The Kodi PDF reader add-on is used when it is installed, else the
-    external viewer of the settings; without both the user is told so and
-    the window stays open.
+    The built-in reader shows the scanned pages of the PDF in a paused Kodi
+    slideshow. The external viewer of the settings opens the manual instead
+    when it is preferred or when the PDF has no readable page; for a PDF with
+    only some readable pages the user chooses. Without the viewer the user
+    is told what is missing. A cancelled extraction stays silent.
     """
 
-    if optional_plugins.KODIPDF:
-        # the reader takes over the display
-        ctx.exit()
-        try:
-            optional_plugins.play_pdf(path, compress=True, is_image_plugin=False)
-        except Exception as error:  # noqa: BLE001 - reported to the user
-            # the window is closed already, the notification shows anyway
-            _report(ctx, S.MEDIA_MANUAL_FAILED, f'manual {path!r}', error)
-        return
     viewer = ctx.settings.pdfviewer
-    if not viewer:
-        ctx.services.dialog.notification(
-            tr(S.MANUAL_TITLE), tr(S.MANUAL_NO_VIEWER),
-            xbmcgui.NOTIFICATION_ERROR, 5000)
+    if viewer and ctx.settings.pdf_prefer_external:
+        _open_external_manual(ctx, viewer, path)
         return
+    pages_dir = xbmcvfs.translatePath(MANUAL_PAGES_DIR)
+    try:
+        manual = progress_call.call_with_progress(
+            ctx.services, S.MANUAL_TITLE, S.LOADING,
+            lambda: extract_page_images(path, pages_dir))
+    except CallCancelled:
+        log('UMSA gui: manual extraction cancelled', level='debug')
+        return
+    except ShutdownRequested:
+        log('UMSA gui: manual extraction stopped by Kodi shutdown')
+        return
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        _report(ctx, S.MEDIA_MANUAL_FAILED, f'manual {path!r}', error)
+        return
+    shown, total = len(manual.pages), manual.page_count
+    if shown and not manual.complete:
+        log(f'UMSA gui: manual {path!r}: {shown} of {total} pages readable')
+        if viewer:
+            if ctx.services.dialog.yesno(
+                    tr(S.MANUAL_TITLE), tr(S.MANUAL_PARTIAL_ASK, shown, total)):
+                _open_external_manual(ctx, viewer, path)
+                return
+        else:
+            ctx.services.dialog.notification(
+                tr(S.MANUAL_TITLE), tr(S.MANUAL_PARTIAL, shown, total),
+                xbmcgui.NOTIFICATION_INFO, 5000)
+    if shown:
+        # without "pause" the slideshow turns the pages on its own
+        xbmc.executebuiltin(f'SlideShow({pages_dir},notrandom,pause)')
+        return
+    log(f'UMSA gui: manual {path!r} has no readable pages')
+    if viewer:
+        _open_external_manual(ctx, viewer, path)
+        return
+    ctx.services.dialog.notification(
+        tr(S.MANUAL_TITLE), tr(S.MANUAL_NO_PAGES),
+        xbmcgui.NOTIFICATION_ERROR, 5000)
+
+
+def _open_external_manual(ctx, viewer, path):
+    """Start the external PDF viewer ``viewer`` with the manual ``path``."""
+
     # the viewer is a program of its own: the window stays open, nothing waits
     try:
         runner = ProcessRunner()

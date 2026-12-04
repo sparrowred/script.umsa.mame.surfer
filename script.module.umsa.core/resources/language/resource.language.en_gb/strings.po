@@ -163,6 +163,10 @@ msgctxt "#30128"
 msgid "Use the media cache"
 msgstr ""
 
+msgctxt "#30129"
+msgid "Prefer the external PDF viewer"
+msgstr ""
+
 msgctxt "#30130"
 msgid "Clean up status database"
 msgstr ""
@@ -296,7 +300,7 @@ msgid "Sort extracted and cached ROMs into Batocera-style system folders inside 
 msgstr ""
 
 msgctxt "#30224"
-msgid "Program used to open manuals when the Kodi PDF reader add-on is not installed."
+msgid "Program used to open manuals when you prefer it, or for manuals with pages the built-in reader cannot show (text PDFs, unusual image formats)."
 msgstr ""
 
 msgctxt "#30225"
@@ -313,6 +317,10 @@ msgstr ""
 
 msgctxt "#30228"
 msgid "Only when needed: only archive members Kodi cannot read. Videos only: videos are copied before they play - recommended for media on a network share; images load directly and use Kodi's own image cache. Archives: every file inside an archive. Always (experimental): archive members and single files; images are copied in the background the first time they are shown, which can slow down artwork on slow devices. Videos, manuals and extras are copied before they open."
+msgstr ""
+
+msgctxt "#30229"
+msgid "Open manuals in the external PDF viewer instead of the built-in reader. Off: the built-in reader shows the scanned pages; for a manual with pages it cannot show, the external viewer is offered."
 msgstr ""
 
 msgctxt "#30230"

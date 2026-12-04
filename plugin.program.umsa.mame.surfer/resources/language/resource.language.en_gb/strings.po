@@ -874,7 +874,7 @@ msgid "Manual"
 msgstr ""
 
 msgctxt "#32560"
-msgid "No PDF viewer: install the Kodi PDF reader add-on or set an external PDF viewer in the settings."
+msgid "No readable pages in this manual: set an external PDF viewer in the settings."
 msgstr ""
 
 msgctxt "#32561"
@@ -1563,4 +1563,12 @@ msgstr ""
 
 msgctxt "#32712"
 msgid "Remove default {0}?"
+msgstr ""
+
+msgctxt "#32713"
+msgid "Only {0} of {1} pages can be shown here. Open the manual in the external PDF viewer?"
+msgstr ""
+
+msgctxt "#32714"
+msgid "Only {0} of {1} pages can be shown: set an external PDF viewer in the settings."
 msgstr ""

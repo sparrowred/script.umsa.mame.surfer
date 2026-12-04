@@ -93,6 +93,7 @@ class SharedSettings:
     rom_cache: bool = False
     batocera_layout: bool = True
     pdf_viewer: str = ""
+    pdf_prefer_external: bool = False
     aspect_ratio: str = DEFAULT_ASPECT_RATIO
 
     @classmethod

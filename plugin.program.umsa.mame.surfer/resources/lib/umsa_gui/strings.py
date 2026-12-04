@@ -240,7 +240,7 @@ IMPORT_NOT_REMOVED = 32558  # {0} legacy file(s) not removed: {1}.
 
 # manuals
 MANUAL_TITLE = 32559
-MANUAL_NO_VIEWER = 32560
+MANUAL_NO_PAGES = 32560
 MANUAL_VIEWER_FAILED = 32561  # Could not start the PDF viewer: {0}
 
 # error notifications (umsa_gui.error_notify): heading = what failed,
@@ -417,6 +417,8 @@ EMU_NONE = 32709
 EMU_NO_CONNECTIONS = 32710
 EMU_REMOVE_CONNECTION_CONFIRM = 32711  # Remove {0}?
 EMU_REMOVE_DEFAULT_CONFIRM = 32712  # Remove default {0}?
+MANUAL_PARTIAL_ASK = 32713  # Only {0} of {1} pages ... external PDF viewer?
+MANUAL_PARTIAL = 32714  # Only {0} of {1} pages can be shown: ...
 
 
 def tr(string_id, *args):

@@ -5,7 +5,6 @@
     <import addon="xbmc.python" version="3.0.1"/>
     <import addon="script.module.umsa.core" version="0.1.0"/>
     <import addon="screensaver.umsa.mame.surfer" version="0.1.0" optional="true"/>
-    <import addon="plugin.image.pdfreader" optional="true"/>
     <import addon="plugin.video.youtube" optional="true"/>
     <import addon="audiodecoder.sidplay" optional="true"/>
     <import addon="audiodecoder.gme" optional="true"/>
