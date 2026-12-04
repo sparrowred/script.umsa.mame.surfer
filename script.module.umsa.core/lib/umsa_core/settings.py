@@ -41,7 +41,10 @@ VGM_BACKEND_ADDON = 1
 VGM_BACKENDS = (VGM_BACKEND_MAME, VGM_BACKEND_ADDON)
 
 DEFAULT_VGM_PORT = 22713
-COUNTRIES = ("USA", "Europe", "Japan")
+COUNTRIES = (
+    "USA", "Europe", "Japan", "World", "UK", "Germany", "France", "Spain",
+    "Italy", "Netherlands", "Sweden", "Australia", "Brazil", "Korea", "China",
+)
 
 # Filter category names shown in the UI; must match the status.db filter mappings.
 FILTER_CATEGORIES = [
@@ -88,6 +91,8 @@ class SharedSettings:
     media_cache_mb: int = 1024
     # Frontend
     pref_country: str = "USA"
+    pref_country2: str = ""
+    pref_country3: str = ""
     auto_play_videos: bool = False
     rom_temp_dir: str = ""
     rom_cache: bool = False
@@ -135,9 +140,22 @@ class SharedSettings:
             values["media_cache_mb"] = defaults.media_cache_mb
         if values["pref_country"] not in COUNTRIES:
             values["pref_country"] = defaults.pref_country
+        for name in ("pref_country2", "pref_country3"):
+            if values[name] not in COUNTRIES:
+                values[name] = ""
         if values["aspect_ratio"] not in ASPECT_RATIOS:
             values["aspect_ratio"] = defaults.aspect_ratio
         return cls(**values)
+
+    @property
+    def region_preferences(self) -> tuple:
+        """Return the preferred regions in priority order, empty ones and duplicates removed."""
+
+        regions = []
+        for region in (self.pref_country, self.pref_country2, self.pref_country3):
+            if region and region not in regions:
+                regions.append(region)
+        return tuple(regions)
 
     @property
     def nonmame(self) -> dict:

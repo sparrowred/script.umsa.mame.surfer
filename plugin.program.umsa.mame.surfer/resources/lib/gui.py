@@ -513,7 +513,7 @@ class UMSA(xbmcgui.WindowXML):
         if CORE_DATA_PATHS.umsa_db.is_file():
             self.services.ggdb = DBMod(
                 SETTINGS_FOLDER, self.settings.nonmame,
-                self.filters.filter_lists, self.settings.pref_country)
+                self.filters.filter_lists, self.settings.region_preferences)
             self.services.ggdb.art_queries.set_archive_cache(self.services.archive_cache)
             # a umsa.db without software (broken download) is fetched again,
             # once, before the default filter is created from it
@@ -763,7 +763,7 @@ class UMSA(xbmcgui.WindowXML):
         ggdb = self.services.ggdb
         if ggdb is not None:
             ggdb.nonmame = settings.nonmame
-            ggdb.pref_country = settings.pref_country
+            ggdb.region_preferences = settings.region_preferences
             ggdb.art_queries.set_archive_cache(self.services.archive_cache)
 
     # --- emulators ------------------------------------------------------

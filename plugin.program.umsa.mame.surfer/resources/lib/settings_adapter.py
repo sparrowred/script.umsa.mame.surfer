@@ -47,7 +47,7 @@ class FrontendSettings:
     vgm_max_duration: int = MAX_PLAYBACK_SECONDS
     vgm_port: object = None
     vgm_intro_duration: int = 0
-    pref_country: str = ''
+    region_preferences: tuple = ()
     temp_dir: str = ''
     pdfviewer: str = ''
     pdf_prefer_external: bool = False
@@ -84,7 +84,7 @@ class FrontendSettings:
         self.vgm_max_duration = core.vgm_max_duration
         self.vgm_port = core.vgm_port
         self.vgm_intro_duration = core.vgm_intro_duration
-        self.pref_country = core.pref_country
+        self.region_preferences = core.region_preferences
         self.temp_dir = core.rom_temp_dir
         self.pdfviewer = core.pdf_viewer
         self.pdf_prefer_external = core.pdf_prefer_external

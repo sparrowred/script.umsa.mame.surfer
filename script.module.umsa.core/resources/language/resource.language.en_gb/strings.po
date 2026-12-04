@@ -128,7 +128,7 @@ msgid "Play intro VGM (seconds)"
 msgstr ""
 
 msgctxt "#30120"
-msgid "Preferred region"
+msgid "Preferred region 1"
 msgstr ""
 
 msgctxt "#30121"
@@ -205,6 +205,14 @@ msgstr ""
 
 msgctxt "#30139"
 msgid "Archive program for .rsn"
+msgstr ""
+
+msgctxt "#30140"
+msgid "Preferred region 2"
+msgstr ""
+
+msgctxt "#30141"
+msgid "Preferred region 3"
 msgstr ""
 
 msgctxt "#30200"
@@ -284,7 +292,7 @@ msgid "Duration of the selected software's intro VGM, from 0 to 30 seconds. Set 
 msgstr ""
 
 msgctxt "#30220"
-msgid "Region whose version is shown first when a software exists in several regions."
+msgid "Region whose version is opened first when a software exists in several regions. Clean dumps come before prototypes, pirates and hacks; a country falls back to its region (Germany to Europe) after all chosen regions. The latest played set always wins."
 msgstr ""
 
 msgctxt "#30221"
@@ -363,6 +371,14 @@ msgctxt "#30239"
 msgid "7z or unrar. Only needed when Kodi's vfs.rar add-on is missing and no 7z/7zz/7za/unrar is found, or when the found one cannot unpack the .rsn files."
 msgstr ""
 
+msgctxt "#30240"
+msgid "Region tried after region 1 when the software has no set of region 1. Leave empty to use only the regions before."
+msgstr ""
+
+msgctxt "#30241"
+msgid "Region tried after region 2. Leave empty to use only the regions before."
+msgstr ""
+
 msgctxt "#30300"
 msgid "Normal"
 msgstr ""
@@ -409,6 +425,58 @@ msgstr ""
 
 msgctxt "#30318"
 msgid "Kodi add-on (audiodecoder.gme)"
+msgstr ""
+
+msgctxt "#30319"
+msgid "World"
+msgstr ""
+
+msgctxt "#30320"
+msgid "UK"
+msgstr ""
+
+msgctxt "#30321"
+msgid "Germany"
+msgstr ""
+
+msgctxt "#30322"
+msgid "France"
+msgstr ""
+
+msgctxt "#30323"
+msgid "Spain"
+msgstr ""
+
+msgctxt "#30324"
+msgid "Italy"
+msgstr ""
+
+msgctxt "#30325"
+msgid "Netherlands"
+msgstr ""
+
+msgctxt "#30326"
+msgid "Sweden"
+msgstr ""
+
+msgctxt "#30327"
+msgid "Australia"
+msgstr ""
+
+msgctxt "#30328"
+msgid "Brazil"
+msgstr ""
+
+msgctxt "#30329"
+msgid "Korea"
+msgstr ""
+
+msgctxt "#30330"
+msgid "China"
+msgstr ""
+
+msgctxt "#30331"
+msgid "None"
 msgstr ""
 
 msgctxt "#30400"

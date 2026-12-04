@@ -311,10 +311,78 @@
 							<option label="30310">USA</option>
 							<option label="30311">Europe</option>
 							<option label="30312">Japan</option>
+							<option label="30319">World</option>
+							<option label="30320">UK</option>
+							<option label="30321">Germany</option>
+							<option label="30322">France</option>
+							<option label="30323">Spain</option>
+							<option label="30324">Italy</option>
+							<option label="30325">Netherlands</option>
+							<option label="30326">Sweden</option>
+							<option label="30327">Australia</option>
+							<option label="30328">Brazil</option>
+							<option label="30329">Korea</option>
+							<option label="30330">China</option>
 						</options>
 					</constraints>
 					<control type="list" format="string">
 						<heading>30120</heading>
+					</control>
+				</setting>
+				<setting id="pref_country2" type="string" label="30140" help="30240">
+					<level>0</level>
+					<default></default>
+					<constraints>
+						<options>
+							<option label="30331"></option>
+							<option label="30310">USA</option>
+							<option label="30311">Europe</option>
+							<option label="30312">Japan</option>
+							<option label="30319">World</option>
+							<option label="30320">UK</option>
+							<option label="30321">Germany</option>
+							<option label="30322">France</option>
+							<option label="30323">Spain</option>
+							<option label="30324">Italy</option>
+							<option label="30325">Netherlands</option>
+							<option label="30326">Sweden</option>
+							<option label="30327">Australia</option>
+							<option label="30328">Brazil</option>
+							<option label="30329">Korea</option>
+							<option label="30330">China</option>
+						</options>
+						<allowempty>true</allowempty>
+					</constraints>
+					<control type="list" format="string">
+						<heading>30140</heading>
+					</control>
+				</setting>
+				<setting id="pref_country3" type="string" label="30141" help="30241">
+					<level>0</level>
+					<default></default>
+					<constraints>
+						<options>
+							<option label="30331"></option>
+							<option label="30310">USA</option>
+							<option label="30311">Europe</option>
+							<option label="30312">Japan</option>
+							<option label="30319">World</option>
+							<option label="30320">UK</option>
+							<option label="30321">Germany</option>
+							<option label="30322">France</option>
+							<option label="30323">Spain</option>
+							<option label="30324">Italy</option>
+							<option label="30325">Netherlands</option>
+							<option label="30326">Sweden</option>
+							<option label="30327">Australia</option>
+							<option label="30328">Brazil</option>
+							<option label="30329">Korea</option>
+							<option label="30330">China</option>
+						</options>
+						<allowempty>true</allowempty>
+					</constraints>
+					<control type="list" format="string">
+						<heading>30141</heading>
 					</control>
 				</setting>
 				<setting id="auto_play_videos" type="boolean" label="30121" help="30221">

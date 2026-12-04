@@ -14,6 +14,15 @@ from typing import Any
 from .dat_parser import DRIVER_WIP, driver_lookup_keys
 from .game_labels import make_time_nice
 from .logging import log
+from .music_lists import MUSIC_LISTS
+from .set_ranking import (
+    UNKNOWN_YEAR,
+    default_position,
+    machine_order_key,
+    preference_order,
+    release_year,
+    set_rank,
+)
 from .status_repository import PLAY_STATUS_DEFAULT, PLAY_STATUS_ORDERS
 
 # Sort orders of the favourites list.
@@ -129,11 +138,14 @@ class SoftwareDetails:
 
     ``games``, ``status``, ``dats`` and ``artwork`` are the repositories of
     ``umsa.db``, ``status.db`` and the attached ``dat``/``art`` schemas
-    (``DBMod.games`` ...).
+    (``DBMod.games`` ...). ``region_preferences`` are the preferred regions
+    (:data:`umsa_core.set_ranking.REGIONS` names, best first) that rank the
+    sets of a software.
     """
 
-    def __init__(self, games, status, dats, artwork):
+    def __init__(self, games, status, dats, artwork, region_preferences=()):
         """Keep the repositories; no connection is opened."""
+        self._region_preferences = tuple(region_preferences)
         self._games = games
         self._status = status
         self._dats = dats
@@ -396,19 +408,55 @@ class SoftwareDetails:
 
         return results, 0
 
-    def get_all_for_software(self, software_id, set_id=None):  # noqa: C901, PLR0912 - one branch per grouping case
+    def _ordered_setlists(self, diff_machines, system_refs, order) -> list:
+        """Sort the sets of every machine, then return the setlists in machine order.
+
+        ``system_refs`` maps a machine key to the set whose year is the year
+        of the system (the system set of a software list, the parent of an
+        arcade group).
+        """
+
+        for entry in diff_machines.values():
+            entry['setlist'].sort(key=lambda item: set_rank(item, order))
+        software_years = {}
+        for rank in {entry['rank'] for entry in diff_machines.values()}:
+            software_years[rank] = release_year([
+                item for entry in diff_machines.values() if entry['rank'] == rank
+                for item in entry['setlist']])
+        # A system's own year breaks ties between machines released in one year.
+        system_infos = self._games.get_set_infos_by_ids(system_refs.values())
+
+        def machine_order(key):
+            entry = diff_machines[key]
+            system_info = system_infos.get(system_refs[key])
+            return machine_order_key(
+                entry['rank'], software_years[entry['rank']], entry['setlist'],
+                (system_info['year'] if system_info else None) or UNKNOWN_YEAR,
+                entry['id'])
+
+        return [diff_machines[key]['setlist']
+                for key in sorted(diff_machines, key=machine_order)]
+
+    def get_all_for_software(self, software_id, set_id=None, regions=None):  # noqa: PLR0912 - one branch per grouping case
         """Return all sets of a software and of software with the same name.
 
         Software with the same name is another game. Returns
         ``(machines, pos_machine, pos_set, all_dat, all_art)``: ``machines``
         is a list per machine and software (the machines of ``software_id``
-        first, then the other software by its earliest year, each sorted by
-        year) of set dicts with play status, favourite flag, software id and
+        first, then the other software by its first release; each machine
+        ordered by the first release of its clean sets, older system first on
+        a tie; the sets of a machine ranked by :func:`umsa_core.set_ranking.set_rank`)
+        of set dicts with play status, favourite flag, software id and
         the machine to start on; ``all_dat`` and ``all_art``
         map set ids to DAT texts and artwork. ``pos_machine``/``pos_set``
         point to ``set_id`` when it is one of the sets (search result), else
-        to the latest played set, else to the first one.
+        to the latest played set, else to the best set of the first machine
+        with a set in one of the preferred ``regions`` (default: the
+        preferences of this object), else of the first machine.
         """
+
+        order = preference_order(
+            self._region_preferences if regions is None else regions)
 
         time1 = time.time()
 
@@ -443,8 +491,7 @@ class SoftwareDetails:
         set_drivers = {}
         system_sources = {}
         count = 1
-        # earliest year per software: sorts the other software
-        software_years = {}
+        system_refs = {}
         for software_rank, (set_software_id, diff_software) in enumerate(all_sets):
             for machine in diff_software:
 
@@ -455,12 +502,14 @@ class SoftwareDetails:
                 if machine['system_id'] == 270257: # mame
                     # Arcade sets are grouped by their parent.
                     resulting_machine = machine['cloneof_id'] or machine['id']
+                    system_ref = resulting_machine
                     best_machine = None
                     machine_name = 'mame'
                     machine_label = machine['category'] if machine['category_flag'] else 'Arcade'  # ismachine
                     set_drivers[machine['id']] = machine['source']
                 else: # swl
                     resulting_machine = str(machine['system_id'])
+                    system_ref = machine['system_id']
                     if machine['swl'] not in swl_machines:
                         swl_machines[machine['swl']] = (
                             repo.get_machines(machine['swl'])[0])
@@ -492,16 +541,10 @@ class SoftwareDetails:
                     diff_machines[machine_key] = {
                         'id'      : count,
                         'rank'    : software_rank,
-                        'year'    : machine['year'],
                         'setlist' : []
                     }
+                    system_refs[machine_key] = system_ref
                     count += 1
-                # The earliest year sorts the machine.
-                else:
-                    diff_machines[machine_key]['year'] = min(
-                        diff_machines[machine_key]['year'], machine['year'])
-                software_years[software_rank] = min(
-                    software_years.get(software_rank, machine['year']), machine['year'])
 
                 diff_machines[machine_key]['setlist'].append({
                     'id': machine['id'],
@@ -526,14 +569,8 @@ class SoftwareDetails:
                     'last_played': last_played,
                 })
 
-        def machine_order(entry):
-            rank = entry['rank']
-            if rank == 0:
-                return (0, '', 0, entry['year'])
-            return (1, software_years[rank], rank, entry['year'])
-
-        return_list = [entry['setlist']
-                       for entry in sorted(diff_machines.values(), key=machine_order)]
+        return_list = self._ordered_setlists(diff_machines, system_refs, order)
+        pos_machine, pos_set = default_position(return_list, order, MUSIC_LISTS)
         latest_set_id = self.get_latest_by_software(software_id)
         if latest_set_id:
             for count1, i in enumerate(return_list):

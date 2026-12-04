@@ -181,7 +181,7 @@ def update(ctx, what, core_data_paths):  # noqa: C901, PLR0915 - one branch per 
                     settings_folder,
                     ctx.settings.nonmame,
                     ctx.filters.filter_lists,
-                    ctx.settings.pref_country,
+                    ctx.settings.region_preferences,
                 )
                 ctx.services.ggdb.art_queries.set_archive_cache(ctx.services.archive_cache)
         except Exception as error:  # noqa: BLE001 - reported to the user

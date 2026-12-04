@@ -36,10 +36,10 @@ def _core_data_paths(db_path):
 class DBMod:
     """Persistent connections to umsa.db and status.db and their accessors."""
 
-    def __init__(self, db_path, nonmame=None, filter_lists=None, pref_country='US'):
+    def __init__(self, db_path, nonmame=None, filter_lists=None, region_preferences=()):
 
         self.nonmame = nonmame
-        self.pref_country = pref_country
+        self.region_preferences = tuple(region_preferences)
         # filter, order and selector state of the game lists; asks for the
         # connection on every call because open_db() replaces it
         self.gamelist = Gamelist(lambda: self.gdb)
@@ -273,7 +273,9 @@ class DBMod:
 
     @property
     def software(self):
-        return SoftwareDetails(self.games, self.status, self.dats, self.artwork)
+        return SoftwareDetails(
+            self.games, self.status, self.dats, self.artwork,
+            self.region_preferences)
 
     def ensure_default_filter(self, reset=False):
         """Create the default filter when missing; never raises.
