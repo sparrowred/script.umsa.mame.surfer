@@ -45,6 +45,8 @@ COUNTRIES = (
     "USA", "Europe", "Japan", "World", "UK", "Germany", "France", "Spain",
     "Italy", "Netherlands", "Sweden", "Australia", "Brazil", "Korea", "China",
 )
+# Value of the "None" entry of the second and third region: Kodi segfaults on an empty <option>.
+NO_COUNTRY = "none"
 
 # Filter category names shown in the UI; must match the status.db filter mappings.
 FILTER_CATEGORIES = [
@@ -91,8 +93,8 @@ class SharedSettings:
     media_cache_mb: int = 1024
     # Frontend
     pref_country: str = "USA"
-    pref_country2: str = ""
-    pref_country3: str = ""
+    pref_country2: str = NO_COUNTRY
+    pref_country3: str = NO_COUNTRY
     auto_play_videos: bool = False
     rom_temp_dir: str = ""
     rom_cache: bool = False
@@ -142,7 +144,7 @@ class SharedSettings:
             values["pref_country"] = defaults.pref_country
         for name in ("pref_country2", "pref_country3"):
             if values[name] not in COUNTRIES:
-                values[name] = ""
+                values[name] = NO_COUNTRY
         if values["aspect_ratio"] not in ASPECT_RATIOS:
             values["aspect_ratio"] = defaults.aspect_ratio
         return cls(**values)
@@ -153,7 +155,7 @@ class SharedSettings:
 
         regions = []
         for region in (self.pref_country, self.pref_country2, self.pref_country3):
-            if region and region not in regions:
+            if region in COUNTRIES and region not in regions:
                 regions.append(region)
         return tuple(regions)
 

@@ -331,10 +331,10 @@
 				</setting>
 				<setting id="pref_country2" type="string" label="30140" help="30240">
 					<level>0</level>
-					<default></default>
+					<default>none</default>
 					<constraints>
 						<options>
-							<option label="30331"></option>
+							<option label="30331">none</option>
 							<option label="30310">USA</option>
 							<option label="30311">Europe</option>
 							<option label="30312">Japan</option>
@@ -351,7 +351,6 @@
 							<option label="30329">Korea</option>
 							<option label="30330">China</option>
 						</options>
-						<allowempty>true</allowempty>
 					</constraints>
 					<control type="list" format="string">
 						<heading>30140</heading>
@@ -359,10 +358,10 @@
 				</setting>
 				<setting id="pref_country3" type="string" label="30141" help="30241">
 					<level>0</level>
-					<default></default>
+					<default>none</default>
 					<constraints>
 						<options>
-							<option label="30331"></option>
+							<option label="30331">none</option>
 							<option label="30310">USA</option>
 							<option label="30311">Europe</option>
 							<option label="30312">Japan</option>
@@ -379,7 +378,6 @@
 							<option label="30329">Korea</option>
 							<option label="30330">China</option>
 						</options>
-						<allowempty>true</allowempty>
 					</constraints>
 					<control type="list" format="string">
 						<heading>30141</heading>
