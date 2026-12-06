@@ -39,6 +39,7 @@ from .constants import (
     M_FAVORITES,
     M_FILTER,
     M_FULLSCREEN,
+    M_HELP,
     M_LSSAVER,
     M_MACHINE,
     M_MAKER,
@@ -221,6 +222,7 @@ def build_main_menu(ctx, select=None):
         list_items.append(_menu_item(tr(S.MENU_PLAY_MUSIC), str(M_PLAY_MUSIC)))
     list_items.append(_menu_item(tr(S.MENU_UPDATE), str(M_UPD)))
     list_items.append(_menu_item(tr(S.MENU_SETTINGS), str(M_ASETTINGS)))
+    list_items.append(_menu_item(tr(S.MENU_HELP), str(M_HELP)))
     list_items.append(_menu_item(tr(S.MENU_EXIT), str(M_EXIT)))
     ctx.view.getControl(MAIN_MENU).reset()
     ctx.view.getControl(MAIN_MENU).addItems(list_items)
@@ -240,6 +242,34 @@ def on_main_menu_action(ctx, action_id):
         _open_entry(ctx, _selected_entry(ctx))
     elif action_id in ACTION_CONTEXT:
         _entry_shortcut(ctx, _selected_entry(ctx))
+
+
+# (heading, lines) of the help text, as string ids
+HELP_SECTIONS = (
+    (S.HELP_HEAD_GENERAL, (S.HELP_ARROWS, S.HELP_SELECT, S.HELP_CONTEXT, S.HELP_BACK,
+                           S.HELP_JUMP)),
+    (S.HELP_HEAD_MUSIC, (S.HELP_MUSIC_FAVORITE, S.HELP_MUSIC_NEXT, S.HELP_MUSIC_FAST_FORWARD,
+                         S.HELP_MUSIC_STOP, S.HELP_MUSIC_VOLUME, S.HELP_MUSIC_MENU,
+                         S.HELP_MUSIC_AFTER_EXIT)),
+    (S.HELP_HEAD_SCREENSAVER, (S.HELP_SAVER_MUSIC, S.HELP_SAVER_RIGHT, S.HELP_SAVER_CONTEXT,
+                               S.HELP_SAVER_END)),
+)
+
+
+def help_text():
+    """Return the description of the controls with Kodi markup."""
+
+    blocks = []
+    for heading, lines in HELP_SECTIONS:
+        blocks.append("[CR]".join([f"[B]{tr(heading)}[/B]"] + [f"- {tr(line)}" for line in lines]))
+    blocks.append(f"[I]{tr(S.HELP_NOTE)}[/I]")
+    return "[CR][CR]".join(blocks)
+
+
+def show_help(ctx):
+    """Show the description of the controls in a text box."""
+
+    ctx.services.dialog.textviewer(tr(S.HELP_TITLE), help_text())
 
 
 def _selected_entry(ctx):
@@ -279,6 +309,10 @@ def _open_entry(ctx, entry):
     if entry == M_PLAY_MUSIC:
         _close(ctx)
         _play_music(ctx)
+        return
+    if entry == M_HELP:
+        _close(ctx)
+        show_help(ctx)
         return
     if entry == M_FILTER:
         ctx.view.setFocus(ctx.view.getControl(FILTER_CATEGORY_LIST))

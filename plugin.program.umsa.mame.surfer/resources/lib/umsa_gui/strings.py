@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32712) and must stay in step with the English
+the string ids (range 32300-32738) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -413,6 +413,30 @@ EMU_REMOVE_CONNECTION_CONFIRM = 32711  # Remove {0}?
 EMU_REMOVE_DEFAULT_CONFIRM = 32712  # Remove default {0}?
 MANUAL_PARTIAL_ASK = 32713  # Only {0} of {1} pages ... external PDF viewer?
 MANUAL_PARTIAL = 32714  # Only {0} of {1} pages can be shown: ...
+
+# help
+MENU_HELP = 32717
+HELP_TITLE = 32718
+HELP_HEAD_GENERAL = 32719
+HELP_HEAD_MUSIC = 32720
+HELP_HEAD_SCREENSAVER = 32721
+HELP_ARROWS = 32722
+HELP_SELECT = 32723
+HELP_CONTEXT = 32724
+HELP_BACK = 32725
+HELP_JUMP = 32726
+HELP_MUSIC_FAVORITE = 32727
+HELP_MUSIC_NEXT = 32728
+HELP_MUSIC_FAST_FORWARD = 32729
+HELP_MUSIC_STOP = 32730
+HELP_MUSIC_VOLUME = 32731
+HELP_MUSIC_MENU = 32732
+HELP_MUSIC_AFTER_EXIT = 32733
+HELP_SAVER_MUSIC = 32734
+HELP_SAVER_RIGHT = 32735
+HELP_SAVER_CONTEXT = 32736
+HELP_SAVER_END = 32737
+HELP_NOTE = 32738
 
 
 def tr(string_id, *args):

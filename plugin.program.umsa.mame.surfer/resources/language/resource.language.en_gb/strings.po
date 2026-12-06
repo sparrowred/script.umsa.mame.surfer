@@ -1548,3 +1548,91 @@ msgstr ""
 msgctxt "#32716"
 msgid "Favourite on/off"
 msgstr ""
+
+msgctxt "#32717"
+msgid "Help"
+msgstr ""
+
+msgctxt "#32718"
+msgid "Controls"
+msgstr ""
+
+msgctxt "#32719"
+msgid "Frontend"
+msgstr ""
+
+msgctxt "#32720"
+msgid "Music (while music plays)"
+msgstr ""
+
+msgctxt "#32721"
+msgid "Screensaver"
+msgstr ""
+
+msgctxt "#32722"
+msgid "Arrows / D-pad: move through the menus and lists"
+msgstr ""
+
+msgctxt "#32723"
+msgid "OK / Enter / A: start the game or open the entry"
+msgstr ""
+
+msgctxt "#32724"
+msgid "Context menu (C, Menu, long Back, X): main menu; on a menu entry: its shortcut"
+msgstr ""
+
+msgctxt "#32725"
+msgid "Back (Backspace, Esc, B): close a popup or stop the preview video, otherwise exit"
+msgstr ""
+
+msgctxt "#32726"
+msgid "Digits 2-9: jump in the focused list"
+msgstr ""
+
+msgctxt "#32727"
+msgid "0: favourite on/off"
+msgstr ""
+
+msgctxt "#32728"
+msgid "1, Skip+ (.), RB/RT outside the lists: next title"
+msgstr ""
+
+msgctxt "#32729"
+msgid "Fast forward (F): favourite (MAME VGM and command line players)"
+msgstr ""
+
+msgctxt "#32730"
+msgid "Stop (X): stop the music"
+msgstr ""
+
+msgctxt "#32731"
+msgid "Volume +/-: volume of MAME VGM"
+msgstr ""
+
+msgctxt "#32732"
+msgid "Main menu > Play music: next title, favourite on/off, stop, new selection"
+msgstr ""
+
+msgctxt "#32733"
+msgid "The music keeps playing after exit: stop it here or with the Kodi favourite 'UMSA: Stop music' (created in the settings)"
+msgstr ""
+
+msgctxt "#32734"
+msgid "Up or 1: next title, Down or 0: favourite on/off (while music plays)"
+msgstr ""
+
+msgctxt "#32735"
+msgid "Right: next video (video mode) or next title"
+msgstr ""
+
+msgctxt "#32736"
+msgid "Context menu: open the shown game in the frontend"
+msgstr ""
+
+msgctxt "#32737"
+msgid "Any other key: end the screensaver"
+msgstr ""
+
+msgctxt "#32738"
+msgid "Keys of the TV remote (CEC) and of the gamepad depend on the Kodi keymap."
+msgstr ""

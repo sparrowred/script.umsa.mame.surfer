@@ -216,6 +216,7 @@ M_PLAYERS = 90
 M_STATUS_OVERVIEW = 201
 M_FULLSCREEN = 202
 M_PLAY_MUSIC = 203
+M_HELP = 204
 
 # order of listmode submenu for select
 SUBMENU_ORDER = {
