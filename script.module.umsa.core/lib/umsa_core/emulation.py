@@ -1,13 +1,12 @@
-"""Emulator launches and VGM playback (:class:`Emulation`).
+"""Emulator launches (:class:`Emulation`).
 
-``stop_vgm`` is the only way to stop a VGM playback; only one runs at a time.
+VGM playback belongs to :class:`~umsa_core.vgm_playback.VgmPlayback`, whose
+``stop_vgm`` is the only way to stop it; ``Emulation`` delegates its VGM members.
 """
 
 import os
 import shlex
 import subprocess
-import traceback
-from threading import Event, Lock, Thread, current_thread
 from time import monotonic
 
 from umsa_core import (
@@ -46,24 +45,16 @@ from umsa_core.vgm_header import (
     MAX_PLAYBACK_SECONDS,
     format_vgm_title,  # noqa: F401  (re-exported for the GUI)
 )
-from umsa_core.vgm_player import VgmPlayer
-from umsa_core.vgm_socket import VgmSocketServer
+from umsa_core.vgm_playback import (
+    VGM_CONNECT_TIMEOUT,  # noqa: F401
+    VGM_KILL_JOIN_TIMEOUT,  # noqa: F401
+    VGM_STOP_TIMEOUT,
+    VOLUME_COMMANDS,  # noqa: F401
+    VOLUME_STEP_INTERVAL,  # noqa: F401
+    VgmPlayback,
+)
 
 CHD_PROCESS_STOP_TIMEOUT = 2
-# stop_vgm(): seconds the VGM workers get to end after the stop request, and
-# after the kill that follows when they did not.
-VGM_STOP_TIMEOUT = 3.0
-VGM_KILL_JOIN_TIMEOUT = 1.0
-# Longest wait in seconds for vgmplay.lua to connect after MAME was started.
-# Measured connects took 0.44-0.79 s; a MAME that fails to start ends the
-# wait early (process exit check), so this only bounds a MAME that hangs
-# before the script runs.
-VGM_CONNECT_TIMEOUT = 10.0
-# Shortest gap in seconds between two volume steps sent to vgmplay.lua: Kodi
-# raises the volume actions of an analog trigger in bursts, one step per
-# action would change the gain by many dB at once (about 5 dB/s while held).
-VOLUME_STEP_INTERVAL = 0.2
-VOLUME_COMMANDS = (b'volume_up', b'volume_down')
 
 
 def parse_mame_ini(ini_file):
@@ -120,7 +111,7 @@ def resolve_mame_paths(mame_ini, mame_dir):
 
 
 class Emulation:
-    """Launch emulators and play VGM tracks with MAME; owns the processes."""
+    """Launch emulators and own their process; VGM playback goes to ``vgm``."""
 
     def __init__(self, temp_dir='.', mame_ini_file=None, mame_dir='.', mame_exe=None,  # noqa: PLR0913 - one parameter per emulator setting
                     chdman_exe=None, vgmlua_script=None, vgm_info_callback=None, nonmame=None,
@@ -128,28 +119,16 @@ class Emulation:
                     vgm_max_duration=MAX_PLAYBACK_SECONDS, rom_cache=False,
                     cache_layout=None, vgm_port=None, dat_db=None):
         self.percent = 0 # chd convert
-        # None: VGMPLAY_PORT of the environment, else the default port.
-        self.vgm_port = vgm_port
         self.mame_exe = mame_exe
         self.mame_dir = mame_dir
         self.chdman_exe = chdman_exe
         self.process = None
-        # Called with the exception when a VGM worker fails (GUI notification).
-        self.on_vgm_error = None
-        # The start lock makes "is a playback running?" and starting its
-        # worker one step.
-        self._vgm_process = None
-        self._vgm_stop = Event()
-        self._vgm_start_lock = Lock()
-        self.pvgm_thread = None
         self.process_runner = ProcessRunner()
         self.temp_dir = temp_dir
         self.emurun = EmuRun()
-        self.lua_script = vgmlua_script
         # A fresh dict per instance, so instances never share one default.
         self.nonmame = nonmame if nonmame is not None else {}
         self.terminal = terminal
-        self.vgmplay_exe = vgmplay_exe
 
         self.mame_ini = self._load_mame_ini(mame_ini_file, mame_dir)
 
@@ -170,7 +149,7 @@ class Emulation:
             dat_db=dat_db,
         )
 
-        self.vgm_player = VgmPlayer(
+        self.vgm = VgmPlayback(
             mame_exe=mame_exe,
             mame_dir=mame_dir,
             vgmplay_exe=vgmplay_exe,
@@ -179,17 +158,7 @@ class Emulation:
             vgm_info_callback=vgm_info_callback,
             vgm_stopped_callback=vgm_stopped_callback,
             max_vgm_duration=vgm_max_duration,
-        )
-
-        self._clock = monotonic
-        self._volume_lock = Lock()
-        self._last_volume_step = None
-
-        self.vgm_socket = VgmSocketServer(
-            logger=log,
-            process_exited=lambda: self.process is not None and self.process.poll() is not None,
-            # gain_db/state of the level frames feed the music info.
-            frame_listener=self.vgm_player.on_lua_log,
+            vgm_port=vgm_port,
         )
 
     @staticmethod
@@ -211,8 +180,8 @@ class Emulation:
         """Take over changed settings without recreating the instance.
 
         A running emulator or VGM track keeps its arguments; the next start
-        uses the new values. LaunchPreparer and VgmPlayer hold copies, so they
-        are updated too.
+        uses the new values. LaunchPreparer and VgmPlayback hold copies, so
+        they are updated too.
         """
         self.temp_dir = temp_dir
         self.mame_dir = mame_dir
@@ -220,9 +189,6 @@ class Emulation:
         self.chdman_exe = chdman_exe
         self.nonmame = nonmame if nonmame is not None else {}
         self.terminal = terminal
-        self.vgmplay_exe = vgmplay_exe
-        # Used by the next playback: a running one keeps its listener.
-        self.vgm_port = vgm_port
         self.mame_ini = self._load_mame_ini(mame_ini_file, mame_dir)
 
         preparer = self.launch_preparer
@@ -236,28 +202,57 @@ class Emulation:
         preparer.rom_cache = rom_cache
         preparer.cache_layout = cache_layout
 
-        player = self.vgm_player
-        player.mame_exe = mame_exe
-        player.mame_dir = mame_dir
-        player.vgmplay_exe = vgmplay_exe
-        player.rom_paths = self.mame_ini.get('rompath', [])
-        player.max_vgm_duration = vgm_max_duration
+        self.vgm.apply_settings(
+            mame_exe, mame_dir, vgmplay_exe, self.mame_ini.get('rompath', []),
+            vgm_max_duration, vgm_port)
+
+    @property
+    def vgm_player(self):
+        return self.vgm.player
+
+    @property
+    def vgm_socket(self):
+        return self.vgm.vgm_socket
+
+    @property
+    def on_vgm_error(self):
+        return self.vgm.on_vgm_error
+
+    @on_vgm_error.setter
+    def on_vgm_error(self, callback):
+        self.vgm.on_vgm_error = callback
 
     @property
     def playvgm(self):
-        return self.vgm_player.playvgm
+        return self.vgm.playvgm
 
     @playvgm.setter
     def playvgm(self, value):
-        self.vgm_player.playvgm = value
+        self.vgm.playvgm = value
 
     @property
     def playintrovgm(self):
-        return self.vgm_player.playintrovgm
+        return self.vgm.playintrovgm
 
     @playintrovgm.setter
     def playintrovgm(self, value):
-        self.vgm_player.playintrovgm = value
+        self.vgm.playintrovgm = value
+
+    @property
+    def vgm_stop_requested(self):
+        return self.vgm.vgm_stop_requested
+
+    def send_vgmaction(self, data):
+        return self.vgm.send_vgmaction(data)
+
+    def stop_vgm(self, timeout=VGM_STOP_TIMEOUT):
+        return self.vgm.stop_vgm(timeout)
+
+    def play_vgm_thread(self, vgm, sec2run=90, intro=False, plan=None, info=None):
+        return self.vgm.play_vgm_thread(vgm, sec2run, intro, plan=plan, info=info)
+
+    def play_vgm(self, vgm, sec2run=90, intro=False, info=None, plan=None):
+        return self.vgm.play_vgm(vgm, sec2run, intro, info=info, plan=plan)
 
     @property
     def snapshot_directory(self):
@@ -478,263 +473,6 @@ class Emulation:
     def kill(self):
         if self.process:
             self.process.kill()
-
-    def _configured_vgm_port(self):
-        """Return the VGM control port as a string, ``None`` for the default.
-
-        The setting ``vgm_port`` wins; without one (use outside Kodi) the
-        environment variable ``VGMPLAY_PORT`` is used.
-        """
-        if self.vgm_port:
-            return str(self.vgm_port)
-        return os.environ.get('VGMPLAY_PORT')
-
-    def _start_vgm_server(self):
-        """Start the socket server for vgmplay.lua; ``False`` when it failed."""
-        if not self.vgm_socket.start_server(self._configured_vgm_port()):
-            log("UMSA VGM: failed to start socket server, VGM playback disabled", level='warning')
-            self.vgm_socket.close_server()
-            return False
-        return True
-
-    def _accept_vgm_conn(self):
-        """Wait up to ``VGM_CONNECT_TIMEOUT`` for vgmplay.lua; return whether it came.
-
-        Logs how long the connection took (data for slower devices).
-        """
-        started = monotonic()
-        connected = self.vgm_socket.wait_for_connection(
-            timeout=VGM_CONNECT_TIMEOUT, token=self.vgm_player.vgm_token)
-        elapsed = monotonic() - started
-        if connected:
-            log(f'UMSA VGM: Lua connected after {elapsed:.2f} s', level='debug')
-        else:
-            log(f'UMSA VGM: no Lua connection after {elapsed:.2f} s '
-                f'(limit {VGM_CONNECT_TIMEOUT:.0f} s)', level='debug')
-        return connected
-
-    def _close_vgm_sockets(self):
-        """Close the VGM socket server and its client."""
-        self.vgm_socket.close_server()
-
-    def send_vgmaction(self, data):
-        """Send a command to vgmplay.lua; return ``False`` when it was not sent.
-
-        A volume step within ``VOLUME_STEP_INTERVAL`` of the last sent one is
-        dropped and returns ``True``, so a burst of volume actions changes the
-        gain by one step only.
-        """
-        if data.rstrip(b'\n') not in VOLUME_COMMANDS:
-            return self.vgm_socket.send_command(data)
-        with self._volume_lock:
-            now = self._clock()
-            if (self._last_volume_step is not None
-                    and now - self._last_volume_step < VOLUME_STEP_INTERVAL):
-                log('UMSA VGM: volume step skipped', level='debug')
-                return True
-            sent = self.vgm_socket.send_command(data)
-            if sent:
-                self._last_volume_step = now
-            return sent
-
-    def _vgm_workers(self):
-        """Return the running VGM worker threads, without the calling thread."""
-        return [
-            thread for thread in (self.pvgm_thread,)
-            if thread is not None and thread is not current_thread()
-            and thread.is_alive()]
-
-    def _vgm_busy(self):
-        """Return ``True`` while a VGM playback runs or its worker still ends.
-
-        A worker stopped with ``stop_vgm(timeout=0)`` keeps running for a
-        moment; its ``finally`` resets the playback state and closes the
-        socket server, so no new playback may start before it ended.
-        """
-        return bool(self.playvgm or self._vgm_workers())
-
-    @property
-    def vgm_stop_requested(self):
-        """Return whether :meth:`stop_vgm` ran since the last VGM start."""
-
-        return self._vgm_stop.is_set()
-
-    def _end_vgm_process(self, how):
-        """Terminate or kill the MAME process of the running track."""
-        process = self._vgm_process
-        if process is None or process.poll() is not None:
-            return
-        log(f'UMSA Emu: stop vgm - {how} MAME vgmplay', level='debug')
-        try:
-            getattr(process, how)()
-        except Exception as error:  # noqa: BLE001 - stop path; must not mask the original error, logged
-            log(f'UMSA Emu: stop vgm - could not {how} MAME vgmplay: {error}',
-                level='warning')
-
-    def stop_vgm(self, timeout=VGM_STOP_TIMEOUT):
-        """Stop the VGM playback in every state.
-
-        ``exit`` over the Lua socket ends a connected track. Without a
-        connection (MAME still starting) the process is terminated.
-        The workers get ``timeout`` seconds to end; the process is killed
-        when they do not. ``timeout=0`` does not wait (Kodi window handlers).
-
-        Returns True when no VGM worker runs any more. Never raises.
-        """
-        self._vgm_stop.set()
-        try:
-            sent = self.send_vgmaction(b'exit')
-        except Exception as error:  # noqa: BLE001 - stop path; falls back to terminate, logged
-            log(f'UMSA Emu: stop vgm - exit command failed: {error}', level='warning')
-            sent = False
-        if not sent:
-            self._end_vgm_process('terminate')
-        if timeout <= 0:
-            return not self._vgm_workers()
-
-        deadline = monotonic() + timeout
-        for thread in self._vgm_workers():
-            thread.join(max(0.0, deadline - monotonic()))
-        if self._vgm_workers():
-            self._end_vgm_process('kill')
-            deadline = monotonic() + VGM_KILL_JOIN_TIMEOUT
-            for thread in self._vgm_workers():
-                thread.join(max(0.0, deadline - monotonic()))
-        if self._vgm_workers():
-            log('UMSA Emu: stop vgm - playback thread still running', level='warning')
-            return False
-        return True
-
-    def _wait_vgm_process(self, process, connected):
-        """Wait for MAME, at most ``VgmPlayer.process_timeout()`` seconds.
-
-        A MAME that does not end on its own (hangs, runs much slower than
-        real time) is ended like ``stop_vgm`` does: ``exit`` over the socket,
-        then terminate, then kill. The stop request stays unset, so the caller
-        sees an ended track, not a stop.
-
-        Returns ``(returncode, timed_out)``; returncode is None when even
-        kill did not end the process.
-        """
-        timeout = self.vgm_player.process_timeout()
-        try:
-            return process.wait(timeout=timeout), False
-        except subprocess.TimeoutExpired:
-            pass
-        log(f'UMSA Emu: MAME vgmplay did not end within {timeout:.0f} s, stopping it',
-            level='warning')
-        steps = [('terminate', VGM_STOP_TIMEOUT), ('kill', VGM_KILL_JOIN_TIMEOUT)]
-        if connected:
-            try:
-                self.send_vgmaction(b'exit')
-            except Exception as error:  # noqa: BLE001 - stop path; falls back to terminate, logged
-                log(f'UMSA Emu: stop vgm - exit command failed: {error}', level='warning')
-            steps.insert(0, (None, VGM_STOP_TIMEOUT))
-        for how, wait_seconds in steps:
-            if how:
-                self._end_vgm_process(how)
-            try:
-                return process.wait(timeout=wait_seconds), True
-            except subprocess.TimeoutExpired:
-                pass
-        log('UMSA Emu: MAME vgmplay still running after kill', level='warning')
-        return None, True
-
-    def play_vgm_thread(self, vgm, sec2run=90, intro=False, plan=None, info=None):
-        """Play one VGM track in the calling (worker) thread.
-
-        ``info`` is the music info title; once vgmplay.lua connected the info
-        counts the remaining time down and the end of the track is reported
-        through ``vgm_stopped_callback``.
-
-        Returns ``False`` when MAME failed before vgmplay.lua connected
-        (broken setup or script) or had to be stopped because it did not end
-        in time, else ``True``. Never raises; errors go to ``on_vgm_error``.
-        """
-        port = self.vgm_socket.bound_port
-        port_str = str(port) if port is not None else None
-        self.vgm_player.prepare_vgm_run(self.emurun, vgm, sec2run, intro, plan, info, port_str)
-        try:
-            if self._vgm_stop.is_set():
-                # Stopped while the track was prepared: do not start MAME.
-                return True
-            self.run()
-            # Kept separately: self.process also serves emulator launches.
-            process = self._vgm_process = self.process
-            if self._vgm_stop.is_set():
-                # stop_vgm() ran before the process existed.
-                self._end_vgm_process('terminate')
-            connected = self._accept_vgm_conn()
-            if connected:
-                self.vgm_player.start_info_ticker()
-            if process:
-                my_rc, timed_out = self._wait_vgm_process(process, connected)
-                log(f'UMSA Emu: MAME vgmplay returncode = {my_rc}', level='debug')
-                if timed_out:
-                    return False
-                if not connected and my_rc != 0 and not self._vgm_stop.is_set():
-                    log(
-                        f'UMSA Emu: MAME vgmplay failed before the Lua script '
-                        f'connected (returncode {my_rc})', level='warning')
-                    return False
-            else:
-                log(f'UMSA Emu: MAME vgmplay has not returned a process: {self.run}', level='debug')
-            return True
-        except Exception as error:  # noqa: BLE001 - a worker must not die silently
-            self._report_vgm_error(error)
-            return False
-        finally:
-            self._vgm_process = None
-            self.vgm_player.stop_info_ticker()
-            self.playvgm = False
-            self._close_vgm_sockets()
-            if info:
-                self.vgm_player._notify_vgm_stopped()
-
-    def _report_vgm_error(self, error):
-        """Log a failed VGM playback and hand it to ``on_vgm_error``."""
-
-        log(f'UMSA VGM: playback failed: {error}\n{traceback.format_exc()}',
-            level='error')
-        if self.on_vgm_error is None:
-            return
-        try:
-            self.on_vgm_error(error)
-        except Exception as callback_error:  # noqa: BLE001 - only a report
-            log(f'UMSA VGM: error callback failed: {callback_error}',
-                level='warning')
-
-    def play_vgm(self, vgm, sec2run=90, intro=False, info=None, plan=None):
-        """Start a single VGM track in a thread.
-
-        Returns False when a VGM playback runs (or still ends) or the socket
-        server or the worker could not start.
-        """
-        with self._vgm_start_lock:
-            if self._vgm_busy():
-                log(f'UMSA Emu: play vgm {vgm} - a VGM playback runs, not started',
-                    level='debug')
-                return False
-            self._vgm_stop.clear()
-            self.vgm_player.begin_vgm_playback()
-            if not self._start_vgm_server():
-                self.playvgm = False
-                if info:
-                    self.vgm_player._notify_vgm_stopped()
-                return False
-            thread = Thread(target=self.play_vgm_thread,
-                args=(vgm, sec2run, intro), kwargs={'info': info, 'plan': plan})
-            try:
-                thread.start()
-            except RuntimeError as error:
-                log(f'UMSA Emu: play vgm {vgm} - worker did not start: {error}',
-                    level='warning')
-                self._close_vgm_sockets()
-                if info:
-                    self.vgm_player._notify_vgm_stopped()
-                return False
-            self.pvgm_thread = thread
-            return True
 
     def find_nonmame_roms(self, exodos_shell=''):
         find_nonmame_roms(self.emurun, self.nonmame, exodos_shell)
