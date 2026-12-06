@@ -330,9 +330,9 @@ class MusicPlaylist:
         sid = self._session()
         if sid.active:
             sid.stop()
-        emulation = self._vgm
-        if emulation.playvgm:
-            emulation.stop_vgm(timeout=0)
+        vgm = self._vgm
+        if vgm.playvgm:
+            vgm.stop_vgm(timeout=0)
         self._hide_info()
 
     def next(self):
@@ -403,8 +403,7 @@ class MusicPlaylist:
     def busy(self):
         """Return whether any VGM or music session runs or the playlist is active."""
 
-        emulation = self._vgm
-        return bool(emulation.playvgm or self._active or self._session().active)
+        return bool(self._vgm.playvgm or self._active or self._session().active)
 
     def _begin_playlist(self, generation):
         """Thread: fill and start the shuffled playlist of the main menu."""
@@ -835,9 +834,9 @@ class MusicPlaylist:
     def _start_vgm_track(self, generation, vgm, title, plan):
         """Start the track, trying again while Core still ends the previous worker."""
 
-        emulation = self._vgm
+        vgm_playback = self._vgm
         for attempt in range(VGM_START_TRIES):
-            if emulation.play_vgm(vgm, info=title, plan=plan):
+            if vgm_playback.play_vgm(vgm, info=title, plan=plan):
                 return True
             if attempt + 1 < VGM_START_TRIES:
                 time.sleep(VGM_RETRY_SECONDS)

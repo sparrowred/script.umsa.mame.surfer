@@ -13,7 +13,16 @@ import xbmcgui
 from umsa_core.dat_parser import find_recommended
 from umsa_core_kodi import open_core_settings
 
-from . import emulator_setup, error_notify, filter_ui, media_list, scan_orchestrator, screensaver_vgm, status_overview
+from . import (
+    emulator_setup,
+    error_notify,
+    filter_ui,
+    media_list,
+    music_client,
+    scan_orchestrator,
+    screensaver_vgm,
+    status_overview,
+)
 from . import gamelist as gamelist_workflows
 from . import strings as S
 from .constants import (
@@ -74,6 +83,7 @@ class MenuCtx:
 
     view: object = None
     services: object = None
+    settings: object = None
     software: object = None
     history: object = None
     listing: object = None
@@ -242,23 +252,11 @@ def _video_is_playing(ctx):
 
 
 def _music_is_playing(ctx):
-    services = ctx.services
-    random_music = services.random_music
-    if random_music is not None and random_music.active:
-        return True
-    session = services.music_session
-    if session is not None and session.active:
-        return True
-    emulation = services.emulation
-    return bool(
-        emulation is not None
-        and emulation.playvgm
-    )
+    return music_client.active()
 
 
 def _music_available(ctx):
-    random_music = ctx.services.random_music
-    return bool(random_music is not None and random_music.any_kind_playable())
+    return music_client.any_kind_playable(ctx.settings)
 
 
 def _close(ctx):
@@ -306,18 +304,14 @@ def _open_entry(ctx, entry):
 def _music_choices(ctx):
     """Return the ``(string id, key)`` choices of the "Play music" dialog.
 
-    While music plays: next title, favourite (only in the playlist, the one
-    place a favourite can be saved or removed), stop and a new choice.
+    While music plays: next title, favourite (the service saves it only for
+    a title of the playlist), stop and a new choice.
     """
 
     if not _music_is_playing(ctx):
         return []
-    choices = [(S.MUSIC_NEXT, 'next')]
-    random_music = ctx.services.random_music
-    if random_music is not None and random_music.active:
-        choices.append((S.MUSIC_FAVORITE_TOGGLE, 'favorite'))
-    choices += [(S.MUSIC_STOP, 'stop'), (S.MUSIC_SELECT_NEW, 'new')]
-    return choices
+    return [(S.MUSIC_NEXT, 'next'), (S.MUSIC_FAVORITE_TOGGLE, 'favorite'),
+            (S.MUSIC_STOP, 'stop'), (S.MUSIC_SELECT_NEW, 'new')]
 
 
 def _play_music(ctx):
@@ -332,7 +326,7 @@ def _play_music(ctx):
             return
         key = choices[selected][1]
         if key == 'favorite':
-            screensaver_vgm.toggle_vgm_favorite(ctx.screensaver)
+            music_client.toggle_current_favorite()
             return
         if key in ('next', 'stop'):
             _control_music(ctx, key)
@@ -352,9 +346,9 @@ def _control_music(ctx, key):
 
     try:
         if key == 'next':
-            next_current_music(ctx.services)
+            next_current_music()
         else:
-            stop_current_music(ctx.services)
+            stop_current_music()
     except Exception as error:  # noqa: BLE001 - reported for this user action
         xbmc.log(f"UMSA gui: could not {key} music: {error}\n"
                  f"{traceback.format_exc()}", xbmc.LOGERROR)

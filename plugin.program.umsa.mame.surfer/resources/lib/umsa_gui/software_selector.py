@@ -25,7 +25,7 @@ from umsa_core.game_labels import split_gamename
 from umsa_core.music_lists import MUSIC_LISTS, SPCSETS_LIST, VGMPLAY_LIST
 from umsa_core_kodi import is_emulator_running, is_screensaver_running
 
-from . import artwork_presenter, menu
+from . import artwork_presenter, menu, music_client
 from . import strings as S
 from .constants import (
     ACTION_CONTEXT,
@@ -216,9 +216,11 @@ def _stop_previous_media(ctx):
     video_playing = forget_ended_video(ctx.software, ctx.services.player)
     if ctx.settings.playvideo and video_playing and not ctx.software.already_playing:
         ctx.services.player.stop()
-    elif ctx.services.emulation.playintrovgm:
-        ctx.services.emulation.playintrovgm = False
-        ctx.services.emulation.send_vgmaction(b'exit')
+    elif time.monotonic() < ctx.software.intro_vgm_until:
+        # the service has no "stop the intro" command; the window only ends music it started itself
+        ctx.software.intro_vgm_until = 0.0
+        if music_client.kind() == 'vgm':
+            music_client.stop_all()
 
 
 def _visible_machines(all_info, pos_machine, pos_set, show_vgm):
@@ -345,21 +347,13 @@ def _show_labels(ctx, software_id, machines):
 
 
 def _music_plays(ctx):
-    """Return whether any music plays: Kodi audio, a VGM or the frontend's music.
+    """Return whether any music plays: Kodi audio or the music of the service.
 
-    The frontend's music counts also between two tracks of a random playback
+    The service's music counts also between two tracks of a random playback
     and when a command line player plays it outside Kodi.
     """
 
-    services = ctx.services
-    emulation = services.emulation
-    session = services.music_session
-    random_music = services.random_music
-    return bool(
-        services.player.isPlayingAudio()
-        or emulation.playvgm
-        or (session is not None and session.active)
-        or (random_music is not None and random_music.active))
+    return bool(ctx.services.player.isPlayingAudio() or music_client.active())
 
 
 def _start_intro_media(ctx, software_id):
@@ -376,8 +370,9 @@ def _start_intro_media(ctx, software_id):
             and not ctx.services.player.isPlayingVideo()):
         play_vgm = choice(tuple(ctx.software.vgms))
         xbmc.log(f'UMSA gui: play intro vgm {play_vgm}')
-        # Emulation refuses the start while an earlier playback still ends
-        if ctx.services.emulation.play_vgm(play_vgm, intro_duration, intro=True):
+        # the service refuses the start while other music plays or ends
+        if music_client.play_vgm(play_vgm, intro=True):
+            ctx.software.intro_vgm_until = time.monotonic() + intro_duration
             ctx.services.dialog.notification(tr(S.VGM_INTRO), tr(S.VGM_PLAYING, play_vgm),
                 xbmcgui.NOTIFICATION_INFO, 3000, False)
 
@@ -497,7 +492,7 @@ def play_requested_video(ctx, request):
             or not ctx.settings.playvideo
             or ctx.software.already_playing
             or player.isPlayingVideo() or player.isPlayingAudio()
-            or ctx.services.emulation.playvgm
+            or music_client.active()
             or is_emulator_running() or is_screensaver_running()):
         xbmc.log(f"UMSA gui: dropped the video of set {set_id}: situation changed",
                  xbmc.LOGDEBUG)

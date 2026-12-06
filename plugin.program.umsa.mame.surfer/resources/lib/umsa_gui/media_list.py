@@ -26,11 +26,12 @@ from umsa_core.media_files import (
     media_kind,
     youtube_video_id,
 )
+from umsa_core.music.playlist import KIND_VGM
 from umsa_core.music_lists import VGMPLAY_LIST
 from umsa_core.vgm_favorites import favorite_tracks
 from umsa_core.vgm_header import track_member, vgm_track_lengths
 
-from . import error_notify, optional_plugins, progress_call, sid_playback, youtube
+from . import error_notify, music_client, optional_plugins, progress_call, sid_playback, youtube
 from . import gamelist as gamelist_workflows
 from . import strings as S
 from .constants import (
@@ -295,15 +296,15 @@ def show_vgm_tracks(ctx, set_name, pos=0):
 
 
 def toggle_vgm_track_favorite(ctx, track):
-    """Add track ``track`` of the shown VGM set to the favourites, or remove it.
+    """Ask the music service to toggle the favourite of track ``track`` of the shown VGM set.
 
-    The list is shown again at the same position with the new colour.
+    The service answers with ``UMSA.Music.Event.favorite_changed``; the
+    window then shows the list again with the new colour.
 
     Raises:
         IndexError: ``track`` is not a track of the set.
         FileNotFoundError: The zip of the set is missing.
         BadZipFile, OSError: The zip of the set cannot be read.
-        sqlite3.Error: status.db could not be written.
     """
 
     set_name = ctx.gamelist.listing.vgm_set
@@ -312,8 +313,8 @@ def toggle_vgm_track_favorite(ctx, track):
         xbmc.log(f"UMSA gui: no set id for VGM set {set_name}", xbmc.LOGWARNING)
         return
     member = track_member(vgm_archive(ctx.services.emulation, set_name), track)
-    ctx.services.ggdb.status.toggle_vgm_favorite(set_id, member)
-    show_vgm_tracks(ctx, set_name, pos=track - 1)
+    music_client.toggle_favorite(
+        KIND_VGM, set_id, member=member, title=os.path.splitext(member)[0])
 
 
 def play_random_youtube(ctx):

@@ -20,31 +20,22 @@ from umsa_core import ShutdownRequested, set_log
 from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.emulation import Emulation
-from umsa_core.music import MusicSession, ProcessMusicBackend
-from umsa_core.music_process import MusicProcessPlayer, sidplay_command, spcplay_command
 from umsa_core.scans import Scans
 from umsa_core.settings import EmulationPaths
-from umsa_core.window_properties import (
-    SCREENSAVER_IMAGE_MODES,
-    SCREENSAVER_MODE_NONE,
-    VGM_ACTIONS,
-)
+from umsa_core.window_properties import SCREENSAVER_IMAGE_MODES, SCREENSAVER_MODE_NONE
 from umsa_core_kodi import (
     VGM_SENDER,
-    KodiMusicBackend,
     clear_stale_screensaver_state,
-    clear_vgm_info,
     get_archive_cache,
     get_core_data_paths,
     get_core_settings,
-    get_core_vgmplay_script,
     get_frontend_window,
     is_frontend_close_method,
     is_frontend_running,
+    is_music_favorite_changed,
     make_abort_wait,
     open_core_settings,
     parse_software_open_method,
-    parse_vgm_action_method,
     send_software_open,
     set_emulator_running,
     set_frontend_running,
@@ -58,6 +49,7 @@ from umsa_gui import (
     filter_ui,
     gamelist_actions,
     menu,
+    music_client,
     scan_orchestrator,
     screensaver_vgm,
     software_selector,
@@ -115,18 +107,13 @@ from umsa_gui.constants import (
 )
 from umsa_gui.filter_ui import empty_filter_lists
 from umsa_gui.gamelist import GamelistSettle
-from umsa_gui.optional_plugins import (
-    sid_playable,
-    spc_playable,
-    vgm_addon_selected,
-    youtube_available,
-)
+from umsa_gui.optional_plugins import youtube_available
 from umsa_gui.paths import ADDON_PATH
-from umsa_gui.random_music import RandomMusic
 from umsa_gui.request_queue import (
     REQUEST_CLOSE,
     REQUEST_OPEN_SOFTWARE,
     REQUEST_PLAY_VIDEO,
+    REQUEST_REFRESH_TRACKS,
     RequestQueue,
 )
 from umsa_gui.state import (
@@ -147,17 +134,16 @@ SETTINGS_FOLDER = CORE_DATA_PATHS.filters_dir
 
 
 class VgmCommandMonitor(xbmc.Monitor):
-    """Receive control commands sent by the screensaver add-on.
+    """Receive control commands sent by the screensaver add-on and events of the music service.
 
-    The VGM process and the software selection belong to this script, so
-    the screensaver (a separate add-on) asks for volume/next/stop and for
-    opening a displayed software over Kodi notifications.
+    The software selection belongs to this script, so the screensaver (a
+    separate add-on) asks for opening a displayed software over Kodi
+    notifications; the music service announces a changed favourite.
 
     Kodi delivers the callback also in the middle of a running window
-    handler. Closing the window and opening a software are therefore only
-    queued (``UMSA.requests``) and run once no handler is active; the VGM
-    actions only write to the VGM socket and run at once. After
-    ``release_resources()`` the monitor ignores everything.
+    handler. Everything is therefore only queued (``UMSA.requests``) and runs
+    once no handler is active. After ``release_resources()`` the monitor
+    ignores everything.
     """
 
     def __init__(self, owner):
@@ -165,7 +151,7 @@ class VgmCommandMonitor(xbmc.Monitor):
         self.owner = owner
 
     def onNotification(self, sender, method, data):
-        """Handle a notification of the screensaver add-on (see the class)."""
+        """Handle a notification of another add-on (see the class)."""
 
         if sender != VGM_SENDER:
             return
@@ -180,15 +166,8 @@ class VgmCommandMonitor(xbmc.Monitor):
         if software_id is not None:
             self.owner.requests.post(REQUEST_OPEN_SOFTWARE, software_id)
             return
-        action = parse_vgm_action_method(method)
-        if action in VGM_ACTIONS:
-            try:
-                screensaver_vgm.handle_vgm_action(
-                    self.owner.ctx.screensaver_vgm, action)
-            except Exception as error:  # noqa: BLE001 - safety net of a Kodi callback
-                error_notify.report_unexpected(
-                    self.owner.services.dialog, 'VGM action', error,
-                    notify=not self.owner._resources_released)
+        if is_music_favorite_changed(method):
+            self.owner.requests.post(REQUEST_REFRESH_TRACKS)
 
 
 # guards the hand-over of the database close to a still running scan thread
@@ -439,15 +418,6 @@ class UMSA(xbmcgui.WindowXML):
                 (FILTER_OPTION_NONE, S.FILTER_OPTION_NONE),
                 (FILTER_OPTION_INVERT, S.FILTER_OPTION_INVERT))])
 
-    def _use_process_player(self, kind):
-        """Return whether music of ``kind`` plays through its command line player."""
-
-        if kind == 'sid':
-            return bool(self.settings.sidplay_exe)
-        if kind == 'spc':
-            return bool(self.settings.spcplay_exe)
-        return False
-
     def _init_once(self):
         """Create player, dialogs, emulation, monitor, database and history.
 
@@ -472,42 +442,14 @@ class UMSA(xbmcgui.WindowXML):
 
         self.services.emulation = Emulation(
             self.settings.temp_dir, self.settings.mameini, self.settings.mame_dir,
-            self.settings.mame_exe, self.settings.chdman_exe,
-            get_core_vgmplay_script(),
-            functools.partial(screensaver_vgm.show_vgm_info, self.ctx.screensaver_vgm),
-            self.settings.nonmame, terminal=self.settings.terminal,
-            vgmplay_exe=self.settings.vgmplay_exe,
-            vgm_stopped_callback=functools.partial(
-                screensaver_vgm.hide_vgm_info, self.ctx.screensaver_vgm),
-            vgm_max_duration=self.settings.vgm_max_duration, rom_cache=self.settings.rom_cache,
-            cache_layout=self.settings.cache_layout, vgm_port=self.settings.vgm_port,
-            dat_db=str(CORE_DATA_PATHS.dat_db))
-        self.services.random_music = RandomMusic(
-            self.services, self.settings,
-            functools.partial(screensaver_vgm.show_vgm_info, self.ctx.screensaver_vgm),
-            functools.partial(screensaver_vgm.hide_vgm_info, self.ctx.screensaver_vgm),
-            lambda: sid_playable(self.settings),
-            vgm_addon=lambda: vgm_addon_selected(self.settings),
-            spc_playable=lambda: spc_playable(self.settings))
-        # the end of a VGM track is the cue of a mix; the coordinator clears the info itself
-        self.services.emulation.vgm_player.vgm_stopped_callback = (
-            self.services.random_music.on_vgm_stopped)
-        # a failing VGM worker (thread) tells the user; the worker logged it
-        self.services.emulation.on_vgm_error = lambda error: error_notify.notify_error(
-            self.services.dialog, S.VGM_FAILED, error=error)
+            self.settings.mame_exe, self.settings.chdman_exe, nonmame=self.settings.nonmame,
+            terminal=self.settings.terminal, rom_cache=self.settings.rom_cache,
+            cache_layout=self.settings.cache_layout, dat_db=str(CORE_DATA_PATHS.dat_db))
 
-        # receive VGM control commands from the screensaver add-on
+        # receive commands of the screensaver add-on and events of the music service
         self.vgm_monitor = VgmCommandMonitor(self)
         # abort-aware wait for long Core loops (emulator run, CHD, scans)
         self.services.abort_wait = make_abort_wait(self.vgm_monitor)
-        self.services.music_session = MusicSession(
-            KodiMusicBackend(self.services.player, xbmc.PlayList), self.services.abort_wait,
-            process_backends={
-                'sid': ProcessMusicBackend(
-                    MusicProcessPlayer(sidplay_command), lambda: self.settings.sidplay_exe),
-                'spc': ProcessMusicBackend(
-                    MusicProcessPlayer(spcplay_command), lambda: self.settings.spcplay_exe)},
-            use_process=self._use_process_player)
 
         # filters are loaded from status.db after the database is open and the
         # one-time legacy import has run (the migration runs at DBMod open)
@@ -775,9 +717,8 @@ class UMSA(xbmcgui.WindowXML):
         if emulation is not None:
             emulation.apply_settings(
                 settings.temp_dir, settings.mameini, settings.mame_dir, settings.mame_exe,
-                settings.chdman_exe, settings.nonmame, settings.terminal, settings.vgmplay_exe,
-                settings.vgm_max_duration, rom_cache=settings.rom_cache,
-                cache_layout=settings.cache_layout, vgm_port=settings.vgm_port)
+                settings.chdman_exe, settings.nonmame, settings.terminal,
+                rom_cache=settings.rom_cache, cache_layout=settings.cache_layout)
             screensaver_vgm.apply_music_info_setting(self.ctx.screensaver_vgm)
         ggdb = self.services.ggdb
         if ggdb is not None:
@@ -791,7 +732,7 @@ class UMSA(xbmcgui.WindowXML):
         """Prepare commandline options for emulator and start emulator."""
 
         if emu_infos.get('exe') == 'kodi':
-            self.services.music_session.stop()
+            music_client.stop_all()
             rp_ctx = RetroplayerCtx(
                 actset=self.software.actset,
                 emulation=self.services.emulation,
@@ -822,7 +763,8 @@ class UMSA(xbmcgui.WindowXML):
             emulation_start=self.settings.emulation_start,
             keep_video=bool(self.software.already_playing),
             stop_screensaver=screensaver_vgm.stop_screensaver,
-            stop_sid=self.services.music_session.stop,
+            stop_music=music_client.stop_all,
+            music_busy=music_client.busy,
             get_screensaver_mode=screensaver_vgm.get_screensaver_mode,
             set_emulator_running=set_emulator_running,
             search_snaps=functools.partial(
@@ -901,6 +843,8 @@ class UMSA(xbmcgui.WindowXML):
                 software_selector.open_software(self.ctx.software_selector, value)
             elif kind == REQUEST_PLAY_VIDEO:
                 software_selector.play_requested_video(self.ctx.software_selector, value)
+            elif kind == REQUEST_REFRESH_TRACKS:
+                gamelist_actions.refresh_track_list(self.ctx.gamelist_actions)
         except Exception as error:  # noqa: BLE001 - safety net of the monitor
             error_notify.report_unexpected(
                 self.services.dialog, 'monitor request', error,
@@ -911,11 +855,11 @@ class UMSA(xbmcgui.WindowXML):
         self.close()
 
     def release_resources(self):
-        """Stop VGM and scans, close the databases; repeated calls are safe.
+        """Stop scans and close the databases; the music keeps playing; repeated calls are safe.
 
         ``exit()`` calls it before closing the window; ``main()`` calls it
         when Kodi closed the window without ``exit()`` (shutdown), so a
-        playing VGM or a running scan does not keep the script alive.
+        running scan does not keep the script alive.
 
         A scan that does not stop in time keeps the databases: its thread
         closes them when it ends (``_run_scan``).
@@ -936,38 +880,12 @@ class UMSA(xbmcgui.WindowXML):
                 xbmc.log(f"UMSA gui: exit: could not save the history position: {exc}",
                          xbmc.LOGERROR)
 
-        random_music = self.services.random_music
-        if random_music is not None and random_music.active:
-            try:
-                random_music.stop()
-            except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
-                xbmc.log(f"UMSA gui: exit: could not stop random music: {exc}", xbmc.LOGERROR)
-
-        # a window that closed before its first init has no emulation yet
-        emulation = self.services.emulation
-        if emulation is not None and emulation.playvgm:
-            try:
-                emulation.stop_vgm()
-            except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
-                xbmc.log(f"UMSA gui: exit: could not stop VGM playback: {exc}", xbmc.LOGERROR)
-            try:
-                clear_vgm_info()
-            except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
-                xbmc.log(f"UMSA gui: exit: could not clear VGM info: {exc}", xbmc.LOGERROR)
-
         try:
             if self.services.scans is not None:
                 self.services.scans.state.request_stop()
                 xbmc.log('UMSA gui: exit: requested scan stop', xbmc.LOGDEBUG)
         except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
             xbmc.log(f"UMSA gui: exit: could not request scan stop: {exc}", xbmc.LOGERROR)
-
-        music_session = self.services.music_session
-        if music_session is not None:
-            try:
-                music_session.stop()
-            except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
-                xbmc.log(f"UMSA gui: exit: could not stop music playback: {exc}", xbmc.LOGERROR)
 
         scan_alive = False
         try:

@@ -34,8 +34,6 @@ class Services:
         abort_wait: Abort-aware wait for long Core loops (``umsa_core.abort.Wait``).
         manual_viewer: ``ProcessRunner`` of the external PDF viewer.
         archive_cache: ``ArchiveCache`` for members of archives Kodi cannot read.
-        music_session: ``MusicSession``, the music playback of the window.
-        random_music: ``RandomMusic``, the coordinator of the random modes.
     """
 
     ggdb: object = None
@@ -48,8 +46,6 @@ class Services:
     abort_wait: object = None
     manual_viewer: object = None
     archive_cache: object = None
-    music_session: object = None
-    random_music: object = None
 
 
 @dataclass
@@ -84,6 +80,8 @@ class SoftwareState:
             never stop or replace it. Cleared when it ended or UMSA starts a video.
         video_generation: Counts the selections; a background video copy that
             started for an older one is dropped.
+        intro_vgm_until: ``time.monotonic()`` until which the intro VGM that
+            was started may still play (``0`` without one).
     """
 
     info: object = None
@@ -105,6 +103,7 @@ class SoftwareState:
     software_id: object = None
     already_playing: object = None
     video_generation: int = 0
+    intro_vgm_until: float = 0.0
 
 
 @dataclass

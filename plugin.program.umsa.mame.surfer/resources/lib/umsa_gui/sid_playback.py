@@ -1,7 +1,7 @@
 """SID tune list of the frontend: open a SID, show, play and mark its tunes.
 
-The tune collection is ``umsa_core.music.sid.SidTune``; the session of
-``umsa_core.music`` plays it.
+The tune collection is ``umsa_core.music.sid.SidTune``; the music service
+plays it (``music_client``).
 """
 
 from __future__ import annotations
@@ -10,9 +10,10 @@ import os
 from dataclasses import dataclass
 
 from umsa_core import log
+from umsa_core.music.playlist import KIND_SID
 from umsa_core.music.sid import SidTune, format_minutes, header_fields, relative_sid_path
 
-from . import error_notify, screensaver_vgm
+from . import error_notify, music_client
 from . import gamelist as gamelist_workflows
 from . import strings as S
 from .constants import KIND_SID_TUNES
@@ -21,17 +22,14 @@ from .strings import tr
 
 @dataclass
 class SidPlaybackCtx:
-    """Services, settings and lists the SID workflows use.
+    """Services and lists the SID workflows use.
 
     Attributes:
         gamelist: Context of the game list the tunes are shown in.
-        music: Context of the music info (``screensaver_vgm``).
     """
 
     services: object = None
-    settings: object = None
     gamelist: object = None
-    music: object = None
 
 
 def open_sid(ctx, art, set_info, local_path):
@@ -95,38 +93,23 @@ def show_sid_tunes(ctx, pos=0):
 
 
 def play_sid_tune(ctx, tune):
-    """Play the 1-based ``tune`` of the remembered SID.
+    """Ask the music service to play the 1-based ``tune`` of the remembered SID.
 
-    A VGM that plays or a random music playback refuses the start silently.
-    A failure is reported with one notification.
+    The service refuses the start silently while a playlist or a VGM plays.
     """
 
-    emulation = ctx.services.emulation
-    music = ctx.services.random_music
-    if ((emulation is not None and emulation.playvgm)
-            or (music is not None and music.active)):
-        log("UMSA gui: SID start refused, music plays", level='debug')
-        return
     sid = ctx.gamelist.listing.sid_tune
-    try:
-        ctx.services.music_session.start(
-            sid, tune, ctx.settings.vgm_max_duration,
-            on_info=lambda text: screensaver_vgm.show_vgm_info(ctx.music, text),
-            on_end=lambda: screensaver_vgm.hide_vgm_info(ctx.music))
-    except Exception as error:  # noqa: BLE001 - reported to the user
-        log(f"UMSA gui: SID {sid.sid_path} tune {tune} failed: {error}", level='error')
-        error_notify.notify_error(ctx.services.dialog, S.VGM_FAILED, error=error)
+    music_client.play_tunes(
+        KIND_SID, sid.set_id, tune, gamename=sid.gamename, path=sid.sid_path)
 
 
 def toggle_sid_tune_favorite(ctx, tune):
-    """Add the 1-based ``tune`` of the shown SID to the favourites, or remove it.
+    """Ask the music service to toggle the favourite of the 1-based ``tune`` of the shown SID.
 
-    The list is shown again at the same position with the new colour.
-
-    Raises:
-        sqlite3.Error: status.db could not be written.
+    The service answers with ``UMSA.Music.Event.favorite_changed``; the
+    window then shows the list again with the new colour.
     """
 
     sid = ctx.gamelist.listing.sid_tune
-    ctx.services.ggdb.status.toggle_sid_favorite(sid.set_id, sid.sid_path, tune)
-    show_sid_tunes(ctx, pos=tune - 1)
+    music_client.toggle_favorite(
+        KIND_SID, sid.set_id, tune=tune, path=sid.sid_path, title=sid.name)

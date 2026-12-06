@@ -39,6 +39,7 @@ from umsa_core.window_properties import (
     FRONTEND_WINDOW_PROPERTY,
     MUSIC_ACTIVE_PROPERTY,
     MUSIC_COMMAND_METHOD,
+    MUSIC_EVENT_FAVORITE_CHANGED,
     MUSIC_EVENT_METHOD,
     MUSIC_KIND_PROPERTY,
     SCREENSAVER_MANUAL_PROPERTY,
@@ -53,7 +54,6 @@ from umsa_core.window_properties import (
 CORE_ADDON_ID = "script.module.umsa.core"
 
 VGM_SENDER = CORE_ADDON_ID
-VGM_ACTION_METHOD = "UMSA.VGM.Action"
 
 SOFTWARE_OPEN_METHOD = "UMSA.Software.Open"
 FRONTEND_CLOSE_METHOD = "UMSA.Frontend.Close"
@@ -337,31 +337,22 @@ def vgm_active() -> bool:
     return xbmcgui.Window(SHARED_WINDOW_ID).getProperty(VGM_PLAYING_PROPERTY) == "true"
 
 
+def music_active() -> bool:
+    """Return whether the music service publishes music (``UMSA.Music.Active``)."""
+
+    return xbmcgui.Window(SHARED_WINDOW_ID).getProperty(MUSIC_ACTIVE_PROPERTY) == "true"
+
+
+def music_kind() -> str:
+    """Return the kind of the music that plays (``vgm``, ``sid``, ``spc``), ``''`` for none."""
+
+    return xbmcgui.Window(SHARED_WINDOW_ID).getProperty(MUSIC_KIND_PROPERTY)
+
+
 def vgm_in_kodi_player() -> bool:
     """Return whether the published music runs in Kodi's own player."""
 
     return xbmcgui.Window(SHARED_WINDOW_ID).getProperty(VGM_KODI_PLAYER_PROPERTY) == "true"
-
-
-def send_vgm_action(action: str) -> None:
-    """Ask the add-on owning the VGM process to run a control action.
-
-    ``NotifyAll(sender, message)`` announces the message as
-    ``Other.<message>``, so the action is appended to the method name and
-    parsed back with :func:`parse_vgm_action_method`.
-    """
-
-    xbmc.executebuiltin(f"NotifyAll({VGM_SENDER},{VGM_ACTION_METHOD}.{action})")
-
-
-def parse_vgm_action_method(method: str):
-    """Return the VGM action of an ``onNotification`` method, else ``None``."""
-
-    marker = f"{VGM_ACTION_METHOD}."
-    index = method.find(marker)
-    if index < 0:
-        return None
-    return method[index + len(marker):]
 
 
 def send_software_open(software_id: int) -> None:
@@ -645,12 +636,18 @@ def send_music_event(name: str, data: dict) -> bool:
     return _notify_all(f"{MUSIC_EVENT_METHOD}.{name}", dict(data))
 
 
+def is_music_favorite_changed(method: str) -> bool:
+    """Return whether an ``onNotification`` method is the favourite event of the music service."""
+
+    return method.endswith(f"{MUSIC_EVENT_METHOD}.{MUSIC_EVENT_FAVORITE_CHANGED}")
+
+
 def parse_music_command(method: str, data: str) -> Optional[Tuple[str, dict]]:
     """Return ``(name, data)`` of a music command notification, else ``None``.
 
-    Only ``UMSA.Music.Command.<name>`` counts; the old ``UMSA.VGM.Action``
-    verbs do not. ``data`` is the JSON text of ``onNotification``; ``null``
-    or an empty text give ``{}``, anything but a JSON object drops the command.
+    Only ``UMSA.Music.Command.<name>`` counts. ``data`` is the JSON text of
+    ``onNotification``; ``null`` or an empty text give ``{}``, anything but a
+    JSON object drops the command.
     """
 
     marker = f"{MUSIC_COMMAND_METHOD}."

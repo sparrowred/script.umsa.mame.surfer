@@ -1,7 +1,7 @@
 """Emulator launches (:class:`Emulation`).
 
-VGM playback belongs to :class:`~umsa_core.vgm_playback.VgmPlayback`, whose
-``stop_vgm`` is the only way to stop it; ``Emulation`` delegates its VGM members.
+VGM playback belongs to :class:`~umsa_core.vgm_playback.VgmPlayback`, which the
+music service owns.
 """
 
 import os
@@ -41,18 +41,7 @@ from umsa_core.rom_finder import (
     find_roms,
 )
 from umsa_core.savestates import state_directory
-from umsa_core.vgm_header import (
-    MAX_PLAYBACK_SECONDS,
-    format_vgm_title,  # noqa: F401  (re-exported for the GUI)
-)
-from umsa_core.vgm_playback import (
-    VGM_CONNECT_TIMEOUT,  # noqa: F401
-    VGM_KILL_JOIN_TIMEOUT,  # noqa: F401
-    VGM_STOP_TIMEOUT,
-    VOLUME_COMMANDS,  # noqa: F401
-    VOLUME_STEP_INTERVAL,  # noqa: F401
-    VgmPlayback,
-)
+from umsa_core.vgm_header import format_vgm_title  # noqa: F401  (re-exported for the GUI)
 
 CHD_PROCESS_STOP_TIMEOUT = 2
 
@@ -111,13 +100,11 @@ def resolve_mame_paths(mame_ini, mame_dir):
 
 
 class Emulation:
-    """Launch emulators and own their process; VGM playback goes to ``vgm``."""
+    """Launch emulators and own their process."""
 
     def __init__(self, temp_dir='.', mame_ini_file=None, mame_dir='.', mame_exe=None,  # noqa: PLR0913 - one parameter per emulator setting
-                    chdman_exe=None, vgmlua_script=None, vgm_info_callback=None, nonmame=None,
-                    terminal='', vgmplay_exe='', vgm_stopped_callback=None,
-                    vgm_max_duration=MAX_PLAYBACK_SECONDS, rom_cache=False,
-                    cache_layout=None, vgm_port=None, dat_db=None):
+                    chdman_exe=None, nonmame=None, terminal='', rom_cache=False,
+                    cache_layout=None, dat_db=None):
         self.percent = 0 # chd convert
         self.mame_exe = mame_exe
         self.mame_dir = mame_dir
@@ -149,18 +136,6 @@ class Emulation:
             dat_db=dat_db,
         )
 
-        self.vgm = VgmPlayback(
-            mame_exe=mame_exe,
-            mame_dir=mame_dir,
-            vgmplay_exe=vgmplay_exe,
-            vgmlua_script=vgmlua_script,
-            rom_paths=self.mame_ini.get('rompath', []),
-            vgm_info_callback=vgm_info_callback,
-            vgm_stopped_callback=vgm_stopped_callback,
-            max_vgm_duration=vgm_max_duration,
-            vgm_port=vgm_port,
-        )
-
     @staticmethod
     def _load_mame_ini(mame_ini_file, mame_dir):
         """Return mame.ini parsed with its paths resolved, ``{}`` without a file.
@@ -175,13 +150,11 @@ class Emulation:
         return options
 
     def apply_settings(self, temp_dir, mame_ini_file, mame_dir, mame_exe, chdman_exe,  # noqa: PLR0913 - one parameter per emulator setting
-                       nonmame, terminal, vgmplay_exe, vgm_max_duration,
-                       rom_cache=False, cache_layout=None, vgm_port=None):
+                       nonmame, terminal, rom_cache=False, cache_layout=None):
         """Take over changed settings without recreating the instance.
 
-        A running emulator or VGM track keeps its arguments; the next start
-        uses the new values. LaunchPreparer and VgmPlayback hold copies, so
-        they are updated too.
+        A running emulator keeps its arguments; the next start uses the new
+        values. LaunchPreparer holds copies, so it is updated too.
         """
         self.temp_dir = temp_dir
         self.mame_dir = mame_dir
@@ -201,58 +174,6 @@ class Emulation:
         preparer.chdman_exe = chdman_exe
         preparer.rom_cache = rom_cache
         preparer.cache_layout = cache_layout
-
-        self.vgm.apply_settings(
-            mame_exe, mame_dir, vgmplay_exe, self.mame_ini.get('rompath', []),
-            vgm_max_duration, vgm_port)
-
-    @property
-    def vgm_player(self):
-        return self.vgm.player
-
-    @property
-    def vgm_socket(self):
-        return self.vgm.vgm_socket
-
-    @property
-    def on_vgm_error(self):
-        return self.vgm.on_vgm_error
-
-    @on_vgm_error.setter
-    def on_vgm_error(self, callback):
-        self.vgm.on_vgm_error = callback
-
-    @property
-    def playvgm(self):
-        return self.vgm.playvgm
-
-    @playvgm.setter
-    def playvgm(self, value):
-        self.vgm.playvgm = value
-
-    @property
-    def playintrovgm(self):
-        return self.vgm.playintrovgm
-
-    @playintrovgm.setter
-    def playintrovgm(self, value):
-        self.vgm.playintrovgm = value
-
-    @property
-    def vgm_stop_requested(self):
-        return self.vgm.vgm_stop_requested
-
-    def send_vgmaction(self, data):
-        return self.vgm.send_vgmaction(data)
-
-    def stop_vgm(self, timeout=VGM_STOP_TIMEOUT):
-        return self.vgm.stop_vgm(timeout)
-
-    def play_vgm_thread(self, vgm, sec2run=90, intro=False, plan=None, info=None):
-        return self.vgm.play_vgm_thread(vgm, sec2run, intro, plan=plan, info=info)
-
-    def play_vgm(self, vgm, sec2run=90, intro=False, info=None, plan=None):
-        return self.vgm.play_vgm(vgm, sec2run, intro, info=info, plan=plan)
 
     @property
     def snapshot_directory(self):

@@ -1,32 +1,15 @@
-"""Stop or skip whatever music plays: the playlist, a music session or a MAME VGM."""
+"""Stop or skip whatever music plays: the commands go to the music service."""
+
+from . import music_client
 
 
-def stop_current_music(services):
-    """Stop the playlist, a music session and a Core VGM without waiting."""
+def stop_current_music():
+    """Ask the music service to stop everything; nothing waits."""
 
-    music = services.random_music
-    if music is not None and music.active:
-        music.stop()
-        return
-    session = services.music_session
-    if session is not None and session.active:
-        session.stop()
-    emulation = services.emulation
-    if emulation is not None and emulation.playvgm:
-        emulation.stop_vgm(timeout=0)
+    music_client.stop_all()
 
 
-def next_current_music(services):
-    """Skip the title that plays; the playlist goes on with the next one."""
+def next_current_music():
+    """Ask the music service to skip the title that plays."""
 
-    music = services.random_music
-    if music is not None and music.active:
-        music.next()
-        return
-    session = services.music_session
-    if session is not None and session.active:
-        session.next()
-        return
-    emulation = services.emulation
-    if emulation is not None and emulation.playvgm:
-        emulation.send_vgmaction(b'exit')
+    music_client.next_title()

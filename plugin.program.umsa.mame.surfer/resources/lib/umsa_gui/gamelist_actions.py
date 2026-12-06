@@ -34,6 +34,7 @@ from . import (
     emulator_setup,
     error_notify,
     media_list,
+    music_client,
     optional_plugins,
     progress_call,
     sid_playback,
@@ -320,10 +321,9 @@ def _report(ctx, title_id, what, error):
 def _play_vgm_track(ctx, set_name, track):
     """Play track ``track`` (1-based) of the vgmplay set ``set_name``.
 
-    A refused start (``play_vgm`` returns False: a playback runs) stays
-    silent. With the VGM backend on the GME add-on the music session plays
-    the track instead of MAME; like a SID or SPC it replaces what the session
-    plays.
+    The music service plays it: with the VGM backend on the GME add-on in its
+    music session, else as a MAME VGM with the playback plan of the header.
+    It refuses the start silently while other music plays.
 
     Raises:
         FileNotFoundError: The zip of the set is missing.
@@ -332,11 +332,6 @@ def _play_vgm_track(ctx, set_name, track):
     if optional_plugins.vgm_addon_selected(ctx.settings):
         vgm_addon_playback.play_vgm_track_addon(ctx.vgm_addon, set_name, track)
         return
-    music = ctx.services.random_music
-    if ((ctx.services.music_session is not None and ctx.services.music_session.active)
-            or (music is not None and music.active)):
-        log("UMSA gui: VGM start refused, music plays", level='debug')
-        return
     vgm_zipfile = media_list.vgm_archive(ctx.services.emulation, set_name)
     xbmc.log(f"UMSA gui: get vgmfile - {vgm_zipfile}")
     member = track_member(vgm_zipfile, track)
@@ -344,7 +339,7 @@ def _play_vgm_track(ctx, set_name, track):
     plan = calculate_playback_plan(header, max_seconds=ctx.settings.vgm_max_duration)
     # Core turns the title into "<title> -MM:ss (<dB> dB)"
     title = format_vgm_title(member, ctx.software.actset['gamename'])
-    ctx.services.emulation.play_vgm(f'{set_name}:{track:03d}', info=title, plan=plan)
+    music_client.play_vgm(f'{set_name}:{track:03d}', info=title, plan=plan)
 
 
 def _find_media_row(ctx, art_id):
@@ -569,6 +564,24 @@ def _open_external_manual(ctx, viewer, path):
         return
     # keeps the process owned; a second manual replaces it
     ctx.services.manual_viewer = runner
+
+
+def refresh_track_list(ctx):
+    """Show the track list on screen again after a favourite of the music service changed.
+
+    The selection stays; a list of anything else is left alone.
+    """
+
+    kind = ctx.listing.gamelist_kind
+    if kind not in (KIND_VGM_TRACKS, KIND_SID_TUNES, KIND_SPC_TRACKS):
+        return
+    pos = max(0, ctx.view.getControl(GAME_LIST).getSelectedPosition())
+    if kind == KIND_VGM_TRACKS:
+        media_list.show_vgm_tracks(ctx.gamelist.media, ctx.listing.vgm_set, pos=pos)
+    elif kind == KIND_SID_TUNES:
+        sid_playback.show_sid_tunes(ctx.sid, pos=pos)
+    else:
+        spc_playback.show_spc_tracks(ctx.spc, pos=pos)
 
 
 def gamelist_context(ctx):

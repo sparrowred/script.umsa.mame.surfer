@@ -26,6 +26,10 @@ from umsa_gui.strings import tr
 # a shorter run is not counted as played (status.db play time and count)
 PLAYTIME_MIN_SECONDS = 60
 
+# the music service ends the music in the background; the launch waits this long for it
+MUSIC_STOP_WAIT_MS = 5000
+MUSIC_STOP_POLL_MS = 100
+
 
 @dataclass
 class LaunchCtx:
@@ -36,7 +40,8 @@ class LaunchCtx:
         on_shutdown: Called once after a shutdown request ended the launch.
         detached: Set when Kodi shut down while the emulator ran; it keeps running.
         keep_video: A video that played before UMSA started is paused, not stopped.
-        stop_sid: Stops a playing SID (and clears its music info).
+        stop_music: Asks the music service to stop all music; never waits.
+        music_busy: Tells whether the music service still plays or ends music.
         refresh_played: Reads the play status of the set again and redraws
             the text list after a recorded run.
         offer_default: Called once after a finished run with the emulator, the
@@ -55,7 +60,8 @@ class LaunchCtx:
     keep_video: bool = False
 
     stop_screensaver: Callable[[], None] = lambda: None
-    stop_sid: Callable[[], None] = lambda: None
+    stop_music: Callable[[], Any] = lambda: None
+    music_busy: Callable[[], bool] = lambda: False
     get_screensaver_mode: Callable[[], str] = lambda: SCREENSAVER_MODE_NONE
     set_emulator_running: Callable[[bool], None] = lambda flag: None
     search_snaps: Callable[[dict], Any] = lambda actset: []
@@ -177,25 +183,37 @@ def _choose_extracted_file(ctx: LaunchCtx, exe: str, launch_id, emu_infos) -> bo
     return True
 
 
+def _stop_music(ctx: LaunchCtx) -> None:
+    """Stop the music before a launch and wait until the service has ended it.
+
+    Waits at most ``MUSIC_STOP_WAIT_MS`` through ``ctx.wait`` (abort-aware); a
+    timeout or a failing command is logged and the launch goes on.
+    """
+
+    try:
+        was_busy = ctx.music_busy()
+        ctx.stop_music()
+        waited = 0
+        while was_busy and ctx.music_busy():
+            if waited >= MUSIC_STOP_WAIT_MS:
+                log('UMSA gui: the music did not end before the emulator launch',
+                    level='warning')
+                return
+            if ctx.wait(MUSIC_STOP_POLL_MS):
+                return
+            waited += MUSIC_STOP_POLL_MS
+    except Exception as error:  # noqa: BLE001 - Kodi call; the launch goes on, logged
+        log(f'UMSA gui: could not stop the music before emulator launch: {error}',
+            level='warning')
+
+
 def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - one branch per launch kind
     """Run the launch workflow of every emulator except RetroPlayer."""
 
     emu_infos = ctx.emu_infos or {}
     launch_id = uuid4().hex[:8]
 
-    if getattr(ctx.emulation, 'playvgm', False):
-        try:
-            ctx.emulation.stop_vgm()
-        except Exception as error:  # noqa: BLE001 - Kodi call and VGM stop; the launch goes on, logged
-            log(
-                f'UMSA gui: could not stop VGM before emulator launch: {error}',
-                level='warning')
-        ctx.sleep(500)
-
-    try:
-        ctx.stop_sid()
-    except Exception as error:  # noqa: BLE001 - Kodi call; the launch goes on, logged
-        log(f'UMSA gui: could not stop the SID before emulator launch: {error}', level='warning')
+    _stop_music(ctx)
 
     try:
         ctx.emu_dialog.create(

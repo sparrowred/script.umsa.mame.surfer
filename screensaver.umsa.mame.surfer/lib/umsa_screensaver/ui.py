@@ -19,10 +19,10 @@ from umsa_core.artwork import archive_location
 from umsa_core.window_properties import VGM_ACTION_STOP
 from umsa_core_kodi import (
     get_core_settings,
-    is_frontend_running,
-    send_vgm_action,
+    is_emulator_running,
+    music_active,
+    send_music_command,
     set_screensaver_manual,
-    vgm_active,
     vgm_in_kodi_player,
 )
 
@@ -206,18 +206,18 @@ class Saver(xbmcgui.WindowXMLDialog):
 
         actions.handle_action(
             self, action, kodi=xbmc,
-            vgm_active=vgm_active,
-            send_vgm_action=send_vgm_action,
+            music_active=music_active,
+            send_music_command=send_music_command,
             can_start_vgm=self.can_start_vgm,
             music_in_kodi_player=vgm_in_kodi_player)
 
     def can_start_vgm(self):
-        """Return whether the frontend can start the random VGM playback.
+        """Return whether the screensaver may ask the music service for random music.
 
-        The frontend owns the playback; no VGM on top of Kodi's music.
+        Not while an emulator runs and not on top of Kodi's own music.
         """
 
-        return is_frontend_running() and not self.parent.player.isPlayingAudio()
+        return not is_emulator_running() and not self.parent.player.isPlayingAudio()
 
     def show_overlay(self):
         """Show the foreground overlay once per window session."""
@@ -600,10 +600,10 @@ class Saver(xbmcgui.WindowXMLDialog):
         if self.videos_muted():
             self._video_mute.mute()
             return
-        if vgm_active():
+        if music_active():
             xbmc.log("UMSA SSaver: videos with sound, stopping the VGM playback",
                      xbmc.LOGINFO)
-            send_vgm_action(VGM_ACTION_STOP)
+            send_music_command(VGM_ACTION_STOP)
         percent = self.settings.get('video_volume', 100)
         if percent < 100:
             self._video_volume.apply(percent)
@@ -774,7 +774,7 @@ class Saver(xbmcgui.WindowXMLDialog):
 
         if _kodi_music_plays(self.parent.player):
             return False
-        return self.videos_muted() or not vgm_active()
+        return self.videos_muted() or not music_active()
 
     def mark_video_start(self):
         self._video_started = monotonic()
@@ -1073,7 +1073,7 @@ class Monitor(xbmc.Monitor):
         if MODE_VIDEOS not in candidates:
             return candidates
         audio = _kodi_music_plays(self.player)
-        if not (audio or vgm_active()):
+        if not (audio or music_active()):
             return candidates
         if not audio and self.saver.videos_muted(rotating):
             return candidates
@@ -1191,7 +1191,7 @@ class Monitor(xbmc.Monitor):
             xbmc.log("UMSA SSaver Monitor: only vgm command send, screensaver stays active", xbmc.LOGDEBUG)
             self.vgmaction = False
             self.keep_script_running()
-        elif vgm_active():
+        elif music_active():
             xbmc.log("UMSA SSaver Monitor: dont stop as random vgm plays and it could be a command", xbmc.LOGDEBUG)
             self.keep_script_running()
         elif saver.running in IMAGE_MODES and saver.settings.get('wake_second_key'):

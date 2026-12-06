@@ -66,7 +66,7 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     """
 
     menu = MenuCtx(
-        view=view, services=services, software=software, history=history,
+        view=view, services=services, settings=settings, software=software, history=history,
         listing=listing, filters=filters, exit=exit, read_settings=read_settings)
     default = DefaultEmulatorCtx(
         services=services, software=software, settings=settings)
@@ -95,13 +95,10 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     screensaver = ScreensaverCtx(
         view=view, services=services, settings=settings, software=software,
         emulator=emulator)
-    sid = SidPlaybackCtx(
-        services=services, settings=settings, gamelist=gamelist, music=screensaver)
+    sid = SidPlaybackCtx(services=services, gamelist=gamelist)
     spc = SpcPlaybackCtx(
-        services=services, settings=settings, software=software, gamelist=gamelist,
-        music=screensaver)
-    vgm_addon = VgmAddonCtx(
-        services=services, settings=settings, software=software, music=screensaver)
+        services=services, settings=settings, software=software, gamelist=gamelist)
+    vgm_addon = VgmAddonCtx(software=software)
     filter_ctx = FilterCtx(
         view=view, services=services, filters=filters, listing=listing)
     scan = ScanCtx(

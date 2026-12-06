@@ -441,10 +441,6 @@ msgctxt "#32430"
 msgid "Playing {0}"
 msgstr ""
 
-msgctxt "#32431"
-msgid "Starting random VGM..."
-msgstr ""
-
 msgctxt "#32432"
 msgid "no info"
 msgstr ""
@@ -817,22 +813,6 @@ msgctxt "#32541"
 msgid "Random music"
 msgstr ""
 
-msgctxt "#32545"
-msgid "VGM favourites"
-msgstr ""
-
-msgctxt "#32546"
-msgid "Added: {0}"
-msgstr ""
-
-msgctxt "#32547"
-msgid "Removed: {0}"
-msgstr ""
-
-msgctxt "#32548"
-msgid "Already a favourite: {0}"
-msgstr ""
-
 msgctxt "#32550"
 msgid "UMSA migration"
 msgstr ""
@@ -1019,14 +999,6 @@ msgstr ""
 
 msgctxt "#32597"
 msgid "Tune {0} (start tune)"
-msgstr ""
-
-msgctxt "#32508"
-msgid "SID favourites"
-msgstr ""
-
-msgctxt "#32509"
-msgid "No favourites yet"
 msgstr ""
 
 msgctxt "#32326"
@@ -1535,10 +1507,6 @@ msgstr ""
 
 msgctxt "#32389"
 msgid "Install Kodi's vfs.rar add-on or set an archive program (7z) in the settings"
-msgstr ""
-
-msgctxt "#32390"
-msgid "SPC favourites"
 msgstr ""
 
 msgctxt "#32707"

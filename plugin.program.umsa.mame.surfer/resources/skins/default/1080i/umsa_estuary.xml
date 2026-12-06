@@ -1104,7 +1104,19 @@
       <font>font10</font>
       <textcolor>FF91C98A</textcolor>
       <scroll>true</scroll>
-      <visible>Player.HasAudio</visible>
+      <visible>Player.HasAudio + !String.IsEqual(Window(10000).Property(UMSA.Music.Active),true)</visible>
+      <shadowcolor>FF000000</shadowcolor>
+    </control>
+    <control type="label" id="4102">
+      <posx>60</posx>
+      <posy>1050</posy>
+      <width>900</width>
+      <height>27</height>
+      <label>$INFO[Window(10000).Property(UMSA.VGM.Info)]</label>
+      <font>font10</font>
+      <textcolor>FF91C98A</textcolor>
+      <scroll>true</scroll>
+      <visible>String.IsEqual(Window(10000).Property(UMSA.Music.Active),true)</visible>
       <shadowcolor>FF000000</shadowcolor>
     </control>
     <control type="label" id="4101">

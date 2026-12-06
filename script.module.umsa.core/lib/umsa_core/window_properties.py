@@ -1,8 +1,8 @@
 """Names of the Kodi home-window properties shared by the UMSA add-ons.
 
 Defined once here, because a copy would silently break when the other side is
-renamed. Also holds the VGM action verbs sent through ``NotifyAll``, the
-protocol names of the music service, the values of the screensaver mode
+renamed. Also holds the VGM action verbs (command names of the music service sent
+through ``NotifyAll``), the other protocol names of the music service, the values of the screensaver mode
 property, and the add-on id of the frontend, which the screensaver addresses. The
 screensaver skin ``umsa_saver.xml`` has to repeat ``SCREENSAVER_MODE_PROPERTY``
 and ``umsa_overlay.xml`` ``VGM_INFO_PROPERTY`` literally.
