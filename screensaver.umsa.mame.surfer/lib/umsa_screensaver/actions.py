@@ -1,12 +1,13 @@
 """Kodi action dispatch of the screensaver window.
 
-The context menu hands the shown software to the frontend. The image modes
-forward volume/next/stop/favourite to a running VGM; without one, next-item
-asks the frontend to start random VGM. The video mode advances the playlist;
-under a running VGM (muted videos) only the right key does, the other player
-keys go to the VGM like in the image modes. Music in Kodi's own player
-handles volume, skip and fast forward itself: those keys only keep the saver
-alive.
+The context menu hands the shown software to the frontend. While music plays,
+Up is next title and Down is favourite on/off in every mode. The image modes
+also forward volume/next/stop/favourite to the VGM; without one, next-item asks
+the frontend to start random VGM. The video mode keeps the right key and
+Kodi's own transport keys for the video: next-item only refills the playlist
+after Kodi's skip and fast forward is not a music key. Music in Kodi's own
+player handles volume, skip and fast forward itself: those keys only keep the
+saver alive.
 """
 
 from umsa_core.window_properties import (
@@ -21,7 +22,9 @@ from umsa_core.window_properties import (
 from . import video_playlist
 from .constants import (
     ACTION_CONTEXT,
+    ACTION_MOVEMENT_DOWN,
     ACTION_MOVEMENT_RIGHT,
+    ACTION_MOVEMENT_UP,
     ACTION_MUSIC_FAVORITE,
     ACTION_MUSIC_NEXT,
     ACTION_MUTE,
@@ -42,6 +45,24 @@ def _stop_saver(saver):
     saver.parent.reallyDeactivateScreensaver()
     saver.running = MODE_NONE
     saver.close()
+
+
+def _send_music_arrow(saver, action_id, kodi, send_vgm_action):
+    """Send next title (Up) or favourite (Down) to the running music.
+
+    Returns ``True`` when the action was one of the two arrows.
+    """
+
+    if action_id in ACTION_MOVEMENT_UP:
+        command = VGM_ACTION_NEXT
+    elif action_id in ACTION_MOVEMENT_DOWN:
+        command = VGM_ACTION_FAVORITE
+    else:
+        return False
+    saver.parent.vgmaction = True
+    send_vgm_action(command)
+    kodi.log("UMSA SSaver: music arrow - dont end saver", kodi.LOGDEBUG)
+    return True
 
 
 def _send_vgm_action(saver, action_id, kodi, send_vgm_action, music_in_kodi_player):
@@ -84,14 +105,27 @@ def _send_vgm_action(saver, action_id, kodi, send_vgm_action, music_in_kodi_play
 
 def _handle_video_action(saver, action_id, kodi, vgm_active, send_vgm_action,
                          music_in_kodi_player):
-    """Dispatch an action of the video mode."""
+    """Dispatch an action of the video mode.
 
-    if action_id in ACTION_MOVEMENT_RIGHT or (
-            action_id in ACTION_PLAY_NEXTITEM and not vgm_active()):
+    Kodi skips, fast-forwards and stops the video itself, so next-item only
+    refills the playlist (112 is ignored by Kodi's player: it also skips) and
+    fast forward is no music key. Stop is still sent to the music; the saver
+    then falls back as at any video end.
+    """
+
+    music = vgm_active()
+    if music and _send_music_arrow(saver, action_id, kodi, send_vgm_action):
+        # The monitor keeps the video mode alive anyway; a flag left set would
+        # swallow the next real wake-up after a switch to an image mode.
+        saver.parent.vgmaction = False
+    elif action_id in ACTION_MOVEMENT_RIGHT or action_id == ACTION_PLAY_NEXTITEM[1]:
         if not saver.add_video_to_playlist():
             saver.request_video_fallback()
             return
         saver.parent.player.playnext()
+    elif action_id == ACTION_PLAY_NEXTITEM[0]:
+        if not saver.add_video_to_playlist():
+            saver.request_video_fallback()
     elif action_id in ACTION_CONTEXT:
         s_id = video_playlist.read_software_id(saver.parent.player.getVideoInfoTag())
         if s_id is None:
@@ -100,10 +134,11 @@ def _handle_video_action(saver, action_id, kodi, vgm_active, send_vgm_action,
         saver.shutdown_video_mode()
         saver.running = MODE_NONE
         saver.close()
-    elif vgm_active() and _send_vgm_action(
+    elif music and action_id == ACTION_PLAYER_FORWARD:
+        # Kodi fast-forwards the video; the music is not touched.
+        pass
+    elif music and _send_vgm_action(
             saver, action_id, kodi, send_vgm_action, music_in_kodi_player):
-        # The monitor keeps the video mode alive anyway; a flag left set would
-        # swallow the next real wake-up after a switch to an image mode.
         saver.parent.vgmaction = False
     elif action_id in (ACTION_VOLUME_UP, ACTION_VOLUME_DOWN):
         # A volume change does not end the saver.
@@ -121,8 +156,11 @@ def handle_action(saver, action, kodi, vgm_active, send_vgm_action,
     ``vgm_active`` tells whether a VGM track runs, ``send_vgm_action``
     forwards a command to it, ``can_start_vgm`` whether the frontend can
     start the random VGM playback, ``music_in_kodi_player`` whether the
-    music plays in Kodi's player. In the video mode next-item skips the
-    video only without a VGM; the right key always does.
+    music plays in Kodi's player. While music plays Up sends next title and
+    Down favourite. In the video mode the right key skips the video, next-item
+    only refills the playlist and the other transport keys belong to Kodi;
+    in the image modes next-item, Right and Number1 send next title, fast
+    forward and Number0 favourite.
     """
 
     kodi.log(f"UMSA SSaver: onAction {saver.running}", kodi.LOGDEBUG)
@@ -149,8 +187,9 @@ def handle_action(saver, action, kodi, vgm_active, send_vgm_action,
             saver.running = MODE_NONE
             saver.close()
         elif vgm_active():
-            if not _send_vgm_action(
-                    saver, action.getId(), kodi, send_vgm_action, music_in_kodi_player):
+            if not (_send_music_arrow(saver, action.getId(), kodi, send_vgm_action)
+                    or _send_vgm_action(
+                        saver, action.getId(), kodi, send_vgm_action, music_in_kodi_player)):
                 _stop_saver(saver)
         # Without a VGM only next-item, not the right key, starts the random playback.
         elif action.getId() in ACTION_PLAY_NEXTITEM and can_start_vgm():
