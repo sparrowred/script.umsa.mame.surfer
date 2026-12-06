@@ -20,6 +20,7 @@ from umsa_core import ShutdownRequested, set_log
 from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.emulation import Emulation
+from umsa_core.music import MusicSession, ProcessMusicBackend
 from umsa_core.music_process import MusicProcessPlayer, sidplay_command, spcplay_command
 from umsa_core.scans import Scans
 from umsa_core.settings import EmulationPaths
@@ -30,6 +31,7 @@ from umsa_core.window_properties import (
 )
 from umsa_core_kodi import (
     VGM_SENDER,
+    KodiMusicBackend,
     clear_stale_screensaver_state,
     clear_vgm_info,
     get_archive_cache,
@@ -113,7 +115,6 @@ from umsa_gui.constants import (
 )
 from umsa_gui.filter_ui import empty_filter_lists
 from umsa_gui.gamelist import GamelistSettle
-from umsa_gui.music_session import KodiMusicBackend, MusicSession, ProcessMusicBackend
 from umsa_gui.optional_plugins import (
     sid_playable,
     spc_playable,
@@ -458,14 +459,6 @@ class UMSA(xbmcgui.WindowXML):
         # WindowXML is dynamic, so it can only be read once the window is up
         set_frontend_window(xbmcgui.getCurrentWindowId())
         self.services.player = xbmc.Player()
-        self.services.music_session = MusicSession(
-            KodiMusicBackend(self.services.player, xbmc.PlayList), xbmc.Monitor,
-            process_backends={
-                'sid': ProcessMusicBackend(
-                    MusicProcessPlayer(sidplay_command), lambda: self.settings.sidplay_exe),
-                'spc': ProcessMusicBackend(
-                    MusicProcessPlayer(spcplay_command), lambda: self.settings.spcplay_exe)},
-            use_process=self._use_process_player)
         self.retroplayer_watch = RetroplayerWatch()
 
         self.services.dialog = xbmcgui.Dialog()
@@ -507,6 +500,14 @@ class UMSA(xbmcgui.WindowXML):
         self.vgm_monitor = VgmCommandMonitor(self)
         # abort-aware wait for long Core loops (emulator run, CHD, scans)
         self.services.abort_wait = make_abort_wait(self.vgm_monitor)
+        self.services.music_session = MusicSession(
+            KodiMusicBackend(self.services.player, xbmc.PlayList), self.services.abort_wait,
+            process_backends={
+                'sid': ProcessMusicBackend(
+                    MusicProcessPlayer(sidplay_command), lambda: self.settings.sidplay_exe),
+                'spc': ProcessMusicBackend(
+                    MusicProcessPlayer(spcplay_command), lambda: self.settings.spcplay_exe)},
+            use_process=self._use_process_player)
 
         # filters are loaded from status.db after the database is open and the
         # one-time legacy import has run (the migration runs at DBMod open)

@@ -2,17 +2,19 @@
 
 The YouTube plugin, the SID decoder, the GME decoder (SPC and VGM), the snesapu decoder
 (SPC straight from an RSN) and Kodi's RAR VFS (``vfs.rar``, SPC archives) are optional
-add-on dependencies: the frontend must start when they are missing.
+add-on dependencies: the frontend must start when they are missing. The ``vfs.rar``
+check lives in the adapter (``umsa_core_kodi.rar_vfs_available``), which Core's SPC
+unpacking reaches through ``KodiRarReader``.
 """
 
 import xbmc
 from umsa_core.settings import VGM_BACKEND_ADDON
+from umsa_core_kodi import rar_vfs_available as rar_vfs_available
 
 YOUTUBE_ADDON_ID = "plugin.video.youtube"
 SIDPLAY_ADDON_ID = "audiodecoder.sidplay"
 GME_ADDON_ID = "audiodecoder.gme"
 SNESAPU_ADDON_ID = "audiodecoder.snesapu"
-VFSRAR_ADDON_ID = "vfs.rar"
 YOUTUBE_PLAY_URL = f"plugin://{YOUTUBE_ADDON_ID}/play/?video_id={{}}"
 
 _missing_gme_logged = False
@@ -59,15 +61,6 @@ def snesapu_available():
     """
 
     return _addon_enabled(SNESAPU_ADDON_ID)
-
-
-def rar_vfs_available():
-    """Return ``True`` when Kodi's RAR VFS (``vfs.rar``) is installed and enabled.
-
-    Checked at call time, like :func:`youtube_available`.
-    """
-
-    return _addon_enabled(VFSRAR_ADDON_ID)
 
 
 def sid_playable(settings):

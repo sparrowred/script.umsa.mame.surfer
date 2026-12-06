@@ -1,18 +1,21 @@
-"""Kodi adapter of Core: profile paths, settings, shared window properties, notifications.
+"""Kodi adapter of Core: profile paths, settings, shared window properties, notifications, music.
 
 The only module of the Core add-on that imports Kodi.
 """
 
 import dataclasses
 import os
-from typing import Optional
+from typing import Callable, List, Optional
+from urllib.parse import quote
 
 import xbmc
 import xbmcaddon
 import xbmcgui
 import xbmcvfs
-from umsa_core import CoreDataPaths, SharedSettings
+from umsa_core import CoreDataPaths, SharedSettings, ShutdownRequested, log
+from umsa_core.abort import Wait
 from umsa_core.archive_cache import ArchiveCache
+from umsa_core.spc_tunes import spc_members
 from umsa_core.window_properties import (
     EMULATOR_RUNNING_PROPERTY,
     FRONTEND_RUNNING_PROPERTY,
@@ -39,6 +42,8 @@ DEFAULT_ROM_TEMP_DIR = "special://temp/umsa"
 
 # Folder of the archive cache (images, manuals and videos extracted from archives).
 MEDIA_CACHE_DIR = "special://temp/umsa_media/"
+
+VFSRAR_ADDON_ID = "vfs.rar"
 
 # Kodi's ZipManager reads ZIP64 archives since 22 (Piers).
 FIRST_KODI_WITH_ZIP64 = 22
@@ -343,3 +348,179 @@ def make_abort_wait(monitor=None):
         return bool(monitor.waitForAbort(max(0, milliseconds) / 1000.0))
 
     return wait
+
+
+def _tune_item(collection, tune: int) -> "xbmcgui.ListItem":
+    """Return the playlist item of one tune with its music info tag."""
+
+    item = xbmcgui.ListItem(collection.label_of(tune), path=collection.kodi_url(tune))
+    tag = item.getMusicInfoTag()
+    tag.setTitle(collection.title_of(tune))
+    tag.setArtist(collection.artist)
+    length = collection.length_of(tune)
+    if length:
+        tag.setDuration(round(length))
+    return item
+
+
+class KodiMusicBackend:
+    """Play tunes of the music session through Kodi's player (for a SID: ``audiodecoder.sidplay``).
+
+    All tunes go into the music playlist, so Kodi's own keys move between
+    them. The decoder plays every tune 4 minutes; the ticker of the session
+    stops it earlier. Kodi's stop key ends its playback without the session
+    asking for it (``external_stop``).
+    """
+
+    external_stop = True
+
+    def __init__(self, player: "xbmc.Player", playlist_factory: Callable[[int], "xbmc.PlayList"]):
+        self._player = player
+        self._playlist_factory = playlist_factory
+
+    def start(self, collection, tune: int, max_seconds: float, single: bool = False) -> None:
+        """Fill the music playlist with every tune and play from ``tune`` on.
+
+        With ``single`` the playlist holds only ``tune``.
+        """
+
+        playlist = self._playlist_factory(xbmc.PLAYLIST_MUSIC)
+        playlist.clear()
+        numbers = [tune] if single else range(1, collection.songs + 1)
+        for number in numbers:
+            playlist.add(collection.kodi_url(number), _tune_item(collection, number))
+        self._player.play(playlist, startpos=0 if single else tune - 1)
+
+    def playing_tune(self, collection) -> Optional[int]:
+        """Return the tune of ``collection`` that Kodi plays, ``None`` for any other file."""
+
+        try:
+            url = self._player.getPlayingFile()
+        except RuntimeError:
+            return None
+        if not url:
+            return None
+        return collection.tune_of_url(url)
+
+    def elapsed(self) -> float:
+        """Return the play time of the current tune in seconds."""
+
+        return self._player.getTime()
+
+    def is_playing(self) -> bool:
+        """Return whether Kodi plays audio."""
+
+        return self._player.isPlayingAudio()
+
+    def next(self, collection) -> None:
+        """Let Kodi play the next playlist item."""
+
+        self._player.playnext()
+
+    def stop(self) -> None:
+        """Stop Kodi's player."""
+
+        self._player.stop()
+
+    def exit_note(self) -> str:
+        """Return no exit note: Kodi's player has no exit code."""
+
+        return ''
+
+    def reap(self, wait=None) -> None:
+        """Do nothing: Kodi owns its player."""
+
+
+def rar_vfs_available() -> bool:
+    """Return whether Kodi's RAR VFS (``vfs.rar``) is installed and enabled; checked at call time."""
+
+    return bool(xbmc.getCondVisibility(
+        f"System.HasAddon({VFSRAR_ADDON_ID}) + System.AddonIsEnabled({VFSRAR_ADDON_ID})"))
+
+
+def _rar_url(archive: str) -> str:
+    """Return the ``rar://`` URL of the root of ``archive`` (Kodi encodes the archive path)."""
+
+    return f"rar://{quote(archive, safe='')}/"
+
+
+class KodiRarReader:
+    """The RAR reader of ``umsa_core.music.spc`` through Kodi's ``vfs.rar``.
+
+    Implements ``umsa_core.music.spc.RarReader``; a failing Kodi call raises
+    and the caller falls back to the archive program.
+    """
+
+    def available(self) -> bool:
+        return rar_vfs_available()
+
+    def list_members(self, archive: str) -> Optional[List[str]]:
+        """Return the ``.spc`` names of the archive root in ``vfs.rar`` order.
+
+        ``None`` for sub-folders or no ``.spc`` member.
+        """
+
+        folders, files = xbmcvfs.listdir(_rar_url(archive))
+        if folders:
+            return None
+        return [name for name in files if name.lower().endswith('.spc')] or None
+
+    def copy_all(self, archive: str, target: str, wait: Optional[Wait]) -> bool:
+        """Copy the ``.spc`` files of ``archive`` below ``target``; return whether any arrived.
+
+        Folders inside the archive are recreated below ``target``. A copy that
+        fails or gives an empty file is dropped.
+
+        Raises:
+            ShutdownRequested: ``wait(0)`` reports that Kodi shuts down.
+        """
+
+        copied = 0
+        pending = [('', _rar_url(archive))]
+        while pending:
+            relative, url = pending.pop()
+            folders, files = xbmcvfs.listdir(url)
+            pending.extend((os.path.join(relative, name), f"{url}{name}/") for name in folders)
+            for name in spc_members(files):
+                if wait is not None and wait(0):
+                    raise ShutdownRequested()
+                destination = os.path.join(target, relative, name)
+                os.makedirs(os.path.dirname(destination), exist_ok=True)
+                if xbmcvfs.copy(f"{url}{name}", destination) and os.path.getsize(destination) > 0:
+                    copied += 1
+                else:
+                    log(f"UMSA kodi: vfs.rar could not copy {url}{name}", level='debug')
+                    if os.path.exists(destination):
+                        os.remove(destination)
+        return copied > 0
+
+    def copy_member(self, archive: str, member: str, target: str, wait: Optional[Wait]) -> bool:
+        """Copy the one ``member`` of ``archive`` to ``target/member``.
+
+        Returns:
+            Whether a non-empty file arrived; an empty or failed copy is removed.
+
+        Raises:
+            ShutdownRequested: ``wait(0)`` reports that Kodi shuts down.
+        """
+
+        if wait is not None and wait(0):
+            raise ShutdownRequested()
+        url = f"{_rar_url(archive)}{member.replace(os.sep, '/')}"
+        destination = os.path.join(target, member)
+        os.makedirs(os.path.dirname(destination), exist_ok=True)
+        if xbmcvfs.copy(url, destination) and os.path.getsize(destination) > 0:
+            return True
+        log(f"UMSA kodi: vfs.rar could not copy {url}", level='debug')
+        if os.path.exists(destination):
+            os.remove(destination)
+        return False
+
+    def read_member_head(self, archive: str, member: str, size: int) -> Optional[bytes]:
+        """Return the first ``size`` bytes of ``member`` read through ``vfs.rar``."""
+
+        handle = xbmcvfs.File(f"{_rar_url(archive)}{member}")
+        try:
+            return bytes(handle.readBytes(size))
+        finally:
+            handle.close()
