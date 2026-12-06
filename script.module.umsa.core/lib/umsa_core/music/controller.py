@@ -1,0 +1,561 @@
+"""Kodi-free orchestration of the music playback for the music service (and ``umsasurf``).
+
+:class:`MusicController` runs the commands of the protocol
+``UMSA.Music.Command.<name>`` (names in ``umsa_core.window_properties``) on one
+``MusicPlaylist``, one ``MusicSession`` and one ``VgmPlayback``, and reports what
+plays as a :class:`MusicState`. ``handle`` never waits: picking and opening run
+in threads of the playlist or of its own.
+"""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+import sys
+import threading
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+from umsa_core.emulation import parse_mame_ini, resolve_mame_paths
+from umsa_core.emurun import EmuRun
+from umsa_core.game_repository import random_sid_batch
+from umsa_core.logging import log
+from umsa_core.music.favorites import (
+    NOTICE_FAVORITE_ADDED,
+    NOTICE_FAVORITE_REMOVED,
+    toggle_favorite,
+)
+from umsa_core.music.playlist import (
+    FAVORITE_ROWS,
+    KIND_SID,
+    KIND_SPC,
+    KIND_VGM,
+    NOTICE_FAVORITE_FAILED,
+    NOTICE_STARTING,
+    MusicPlaylist,
+)
+from umsa_core.music.sid import load_random_sid, relative_sid_path
+from umsa_core.music.spc import prepare_spc_set
+from umsa_core.music.vgm_zip import load_vgm_zip_set
+from umsa_core.music_lists import VGMPLAY_LIST
+from umsa_core.rom_finder import find_roms
+from umsa_core.settings import VGM_BACKEND_MAME, resolve_mame_exe, resolve_mame_setup
+from umsa_core.window_properties import (
+    MUSIC_COMMAND_PLAY_PLAYLIST,
+    MUSIC_COMMAND_PLAY_TUNES,
+    MUSIC_COMMAND_PLAY_VGM,
+    MUSIC_COMMAND_STOP_ALL,
+    MUSIC_COMMAND_TOGGLE_FAVORITE,
+    MUSIC_EVENT_FAVORITE_CHANGED,
+    VGM_ACTION_FAVORITE,
+    VGM_ACTION_NEXT,
+    VGM_ACTION_START_RANDOM,
+    VGM_ACTION_STOP,
+    VGM_ACTION_VOLUME_DOWN,
+    VGM_ACTION_VOLUME_UP,
+)
+
+# the notices of ``notice(event, **data)`` besides the playlist's
+NOTICE_FAVORITE_CHANGED = MUSIC_EVENT_FAVORITE_CHANGED
+NOTICE_EMULATOR_RUNNING = 'emulator_running'
+TUNE_KINDS = (KIND_SID, KIND_SPC, KIND_VGM)
+VOLUME_ACTIONS = (VGM_ACTION_VOLUME_UP, VGM_ACTION_VOLUME_DOWN)
+
+
+@dataclass(frozen=True)
+class MusicState:
+    """What the music playback does, as the service publishes it.
+
+    Attributes:
+        active: A playlist runs (also between two titles), a tune or a MAME VGM plays.
+        kind: ``'vgm'``, ``'sid'``, ``'spc'`` or ``''`` while nothing plays.
+        info: The music info line, ``''`` without one.
+        kodi_player: The music runs in Kodi's own player (a video would end it).
+    """
+
+    active: bool
+    kind: str
+    info: str
+    kodi_player: bool
+
+
+@dataclass
+class MusicSettings:
+    """The settings the playlist and the controller read, refilled by :meth:`apply`.
+
+    The playlist keeps this one object, so a refill applies from the next title.
+
+    Attributes:
+        settings_folder: The Core data directory (``umsa.db``, ``status.db``).
+        mame_exe: The resolved MAME executable, ``''`` without one.
+    """
+
+    settings_folder: str = ''
+    vgm_max_duration: int = 180
+    vgm_intro_duration: int = 0
+    vgm_backend: int = VGM_BACKEND_MAME
+    mame_exe: str = ''
+    vgmplay_exe: str = ''
+    sidplay_exe: str = ''
+    spcplay_exe: str = ''
+    spcsets_dir: str = ''
+    archiver_exe: str = ''
+    roots: dict = field(default_factory=dict)
+
+    def apply(self, settings, data_dir, mame_exe) -> None:
+        """Take over the values of ``SharedSettings``, the data folder and the resolved MAME."""
+
+        self.settings_folder = str(data_dir)
+        self.vgm_max_duration = settings.vgm_max_duration
+        self.vgm_intro_duration = settings.vgm_intro_duration
+        self.vgm_backend = settings.vgm_backend
+        self.mame_exe = mame_exe
+        self.vgmplay_exe = settings.vgmplay_exe
+        self.sidplay_exe = settings.sidplay_exe
+        self.spcplay_exe = settings.spcplay_exe
+        self.spcsets_dir = settings.spcsets_dir
+        self.archiver_exe = settings.archiver_exe
+        self.roots = settings.artwork_roots()
+
+    def artwork_source_roots(self) -> dict:
+        return self.roots
+
+
+@dataclass(frozen=True)
+class _VgmPlan:
+    """The two values of a ``PlaybackPlan`` that a MAME VGM start reads, from JSON data."""
+
+    seconds_to_run: float
+    fade_out: bool = True
+
+
+def vgm_playback_settings(settings, platform: str = sys.platform,
+                          home: str | None = None) -> dict:
+    """Return the keyword arguments of ``VgmPlayback.apply_settings`` for ``SharedSettings``.
+
+    MAME is resolved like for a game launch; the ROM folders come from the
+    ``rompath`` of its mame.ini (none without an ini).
+    """
+
+    mame_exe = resolve_mame_exe(settings.mame_exe, platform=platform)
+    mame_ini, mame_dir = resolve_mame_setup(
+        mame_exe, settings.mame_ini, settings.mame_working_dir, platform=platform,
+        home=os.path.expanduser("~") if home is None else home)
+    options = resolve_mame_paths(parse_mame_ini(mame_ini), mame_dir) if mame_ini else {}
+    return {
+        'mame_exe': mame_exe, 'mame_dir': mame_dir, 'vgmplay_exe': settings.vgmplay_exe,
+        'rom_paths': options.get('rompath', []),
+        'max_vgm_duration': settings.vgm_max_duration, 'vgm_port': settings.vgm_port,
+    }
+
+
+def _spawn_thread(target, *args):
+    """Run ``target(*args)`` in a daemon thread."""
+
+    threading.Thread(target=target, args=args, name="umsa-music-command", daemon=True).start()
+
+
+def _plan_of(value):
+    """Return the plan of a ``play_vgm`` command: ``None``, a ``PlaybackPlan`` or a JSON dict."""
+
+    if value is None or hasattr(value, 'seconds_to_run'):
+        return value
+    return _VgmPlan(float(value['seconds_to_run']), bool(value.get('fade_out', True)))
+
+
+def _filter_of(value):
+    """Return ``(join, where, params)`` of the ``filter`` of ``play_playlist``, ``None`` without one."""
+
+    if not value:
+        return None
+    return (tuple(value.get('join', ())), tuple(value.get('where', ())),
+            tuple(value.get('params', ())))
+
+
+class MusicController:
+    """Run the music commands of the service on the playlist, the session and the MAME VGM.
+
+    ``publish(state)`` gets a :class:`MusicState` whenever the music info or
+    the playing state changes; ``notice(event, **data)`` the events of the
+    playlist (``umsa_core.music.playlist.NOTICE_*``), ``NOTICE_EMULATOR_RUNNING``
+    for a refused start and ``NOTICE_FAVORITE_CHANGED`` (``kind``, ``set_id``,
+    ``member`` or ``path`` and ``tune``, ``added``) for every changed favourite.
+    Both run on the calling thread or on a worker thread. Without the Kodi
+    player checks a kind plays only through its command line player.
+    """
+
+    def __init__(  # noqa: PLR0913 - one parameter per collaborator
+            self, settings, paths, vgm, session, archive_cache, rar_reader, wait, publish,
+            notice, emulator_running, *, find_vgm_archive=None, sid_playable=None,
+            spc_playable=None, vgm_addon=None, spc_direct_rsn=None, process_backends=None,
+            spawn=None):
+        """Build the controller; nothing is read until the first command.
+
+        Args:
+            settings: The ``SharedSettings``.
+            paths: The ``CoreDataPaths`` (``data_dir``).
+            vgm: The ``VgmPlayback``; its info and stopped callbacks are set here.
+            session: The ``MusicSession``.
+            archive_cache: ``archive_cache()`` returns the current ``ArchiveCache``.
+            rar_reader: The ``RarReader`` of the SPC sets, ``None`` without one.
+            wait: The abort-aware ``wait(ms) -> bool`` of long unpacks and reaping.
+            emulator_running: ``emulator_running()`` says whether a game runs.
+            find_vgm_archive: ``find_vgm_archive(name)``; default the ROM folders of ``vgm``.
+            sid_playable: ``sid_playable()``; default: ``sidplay_exe`` is set.
+            spc_playable: ``spc_playable()``; default: ``spcplay_exe`` is set.
+            vgm_addon: ``vgm_addon()`` says whether the GME add-on plays the VGMs.
+            spc_direct_rsn: ``spc_direct_rsn()`` says whether SPC plays straight from the RSN.
+            process_backends: The process backends of ``session`` (kind -> backend),
+                reaped by :meth:`shutdown`.
+            spawn: ``spawn(target, *args)`` runs a worker; default a daemon thread.
+        """
+
+        self._paths = paths
+        self._vgm = vgm
+        self._session = session
+        self._archive_cache = archive_cache
+        self._rar_reader = rar_reader
+        self._wait = wait
+        self._publish = publish
+        self._notice = notice
+        self._emulator_running = emulator_running
+        self._process_backends = dict(process_backends or {})
+        self._spawn = spawn or _spawn_thread
+        self._lock = threading.Lock()
+        self._tunes_token = 0
+        self.settings = MusicSettings()
+        self._take_settings(settings)
+        self._find_vgm_archive = find_vgm_archive or self._vgm_archive
+        self._playlist = MusicPlaylist(
+            self.settings, vgm, self._find_vgm_archive, lambda: session, archive_cache, wait,
+            rar_reader, lambda: None, self._show_info, self._hide_info, self._on_notice,
+            self._on_error, sid_playable or (lambda: bool(self.settings.sidplay_exe)),
+            spc_playable=spc_playable or (lambda: bool(self.settings.spcplay_exe)),
+            vgm_addon=vgm_addon, spc_direct_rsn=spc_direct_rsn, spawn=spawn)
+        vgm.player.vgm_info_callback = self._show_info
+        vgm.player.vgm_stopped_callback = self._playlist.on_vgm_stopped
+        self._handlers: dict[str, Callable[[dict], bool]] = {
+            MUSIC_COMMAND_PLAY_PLAYLIST: self._play_playlist,
+            VGM_ACTION_START_RANDOM: self._start_random,
+            MUSIC_COMMAND_PLAY_TUNES: self._play_tunes,
+            MUSIC_COMMAND_PLAY_VGM: self._play_vgm,
+            MUSIC_COMMAND_STOP_ALL: self._stop_all,
+            VGM_ACTION_STOP: self._stop_all,
+            VGM_ACTION_NEXT: self._next,
+            VGM_ACTION_FAVORITE: self._favorite,
+            VGM_ACTION_VOLUME_UP: lambda data: self._volume(VGM_ACTION_VOLUME_UP),
+            VGM_ACTION_VOLUME_DOWN: lambda data: self._volume(VGM_ACTION_VOLUME_DOWN),
+            MUSIC_COMMAND_TOGGLE_FAVORITE: self._toggle_favorite,
+        }
+
+    @property
+    def playlist(self):
+        """Return the ``MusicPlaylist`` of the controller."""
+
+        return self._playlist
+
+    def handle(self, name: str, data: dict | None = None) -> bool:
+        """Run the command ``name`` with its JSON object ``data``; never waits.
+
+        Returns:
+            Whether the command was carried out; ``False`` for an unknown
+            name, unusable data, a refused start or nothing to act on.
+        """
+
+        handler = self._handlers.get(name)
+        if handler is None:
+            log(f"UMSA music: unknown command {name!r}", level='warning')
+            return False
+        try:
+            return bool(handler(dict(data or {})))
+        except (KeyError, TypeError, ValueError) as error:
+            log(f"UMSA music: command {name} with unusable data {data!r}: {error}",
+                level='warning')
+            return False
+
+    def apply_settings(self, settings) -> None:
+        """Take over changed ``SharedSettings``; they apply from the next title."""
+
+        self._vgm.apply_settings(**self._take_settings(settings))
+
+    def _take_settings(self, settings) -> dict:
+        """Refill :attr:`settings`; return the settings of the VGM playback."""
+
+        vgm_settings = vgm_playback_settings(settings)
+        self.settings.apply(settings, self._paths.data_dir, vgm_settings['mame_exe'])
+        return vgm_settings
+
+    def shutdown(self, timeout: float) -> None:
+        """Stop everything, wait at most ``timeout`` seconds for the VGM worker, reap the players."""
+
+        with self._lock:
+            self._tunes_token += 1
+        self._playlist.stop()
+        self._session.stop()
+        self._vgm.stop_vgm(timeout=timeout)
+        for backend in self._process_backends.values():
+            try:
+                backend.reap(self._wait)
+            except Exception as error:  # noqa: BLE001 - shutdown must go on with the others
+                log(f"UMSA music: could not reap a music player: {error}", level='warning')
+        self._hide_info()
+
+    # -- state ------------------------------------------------------------
+
+    def _state(self, info: str) -> MusicState:
+        """Return the state of the playback with the music info ``info``."""
+
+        session = self._session
+        current = session.current if session.active else None
+        if current is not None:
+            kind = current[0].kind
+        elif self._vgm.playvgm:
+            kind = KIND_VGM
+        else:
+            kind = ''
+        active = bool(self._playlist.active or session.active or self._vgm.playvgm)
+        return MusicState(active, kind, info,
+                          bool(session.active and not session.process_active))
+
+    def _show_info(self, text: str) -> None:
+        self._publish(self._state(text))
+
+    def _hide_info(self) -> None:
+        self._publish(self._state(''))
+
+    def _on_notice(self, event, **data):
+        """Pass an event of the playlist on; a changed favourite also as ``NOTICE_FAVORITE_CHANGED``."""
+
+        if event == NOTICE_STARTING:
+            self._hide_info()
+        self._notice(event, **data)
+        if event in (NOTICE_FAVORITE_ADDED, NOTICE_FAVORITE_REMOVED) and 'set_id' in data:
+            self._favorite_changed(event, data)
+
+    def _on_error(self, reason, error=None):
+        self._notice(reason)
+
+    def _favorite_changed(self, event, data):
+        """Send ``NOTICE_FAVORITE_CHANGED`` with the favourite key of ``data``."""
+
+        changed = {key: data[key] for key in ('kind', 'set_id', 'member', 'path', 'tune')
+                   if key in data}
+        changed['added'] = event == NOTICE_FAVORITE_ADDED
+        self._notice(NOTICE_FAVORITE_CHANGED, **changed)
+
+    def _refuse_start(self, name: str) -> bool:
+        """Return ``True`` and tell it when a start must wait for the running emulator."""
+
+        if not self._emulator_running():
+            return False
+        log(f"UMSA music: {name} refused, an emulator runs", level='info')
+        self._notice(NOTICE_EMULATOR_RUNNING)
+        return True
+
+    # -- the commands -----------------------------------------------------
+
+    def _play_playlist(self, data):
+        """``play_playlist {kinds, jingles, favorites, filter?}``."""
+
+        if self._refuse_start(MUSIC_COMMAND_PLAY_PLAYLIST):
+            return False
+        with self._lock:
+            self._tunes_token += 1
+        return self._playlist.start_playlist(
+            tuple(data['kinds']), include_jingles=bool(data.get('jingles')),
+            favorites_only=bool(data.get('favorites')),
+            set_filter=_filter_of(data.get('filter')))
+
+    def _start_random(self, data):
+        """``start_random``: the last playlist again, without one every playable kind."""
+
+        if self._refuse_start(VGM_ACTION_START_RANDOM):
+            return False
+        with self._lock:
+            self._tunes_token += 1
+        return self._playlist.start_again()
+
+    def _play_vgm(self, data):
+        """``play_vgm {vgm, info, plan?, intro?}``: one MAME VGM track; an intro runs ``vgm_intro_duration``."""
+
+        if self._refuse_start(MUSIC_COMMAND_PLAY_VGM):
+            return False
+        if self._playlist.active or self._session.active:
+            log("UMSA music: VGM start refused, music plays", level='debug')
+            return False
+        options = {'info': data.get('info') or None, 'plan': _plan_of(data.get('plan'))}
+        if data.get('intro'):
+            options.update(sec2run=self.settings.vgm_intro_duration, intro=True)
+        return self._vgm.play_vgm(str(data['vgm']), **options)
+
+    def _play_tunes(self, data):
+        """``play_tunes {kind, set_id, tune, path|member}``: a tune of a track list.
+
+        A SID is found by its ``path`` (relative to ``C64Music``); an SPC set
+        or a VGM zip needs ``name`` and ``gamename`` of the set as well, its
+        track is ``member`` (else ``tune``). Opened in a worker thread.
+        """
+
+        if self._refuse_start(MUSIC_COMMAND_PLAY_TUNES):
+            return False
+        kind = data['kind']
+        if kind not in TUNE_KINDS:
+            raise ValueError(f"no tunes of kind {kind!r}")
+        if self._playlist.active or self._vgm.playvgm:
+            log("UMSA music: tune start refused, music plays", level='debug')
+            return False
+        request = {'kind': kind, 'set_id': int(data['set_id']), 'tune': int(data.get('tune', 1)),
+                   'path': data.get('path', ''), 'member': data.get('member', ''),
+                   'name': data.get('name', ''), 'gamename': data.get('gamename', '')}
+        if kind == KIND_SID and not request['path']:
+            raise ValueError("a SID needs its path")
+        if kind != KIND_SID and not request['name']:
+            raise ValueError(f"a {kind} set needs its name")
+        with self._lock:
+            self._tunes_token += 1
+            token = self._tunes_token
+        self._spawn(self._open_and_play, token, request)
+        return True
+
+    def _open_and_play(self, token, request):
+        """Worker: open the collection of ``request`` and start its tune unless superseded."""
+
+        try:
+            collection, tune = self._open_tunes(request)
+        except Exception as error:  # noqa: BLE001 - a worker reports the failure, the service goes on
+            log(f"UMSA music: {request['kind']} of set {request['set_id']} could not be "
+                f"opened: {error}", level='warning')
+            return
+        with self._lock:
+            if token != self._tunes_token:
+                return
+        if self._playlist.active or self._vgm.playvgm:
+            return
+        try:
+            self._session.start(collection, tune, self.settings.vgm_max_duration,
+                                self._show_info, self._hide_info)
+        except Exception as error:  # noqa: BLE001 - a player that cannot start is only logged
+            log(f"UMSA music: {collection.log_name} could not start: {error}", level='warning')
+            self._hide_info()
+
+    def _open_tunes(self, request):
+        """Return ``(collection, tune)`` of a ``play_tunes`` request; may read and unpack files.
+
+        Raises:
+            LookupError: The SID, the set or the track is not found.
+        """
+
+        settings = self.settings
+        set_info = {'id': request['set_id'], 'name': request['name'],
+                    'gamename': request['gamename']}
+        if request['kind'] == KIND_SID:
+            rows = random_sid_batch(settings.settings_folder, FAVORITE_ROWS, {request['set_id']})
+            row = next((row for row in rows if relative_sid_path(row) == request['path']), None)
+            if row is None:
+                raise LookupError(f"SID {request['path']} of set {request['set_id']}")
+            return (load_random_sid(row, settings.artwork_source_roots(), self._archive_cache(),
+                                    settings.settings_folder), request['tune'])
+        if request['kind'] == KIND_SPC:
+            collection = prepare_spc_set(
+                set_info, settings, self._archive_cache(), self._wait, self._rar_reader)
+        else:
+            archive = self._find_vgm_archive(request['name'])
+            if archive is None:
+                raise LookupError(f"{request['name']}.zip")
+            collection = load_vgm_zip_set(
+                request['set_id'], request['name'], request['gamename'], archive,
+                self._archive_cache(), settings.vgm_max_duration)
+        tune = request['tune']
+        if request['member']:
+            if request['member'] not in collection.members:
+                raise LookupError(f"{request['member']} in {request['name']}")
+            tune = collection.members.index(request['member']) + 1
+        return collection, tune
+
+    def _stop_all(self, data):
+        """``stop``/``stop_all``: end the playlist, the tune and a MAME VGM; never waits."""
+
+        with self._lock:
+            self._tunes_token += 1
+        self._playlist.stop()
+        self._session.stop()
+        if self._vgm.playvgm:
+            self._vgm.stop_vgm(timeout=0)
+        self._hide_info()
+        return True
+
+    def _next(self, data):
+        """``next``: the next title of the playlist, else the next tune or the end of a MAME VGM."""
+
+        if self._playlist.active:
+            self._playlist.next()
+        elif self._session.active:
+            self._session.next()
+        elif self._vgm.playvgm:
+            self._vgm.send_vgmaction(b'exit')
+        else:
+            return False
+        return True
+
+    def _favorite(self, data):
+        """``favorite``: toggle the playing title of the playlist; nothing outside a playlist."""
+
+        if not self._playlist.active:
+            log("UMSA music: favourite: no playlist plays", level='debug')
+            return False
+        return self._playlist.toggle_favorite()
+
+    def _volume(self, action):
+        """Change the volume of a MAME VGM track; a tune follows Kodi's own volume."""
+
+        if self._playlist.active:
+            self._playlist.change_volume(action)
+        elif self._vgm.playvgm and not self._session.active:
+            self._vgm.send_vgmaction(action.encode())
+        else:
+            return False
+        return True
+
+    def _toggle_favorite(self, data):
+        """``toggle_favorite {kind, set_id, path|member, tune, title?}``: any tune, playing or not."""
+
+        kind = data['kind']
+        if kind not in TUNE_KINDS:
+            raise ValueError(f"no favourites of kind {kind!r}")
+        key = data['path'] if kind == KIND_SID else data['member']
+        request = (kind, int(data['set_id']), str(key), data.get('tune'), data.get('title', ''))
+        self._spawn(self._write_favorite, *request)
+        return True
+
+    def _write_favorite(self, kind, set_id, key, tune, title):
+        """Worker: toggle one favourite in status.db and report it."""
+
+        try:
+            if kind == KIND_VGM:
+                # a track list toggles: remove a VGM track that is a favourite already
+                event = toggle_favorite(self.settings.settings_folder, kind, set_id, key)
+                if event != NOTICE_FAVORITE_ADDED:
+                    event = toggle_favorite(
+                        self.settings.settings_folder, kind, set_id, key, remove=True)
+            else:
+                event = toggle_favorite(self.settings.settings_folder, kind, set_id, key,
+                                        tune=tune)
+        except (sqlite3.Error, OSError) as error:
+            log(f"UMSA music: favourite could not be changed: {error}", level='error')
+            self._on_error(NOTICE_FAVORITE_FAILED, error=error)
+            return
+        data: dict[str, Any] = {'kind': kind, 'title': title, 'set_id': set_id}
+        if kind == KIND_SID:
+            data.update(path=key, tune=tune)
+        else:
+            data['member'] = key
+        self._on_notice(event, **data)
+
+    def _vgm_archive(self, name):
+        """Return the VGM zip of the set ``name`` in the ROM folders of the VGM playback."""
+
+        return find_roms(EmuRun(swl_name=VGMPLAY_LIST, set_name=name), self._vgm.player.rom_paths)
+
+
+__all__ = ('NOTICE_EMULATOR_RUNNING', 'NOTICE_FAVORITE_CHANGED',
+           'MusicController', 'MusicSettings', 'MusicState', 'vgm_playback_settings')

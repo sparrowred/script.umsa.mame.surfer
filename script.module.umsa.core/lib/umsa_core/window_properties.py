@@ -1,9 +1,9 @@
 """Names of the Kodi home-window properties shared by the UMSA add-ons.
 
 Defined once here, because a copy would silently break when the other side is
-renamed. Also holds the VGM action verbs sent through ``NotifyAll`` and the
-values of the screensaver mode property, and the add-on id of the frontend,
-which the screensaver addresses. The
+renamed. Also holds the VGM action verbs sent through ``NotifyAll``, the
+protocol names of the music service, the values of the screensaver mode
+property, and the add-on id of the frontend, which the screensaver addresses. The
 screensaver skin ``umsa_saver.xml`` has to repeat ``SCREENSAVER_MODE_PROPERTY``
 and ``umsa_overlay.xml`` ``VGM_INFO_PROPERTY`` literally.
 """
@@ -43,3 +43,20 @@ VGM_ACTION_FAVORITE = "favorite"
 VGM_ACTION_START_RANDOM = "start_random"
 VGM_ACTIONS = (VGM_ACTION_VOLUME_UP, VGM_ACTION_VOLUME_DOWN, VGM_ACTION_NEXT,
                VGM_ACTION_STOP, VGM_ACTION_FAVORITE, VGM_ACTION_START_RANDOM)
+
+# Protocol of the music service: NotifyAll methods "<method>.<name>" with a JSON
+# object as data. The six VGM_ACTION_* verbs are command names too.
+MUSIC_COMMAND_METHOD = "UMSA.Music.Command"
+MUSIC_EVENT_METHOD = "UMSA.Music.Event"
+MUSIC_EVENT_FAVORITE_CHANGED = "favorite_changed"
+MUSIC_COMMAND_PLAY_PLAYLIST = "play_playlist"
+MUSIC_COMMAND_PLAY_TUNES = "play_tunes"
+MUSIC_COMMAND_PLAY_VGM = "play_vgm"
+MUSIC_COMMAND_STOP_ALL = "stop_all"
+MUSIC_COMMAND_TOGGLE_FAVORITE = "toggle_favorite"
+MUSIC_COMMANDS = (MUSIC_COMMAND_PLAY_PLAYLIST, MUSIC_COMMAND_PLAY_TUNES,
+                  MUSIC_COMMAND_PLAY_VGM, MUSIC_COMMAND_STOP_ALL,
+                  MUSIC_COMMAND_TOGGLE_FAVORITE, *VGM_ACTIONS)
+# State of the music service; the kind is "vgm", "sid", "spc" or empty.
+MUSIC_ACTIVE_PROPERTY = "UMSA.Music.Active"
+MUSIC_KIND_PROPERTY = "UMSA.Music.Kind"

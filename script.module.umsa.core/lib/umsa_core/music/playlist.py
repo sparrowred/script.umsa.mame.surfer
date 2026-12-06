@@ -136,8 +136,9 @@ class MusicPlaylist:
     It reports through callbacks: ``show_info(text)`` and ``hide_info()``
     publish and clear the music info, ``notice(event, **data)`` tells
     ``NOTICE_STARTING``, ``NOTICE_NO_FAVORITES`` and the ``NOTICE_FAVORITE_*``
-    events of ``umsa_core.music.favorites`` (with ``kind`` and ``title``),
-    ``error(reason, error=None)`` tells ``NOTICE_NOTHING_FOUND`` and
+    events of ``umsa_core.music.favorites`` (with ``kind``, ``title``,
+    ``set_id`` and the favourite key: ``member``, or ``path`` and ``tune`` of
+    a SID), ``error(reason, error=None)`` tells ``NOTICE_NOTHING_FOUND`` and
     ``NOTICE_FAVORITE_FAILED``. Callbacks run on the calling thread or on a
     picking thread.
     """
@@ -163,7 +164,8 @@ class MusicPlaylist:
             wait: The abort-aware ``wait(ms)`` of long unpacks.
             rar_reader: The ``RarReader`` of the SPC sets, ``None`` without one.
             set_filter: ``set_filter()`` returns ``(join, where, params)`` of the
-                active game filter, ``None`` when no filter applies.
+                active game filter, ``None`` when no filter applies; a filter
+                given to :meth:`start_playlist` takes its place.
             sid_playable: ``sid_playable()`` says whether a SID player exists.
             spc_playable: ``spc_playable()`` says whether an SPC player exists.
             vgm_addon: ``vgm_addon()`` says whether the GME add-on plays the
@@ -194,6 +196,8 @@ class MusicPlaylist:
         self._lock = threading.Lock()
         self._ahead = threading.Condition(self._lock)
         self._last_playlist = None
+        self._last_filter = None
+        self._start_filter = None
         self._active = False
         self._generation = 0
         self._kind = None
@@ -255,8 +259,14 @@ class MusicPlaylist:
             kinds.append(KIND_SPC)
         return tuple(kinds)
 
-    def start_playlist(self, kinds, include_jingles=False, favorites_only=False):
-        """Start a shuffled batch of random titles from the selected formats."""
+    def start_playlist(self, kinds, include_jingles=False, favorites_only=False,
+                       set_filter=None):
+        """Start a shuffled batch of random titles from the selected formats.
+
+        ``set_filter`` is ``(join, where, params)`` of a game filter that
+        limits the SID and SPC pools of this playlist; ``None`` asks the
+        ``set_filter()`` callable of the constructor.
+        """
 
         selected = tuple(dict.fromkeys(kinds))
         if (not selected or any(kind not in PLAYLIST_KINDS for kind in selected)
@@ -278,7 +288,9 @@ class MusicPlaylist:
             self._vgm_in_session = in_session
             self._vgm_state = VgmPickState()
             self._set_ids = {}
+            self._start_filter = set_filter
         self._last_playlist = (selected, bool(include_jingles), bool(favorites_only))
+        self._last_filter = set_filter
         self._notice(NOTICE_STARTING)
         self._spawn(self._begin_playlist, generation)
         return True
@@ -288,7 +300,8 @@ class MusicPlaylist:
 
         A format of the last playlist that cannot play any more is left out;
         when none is left every playable format plays. Without a last playlist
-        jingles and the favourites restriction are off, as in the dialog.
+        jingles and the favourites restriction are off, as in the dialog. The
+        filter given to the last :meth:`start_playlist` applies again.
         Returns ``False`` when something plays already or nothing can play.
         """
 
@@ -303,7 +316,8 @@ class MusicPlaylist:
         if not kinds:
             return False
         return self.start_playlist(
-            kinds, include_jingles=include_jingles, favorites_only=favorites_only)
+            kinds, include_jingles=include_jingles, favorites_only=favorites_only,
+            set_filter=self._last_filter)
 
     def stop(self):
         """Stop the playlist; never waits (Kodi callbacks)."""
@@ -530,7 +544,7 @@ class MusicPlaylist:
         An empty result means no restriction: the pool falls back to every set.
         """
 
-        active = self._set_filter()
+        active = self._start_filter if self._start_filter is not None else self._set_filter()
         if active is None:
             return set()
         join, where, params = active
@@ -975,18 +989,21 @@ class MusicPlaylist:
         event = toggle_favorite(
             self._settings.settings_folder, KIND_VGM, track['set_id'], track['member'],
             remove=self._menu_favorites)
-        self._notice(event, kind=KIND_VGM, title=track['title'])
+        self._notice(event, kind=KIND_VGM, title=track['title'], set_id=track['set_id'],
+                     member=track['member'])
 
     def _toggle_sid_favorite(self, sid, tune):
         """Save the SID ``tune`` as favourite, or remove it."""
 
         event = toggle_favorite(
             self._settings.settings_folder, KIND_SID, sid.set_id, sid.sid_path, tune=tune)
-        self._notice(event, kind=KIND_SID, title=sid.title_of(tune))
+        self._notice(event, kind=KIND_SID, title=sid.title_of(tune), set_id=sid.set_id,
+                     path=sid.sid_path, tune=tune)
 
     def _toggle_spc_favorite(self, spc, tune):
         """Save the SPC track ``tune`` as favourite, or remove it."""
 
-        event = toggle_favorite(
-            self._settings.settings_folder, KIND_SPC, spc.set_id, spc.members[tune - 1])
-        self._notice(event, kind=KIND_SPC, title=spc.title_of(tune))
+        member = spc.members[tune - 1]
+        event = toggle_favorite(self._settings.settings_folder, KIND_SPC, spc.set_id, member)
+        self._notice(event, kind=KIND_SPC, title=spc.title_of(tune), set_id=spc.set_id,
+                     member=member)

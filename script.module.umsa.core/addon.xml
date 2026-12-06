@@ -7,6 +7,8 @@
   <extension point="xbmc.python.module" library="lib"/>
   <!-- maintenance actions of the settings (RunScript(script.module.umsa.core,<command>)) -->
   <extension point="xbmc.python.script" library="maintenance.py"/>
+  <!-- music service: owns the music playback of the Kodi session -->
+  <extension point="xbmc.service" library="service.py" start="login"/>
   <extension point="xbmc.addon.metadata">
     <summary lang="en">UMSA Core Library (modules for Frontend and Screensaver)</summary>
     <description lang="en">Kodi-independent core package for UMSA add-ons.</description>

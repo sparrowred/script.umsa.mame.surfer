@@ -215,6 +215,10 @@ msgctxt "#30141"
 msgid "Preferred region 3"
 msgstr ""
 
+msgctxt "#30142"
+msgid "Create favourite 'Stop music'"
+msgstr ""
+
 msgctxt "#30200"
 msgid "The MAME program (mame or mame.exe). Empty: UMSA looks for mame in the PATH; without MAME, games start in Kodi RetroPlayer."
 msgstr ""
@@ -377,6 +381,10 @@ msgstr ""
 
 msgctxt "#30241"
 msgid "Region tried after region 2. Leave empty to use only the regions before."
+msgstr ""
+
+msgctxt "#30242"
+msgid "Add the Kodi favourite 'UMSA: Stop music'. It stops all UMSA music (MAME VGM, SID, SPC) also when neither the UMSA frontend nor the screensaver is open."
 msgstr ""
 
 msgctxt "#30300"
@@ -561,4 +569,68 @@ msgstr ""
 
 msgctxt "#30420"
 msgid "Not removed: {0}"
+msgstr ""
+
+msgctxt "#30421"
+msgid "UMSA: Stop music"
+msgstr ""
+
+msgctxt "#30422"
+msgid "Favourite created: {0}"
+msgstr ""
+
+msgctxt "#30423"
+msgid "Could not create the favourite - see kodi.log"
+msgstr ""
+
+msgctxt "#30424"
+msgid "VGM favourites"
+msgstr ""
+
+msgctxt "#30425"
+msgid "SID favourites"
+msgstr ""
+
+msgctxt "#30426"
+msgid "SPC favourites"
+msgstr ""
+
+msgctxt "#30427"
+msgid "Added: {0}"
+msgstr ""
+
+msgctxt "#30428"
+msgid "Removed: {0}"
+msgstr ""
+
+msgctxt "#30429"
+msgid "Already a favourite: {0}"
+msgstr ""
+
+msgctxt "#30430"
+msgid "No favourites yet"
+msgstr ""
+
+msgctxt "#30431"
+msgid "Music could not be played"
+msgstr ""
+
+msgctxt "#30432"
+msgid "nothing found - see kodi.log"
+msgstr ""
+
+msgctxt "#30433"
+msgid "Favourite could not be changed"
+msgstr ""
+
+msgctxt "#30434"
+msgid "see kodi.log"
+msgstr ""
+
+msgctxt "#30435"
+msgid "An emulator is running"
+msgstr ""
+
+msgctxt "#30436"
+msgid "Starting random VGM..."
 msgstr ""

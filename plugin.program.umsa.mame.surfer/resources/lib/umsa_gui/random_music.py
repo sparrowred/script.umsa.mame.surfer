@@ -163,8 +163,12 @@ class RandomMusic:
             return None
         return gamelist.filter_join, gamelist.filter_where, gamelist.filter_where_params
 
-    def _notice(self, event, kind=KIND_VGM, title=""):
-        """Show an event of the playlist as the notification it stands for."""
+    def _notice(self, event, kind=KIND_VGM, title="", **_favorite_key):
+        """Show an event of the playlist as the notification it stands for.
+
+        The favourite key of a favourite event (``set_id``, ``member`` or
+        ``path`` and ``tune``) is not shown.
+        """
 
         if event == NOTICE_STARTING:
             self._show_info(tr(S.VGM_RANDOM_STARTING))
