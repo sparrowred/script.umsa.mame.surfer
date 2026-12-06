@@ -66,7 +66,6 @@ from umsa_gui.action_backlog import ActionBacklog
 from umsa_gui.constants import (
     ACTION_CANCEL_DIALOG,
     ACTION_NOOP,
-    ACTION_SHOW_GUI,
     COMPILATION_LABEL,
     FILTER_CATEGORY_LIST,
     FILTER_CONTENT_LIST_ACTIVE,
@@ -82,6 +81,7 @@ from umsa_gui.constants import (
     GAME_LIST_SORT,
     LEFT_IMAGE_HORI,
     LEFT_IMAGE_VERT,
+    LIST_CONTROLS,
     LISTMODE_MENU,
     M_SEARCH_NEW,
     M_YEAR,
@@ -299,6 +299,8 @@ class UMSA(xbmcgui.WindowXML):
         self.gamelist_settle = GamelistSettle()
         # drops software moves queued while a held left/right key is processed
         self.software_backlog = ActionBacklog()
+        # drops the Back callbacks queued behind the one that closed a popup
+        self._back_backlog = ActionBacklog()
         # to assure only one thread is running
         self.scan_thread = None
 
@@ -335,6 +337,7 @@ class UMSA(xbmcgui.WindowXML):
         """
 
         self._init_controls()
+        self.gamelist_settle.window_id = xbmcgui.getCurrentWindowId()
         first_run = not self._initialized
         if first_run:
             if not self._init_once():
@@ -680,12 +683,17 @@ class UMSA(xbmcgui.WindowXML):
         if screensaver_mode != SCREENSAVER_MODE_NONE:
             xbmc.log("UMSA gui: onAction: Monitor running ? doing nothing")
 
-        if action_id in ACTION_SHOW_GUI and self.services.player.isPlayingVideo():
-            xbmc.executebuiltin('ActivateWindow(fullscreenvideo)')
-        screensaver_vgm.on_vgm_key(self.ctx.screensaver_vgm, action_id)
+        screensaver_vgm.on_vgm_key(
+            self.ctx.screensaver_vgm, action_id,
+            list_focused=self.selected_control_id in LIST_CONTROLS)
 
         # exit only in main screen, otherwise close popup or stop video
         if action_id in ACTION_CANCEL_DIALOG:
+            backlog = self._back_backlog
+            if backlog.is_backlog():
+                # a held Back piles up callbacks; the first one closed the popup already
+                backlog.done()
+                return
             control = self.selected_control_id
             if control in (GAME_LIST, GAME_LIST_OPTIONS, GAME_LIST_SORT, LISTMODE_MENU, MAIN_MENU):
                 self.setFocus(self.getControl(self.listing.main_focus))
@@ -697,6 +705,7 @@ class UMSA(xbmcgui.WindowXML):
                 self.services.player.stop()
             else:
                 self.exit()
+            backlog.done()
             return
 
         ctx = self.ctx
@@ -719,6 +728,8 @@ class UMSA(xbmcgui.WindowXML):
             FILTER_CONTENT_LIST_INACTIVE: lambda: filter_ui.on_filter_content_action(
                 ctx.filter_ui, action_id, 'inactive'),
             FILTER_OPTIONS: lambda: filter_ui.on_filter_options_action(ctx.filter_ui, action_id),
+            GAME_LIST_OPTIONS: lambda: gamelist_actions.on_list_options_action(
+                ctx.gamelist_actions, action_id),
         }.get(self.selected_control_id)
         if handler is not None:
             handler()

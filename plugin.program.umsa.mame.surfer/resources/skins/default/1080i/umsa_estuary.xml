@@ -559,7 +559,6 @@
       <control type="wraplist" id="4118">
         <description>Game list options</description>
         <visible allowhiddenfocus="true">ControlGroup(407).HasFocus</visible>
-        <onleft>4007</onleft>
         <onright>4119</onright>
         <posx>1530</posx>
         <posy>83</posy>

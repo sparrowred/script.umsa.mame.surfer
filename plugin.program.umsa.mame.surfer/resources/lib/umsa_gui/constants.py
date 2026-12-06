@@ -11,7 +11,8 @@ from umsa_core.exodos_parser import DAT_FILE as _DAT_EXODOS
 from umsa_core.gb64_scanner import DAT_FILE as _DAT_GB64
 
 # Action codes of Kodi (guilib/Key.h)
-ACTION_CANCEL_DIALOG = (9, 10, 51, 92, 110)
+# ParentDir, PreviousMenu, NavBack
+ACTION_CANCEL_DIALOG = (9, 10, 92)
 ACTION_MOVEMENT_LEFT = (1,)
 ACTION_MOVEMENT_RIGHT = (2,)
 ACTION_MOVEMENT_UP = (3,)
@@ -19,15 +20,21 @@ ACTION_MOVEMENT_DOWN = (4,)
 ACTION_PLAY_NEXTITEM = (14, 112)
 # FastForward: key 'f' of Kodi's keyboard map, FF of a remote
 ACTION_PLAYER_FORWARD = (77,)
+# Number0 / Number1: Kodi does not use them in a script window; the CEC digits 0 and 1
+ACTION_MUSIC_FAVORITE = (58,)
+ACTION_MUSIC_NEXT = (59,)
 ACTION_STOP = (13,)
 ACTION_VOLUME_UP = (88,)
 ACTION_VOLUME_DOWN = (89,)
 ACTION_CONTEXT = (117,)
 ACTION_ENTER = (7,)
-ACTION_SHOW_GUI = (18,)
+# scroll down (RB/RT of a gamepad): next title outside the lists
+ACTION_SCROLL_DOWN = (112,)
 # movement in a vertical list: up/down, page up/down, mouse wheel,
-# scroll up/down (analog trigger), next/previous letter
-ACTION_LIST_SCROLL = (3, 4, 5, 6, 104, 105, 111, 112, 159, 160)
+# scroll up/down (analog trigger), next/previous letter, jump to the
+# entry of a digit (CEC digits 2-9), first/last page
+ACTION_LIST_SCROLL = (3, 4, 5, 6, 104, 105, 111, 112, 140, 141, 142, 143, 144, 145,
+                      146, 147, 148, 149, 159, 160)
 # sent by GamelistSettle via the builtin Action(noop)
 ACTION_NOOP = (999,)
 
@@ -123,6 +130,11 @@ LABEL_STATUS = 4101
 SHADOW_MACHINE = 4201
 SHADOW_SET = 4202
 SHADOW_DAT = 4203
+# controls with a list or an option wraplist: the scroll keys move them
+LIST_CONTROLS = (
+    GAME_LIST, MAIN_MENU, LISTMODE_MENU, FILTER_CATEGORY_LIST, FILTER_CONTENT_LIST_ACTIVE,
+    FILTER_CONTENT_LIST_INACTIVE, FILTER_OPTIONS, GAME_LIST_OPTIONS, GAME_LIST_SORT,
+)
 
 # kind of the list shown in GAME_LIST (UMSA.gamelist_kind): the handlers
 # dispatch on it, never on the visible list title

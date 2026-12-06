@@ -36,8 +36,11 @@ from umsa_core_kodi import (
 from . import emulator_setup, error_notify
 from . import strings as S
 from .constants import (
+    ACTION_MUSIC_FAVORITE,
+    ACTION_MUSIC_NEXT,
     ACTION_PLAY_NEXTITEM,
     ACTION_PLAYER_FORWARD,
+    ACTION_SCROLL_DOWN,
     ACTION_STOP,
     ACTION_VOLUME_DOWN,
     ACTION_VOLUME_UP,
@@ -304,10 +307,6 @@ def _handle_music_action(ctx, action):
         clear_vgm_info()
     elif action == VGM_ACTION_NEXT:
         session.next()
-    elif action == VGM_ACTION_VOLUME_UP:
-        xbmc.executebuiltin('Action(VolumeUp)')
-    elif action == VGM_ACTION_VOLUME_DOWN:
-        xbmc.executebuiltin('Action(VolumeDown)')
 
 
 def handle_vgm_action(ctx, action):
@@ -406,28 +405,43 @@ def _music_process_plays(ctx):
             and ctx.services.music_session.process_active)
 
 
-def _on_sid_process_key(ctx, action_id):
-    """Answer the player keys for a SID of the command line player: stop and next.
+def _on_session_key(ctx, action_id):
+    """Answer the player keys for a tune of the music session outside the playlist.
 
-    Kodi's player does not play it, so Kodi ignores these keys. The player
-    has no volume control; every other key does nothing.
+    Number1 skips the tune whatever plays it. Stop and next-item only act
+    for the command line player: Kodi handles them itself for its own
+    player, which has no volume control here either. A single tune has no
+    favourite (Number0 only logs).
     """
 
-    if action_id in ACTION_STOP:
-        ctx.services.music_session.stop()
-    elif action_id in ACTION_PLAY_NEXTITEM:
-        ctx.services.music_session.next()
+    session = ctx.services.music_session
+    if action_id in ACTION_MUSIC_NEXT:
+        session.next()
+    elif action_id in ACTION_MUSIC_FAVORITE:
+        xbmc.log("UMSA gui: music favourite: the tune is not part of a playlist", xbmc.LOGDEBUG)
+    elif _music_process_plays(ctx):
+        if action_id in ACTION_STOP:
+            session.stop()
+        elif action_id in ACTION_PLAY_NEXTITEM:
+            session.next()
 
 
-def on_vgm_key(ctx, action_id):
-    """Answer the player keys while VGM plays: stop, next track, volume, favourite."""
+def on_vgm_key(ctx, action_id, list_focused=False):
+    """Answer the player keys while music plays: stop, next, volume, favourite.
 
+    With ``list_focused`` the scroll-down key (RB/RT) belongs to the list
+    and is not "next title".
+    """
+
+    if list_focused and action_id in ACTION_SCROLL_DOWN:
+        return
     music = ctx.services.random_music
     if music is not None and music.active:
         music.handle_key(action_id)
         return
-    if _music_process_plays(ctx):
-        _on_sid_process_key(ctx, action_id)
+    session = ctx.services.music_session
+    if session is not None and session.active:
+        _on_session_key(ctx, action_id)
         return
     emulation = ctx.services.emulation
     if not emulation.playvgm:
@@ -437,11 +451,11 @@ def on_vgm_key(ctx, action_id):
         emulation.stop_vgm(timeout=0)
         _reset_music_label(ctx)
     # next track
-    elif action_id in ACTION_PLAY_NEXTITEM:
+    elif action_id in ACTION_PLAY_NEXTITEM + ACTION_MUSIC_NEXT:
         emulation.send_vgmaction(b'exit')
     elif action_id in ACTION_VOLUME_UP:
         emulation.send_vgmaction(b'volume_up')
     elif action_id in ACTION_VOLUME_DOWN:
         emulation.send_vgmaction(b'volume_down')
-    elif action_id in ACTION_PLAYER_FORWARD:
+    elif action_id in ACTION_PLAYER_FORWARD + ACTION_MUSIC_FAVORITE:
         toggle_vgm_favorite(ctx)

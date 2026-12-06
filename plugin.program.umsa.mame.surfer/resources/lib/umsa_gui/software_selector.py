@@ -669,8 +669,8 @@ def on_software_button_action(ctx, action_id):
     """Handle a key on the software button.
 
     Left/right move through the history (right past the end draws a new
-    random software), up/down show the next artwork, the context key opens
-    the main menu.
+    random software), entering the button by up/down switches the artwork
+    scope to the software, the context key opens the main menu.
     """
 
     ctx.listing.main_focus = SOFTWARE_BUTTON
@@ -690,9 +690,9 @@ def on_software_button_action(ctx, action_id):
 def on_machine_action(ctx, action_id):
     """Handle a key on the machine list.
 
-    Left/right select another machine, up/down show the next machine
-    artwork, the context key opens the main menu at the driver (MAME) or
-    software list entry.
+    Left/right select another machine, entering the list by up/down
+    switches the artwork scope to the machine, the context key opens the main
+    menu at the driver (MAME) or software list entry.
     """
 
     ctx.listing.main_focus = SYSTEM_WRAPLIST
@@ -708,8 +708,8 @@ def on_set_action(ctx, action_id):
     """Handle a key on the set list.
 
     Left/right select another set (the machine picture follows its driver),
-    up/down show the next set artwork, the context key opens the main menu
-    at the machine entry.
+    entering the list by up/down switches the artwork scope to the set, the
+    context key opens the main menu at the machine entry.
     """
 
     ctx.listing.main_focus = SET_LIST

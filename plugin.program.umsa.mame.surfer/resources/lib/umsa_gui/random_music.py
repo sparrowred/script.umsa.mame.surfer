@@ -19,7 +19,6 @@ import time
 from collections import deque
 from zipfile import BadZipFile, ZipFile
 
-import xbmc
 import xbmcgui
 from umsa_core import calculate_playback_plan, log, parse_vgm_header
 from umsa_core.game_repository import (
@@ -56,6 +55,8 @@ from umsa_core.window_properties import (
 from . import error_notify
 from . import strings as S
 from .constants import (
+    ACTION_MUSIC_FAVORITE,
+    ACTION_MUSIC_NEXT,
     ACTION_PLAY_NEXTITEM,
     ACTION_PLAYER_FORWARD,
     ACTION_STOP,
@@ -320,17 +321,20 @@ class RandomMusic:
 
         The favourite key (fast forward) works for a tune of the session only
         when the command line player plays it: Kodi uses the key itself for
-        its own player.
+        its own player. The digit keys Number0 (favourite) and Number1 (next)
+        work for every kind of playback.
         """
 
         if action_id in ACTION_STOP:
             self.stop()
-        elif action_id in ACTION_PLAY_NEXTITEM:
+        elif action_id in ACTION_PLAY_NEXTITEM + ACTION_MUSIC_NEXT:
             self.next()
+        elif action_id in ACTION_MUSIC_FAVORITE:
+            self.toggle_favorite()
         elif action_id in ACTION_VOLUME_UP:
-            self._change_volume(VGM_ACTION_VOLUME_UP, builtin=False)
+            self._change_volume(VGM_ACTION_VOLUME_UP)
         elif action_id in ACTION_VOLUME_DOWN:
-            self._change_volume(VGM_ACTION_VOLUME_DOWN, builtin=False)
+            self._change_volume(VGM_ACTION_VOLUME_DOWN)
         elif action_id in ACTION_PLAYER_FORWARD and (
                 self._kind == KIND_VGM or self._services.music_session.process_active):
             self.toggle_favorite()
@@ -919,14 +923,15 @@ class RandomMusic:
 
     # -- keys and favourites ----------------------------------------------
 
-    def _change_volume(self, action, builtin=True):
-        """Change the volume of a VGM track; a tune of the session follows Kodi's volume (``builtin``)."""
+    def _change_volume(self, action):
+        """Change the volume of a MAME VGM track.
+
+        A tune of the session follows Kodi's own volume, which Kodi has
+        already changed when the key reaches the window.
+        """
 
         if self._kind == KIND_VGM:
             self._services.emulation.send_vgmaction(action.encode())
-        elif self._kind == KIND_SESSION and builtin:
-            xbmc.executebuiltin(
-                'Action(VolumeUp)' if action == VGM_ACTION_VOLUME_UP else 'Action(VolumeDown)')
 
     def _toggle_session_favorite(self):
         """Save the tune of the session that plays as favourite, or remove it."""

@@ -24,8 +24,14 @@ ACTION_VOLUME_DOWN = 89
 ACTION_STOP = 13
 # FastForward: key 'f' of Kodi's keyboard map, FF of a remote
 ACTION_PLAYER_FORWARD = 77
+# Number0 / Number1: free in a script window, also the CEC digits 0 and 1.
+ACTION_MUSIC_FAVORITE = 58
+ACTION_MUSIC_NEXT = 59
 # Also raised by Kodi itself when the mute changes.
 ACTION_MUTE = 91
+# Kodi raises it for nothing; the frontend's Action(noop) arrives as 999.
+ACTION_NONE = 0
+ACTION_NOOP = 999
 
 # Control ids of umsa_overlay.xml.
 INFO_LABEL = 102

@@ -51,7 +51,7 @@ from .constants import (
     SERIES_LABEL,
     SUBMENU_ORDER,
 )
-from .music_control import stop_current_music
+from .music_control import next_current_music, stop_current_music
 from .strings import tr
 
 
@@ -280,30 +280,7 @@ def _open_entry(ctx, entry):
         return
     if entry == M_PLAY_MUSIC:
         _close(ctx)
-        replace_current = False
-        if _music_is_playing(ctx):
-            choice = ctx.services.dialog.select(
-                tr(S.MENU_PLAY_MUSIC),
-                [tr(S.MUSIC_STOP), tr(S.MUSIC_SELECT_NEW)])
-            if choice < 0:
-                return
-            if choice == 0:
-                try:
-                    stop_current_music(ctx.services)
-                except Exception as error:  # noqa: BLE001 - reported for this user action
-                    xbmc.log(f"UMSA gui: could not stop music: {error}\n"
-                             f"{traceback.format_exc()}", xbmc.LOGERROR)
-                    error_notify.notify_error(
-                        ctx.services.dialog, S.MUSIC_STOP_FAILED, error=error)
-                return
-            replace_current = True
-        try:
-            screensaver_vgm.choose_playlist_music(
-                ctx.screensaver, replace_current=replace_current)
-        except Exception as error:  # noqa: BLE001 - reported for this user action
-            xbmc.log(f"UMSA gui: could not start music: {error}\n"
-                     f"{traceback.format_exc()}", xbmc.LOGERROR)
-            error_notify.notify_error(ctx.services.dialog, S.VGM_FAILED, error=error)
+        _play_music(ctx)
         return
     if entry == M_FILTER:
         ctx.view.setFocus(ctx.view.getControl(FILTER_CATEGORY_LIST))
@@ -324,6 +301,66 @@ def _open_entry(ctx, entry):
         open_settings(ctx)
     else:
         gamelist_workflows.update_gamelist(ctx.gamelist, entry)
+
+
+def _music_choices(ctx):
+    """Return the ``(string id, key)`` choices of the "Play music" dialog.
+
+    While music plays: next title, favourite (only in the playlist, the one
+    place a favourite can be saved or removed), stop and a new choice.
+    """
+
+    if not _music_is_playing(ctx):
+        return []
+    choices = [(S.MUSIC_NEXT, 'next')]
+    random_music = ctx.services.random_music
+    if random_music is not None and random_music.active:
+        choices.append((S.MUSIC_FAVORITE_TOGGLE, 'favorite'))
+    choices += [(S.MUSIC_STOP, 'stop'), (S.MUSIC_SELECT_NEW, 'new')]
+    return choices
+
+
+def _play_music(ctx):
+    """Run the main menu entry "Play music": control the running music or choose new."""
+
+    choices = _music_choices(ctx)
+    replace_current = False
+    if choices:
+        selected = ctx.services.dialog.select(
+            tr(S.MENU_PLAY_MUSIC), [tr(string_id) for string_id, _key in choices])
+        if selected < 0:
+            return
+        key = choices[selected][1]
+        if key == 'favorite':
+            screensaver_vgm.toggle_vgm_favorite(ctx.screensaver)
+            return
+        if key in ('next', 'stop'):
+            _control_music(ctx, key)
+            return
+        replace_current = True
+    try:
+        screensaver_vgm.choose_playlist_music(
+            ctx.screensaver, replace_current=replace_current)
+    except Exception as error:  # noqa: BLE001 - reported for this user action
+        xbmc.log(f"UMSA gui: could not start music: {error}\n"
+                 f"{traceback.format_exc()}", xbmc.LOGERROR)
+        error_notify.notify_error(ctx.services.dialog, S.VGM_FAILED, error=error)
+
+
+def _control_music(ctx, key):
+    """Skip or stop the music that plays; report a failure."""
+
+    try:
+        if key == 'next':
+            next_current_music(ctx.services)
+        else:
+            stop_current_music(ctx.services)
+    except Exception as error:  # noqa: BLE001 - reported for this user action
+        xbmc.log(f"UMSA gui: could not {key} music: {error}\n"
+                 f"{traceback.format_exc()}", xbmc.LOGERROR)
+        error_notify.notify_error(
+            ctx.services.dialog,
+            S.MUSIC_STOP_FAILED if key == 'stop' else S.VGM_FAILED, error=error)
 
 
 def _entry_shortcut(ctx, entry):

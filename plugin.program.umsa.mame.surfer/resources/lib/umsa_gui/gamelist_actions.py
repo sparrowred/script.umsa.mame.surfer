@@ -665,3 +665,14 @@ def on_gamelist_action(ctx, action_id):
     elif action_id in ACTION_LIST_SCROLL:
         gamelist_workflows.gamelist_move(ctx.gamelist)
         ctx.gamelist.settle.schedule()
+
+
+def on_list_options_action(ctx, action_id):
+    """Handle a key on the list options: left goes back to the game list.
+
+    The skin has no ``onleft`` for the options: it would land on the list
+    entry that was focused before and skip the settle logic of the list.
+    """
+
+    if action_id in ACTION_MOVEMENT_LEFT:
+        ctx.view.setFocus(ctx.view.getControl(GAME_LIST))

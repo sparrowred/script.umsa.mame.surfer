@@ -1572,3 +1572,11 @@ msgstr ""
 msgctxt "#32714"
 msgid "Only {0} of {1} pages can be shown: set an external PDF viewer in the settings."
 msgstr ""
+
+msgctxt "#32715"
+msgid "Next title"
+msgstr ""
+
+msgctxt "#32716"
+msgid "Favourite on/off"
+msgstr ""

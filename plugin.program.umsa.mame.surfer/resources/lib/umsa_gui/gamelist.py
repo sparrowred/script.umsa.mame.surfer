@@ -200,11 +200,14 @@ class GamelistSettle:
     ``onAction`` handler reloads the selected entry on the script thread.
 
     The timer thread only calls ``executebuiltin``: the database connection
-    and the controls stay on the script thread.
+    and the controls stay on the script thread. The builtin names the
+    window (``window_id``, set by ``onInit``): without it Kodi sends the
+    action to the topmost window, which may be a dialog.
     """
 
-    def __init__(self, delay=GAMELIST_SETTLE_DELAY):
+    def __init__(self, delay=GAMELIST_SETTLE_DELAY, window_id=None):
         self.delay = delay
+        self.window_id = window_id
         self._timer = None
         self._lock = threading.Lock()
 
@@ -227,7 +230,10 @@ class GamelistSettle:
     def _fire(self):
         with self._lock:
             self._timer = None
-        xbmc.executebuiltin('Action(noop)')
+        if self.window_id is None:
+            xbmc.executebuiltin('Action(noop)')
+        else:
+            xbmc.executebuiltin(f'Action(noop,{self.window_id})')
 
 
 def _open_list(ctx, item):

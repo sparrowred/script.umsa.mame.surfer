@@ -208,7 +208,8 @@ class Saver(xbmcgui.WindowXMLDialog):
             self, action, kodi=xbmc,
             vgm_active=vgm_active,
             send_vgm_action=send_vgm_action,
-            can_start_vgm=self.can_start_vgm)
+            can_start_vgm=self.can_start_vgm,
+            music_in_kodi_player=vgm_in_kodi_player)
 
     def can_start_vgm(self):
         """Return whether the frontend can start the random VGM playback.
