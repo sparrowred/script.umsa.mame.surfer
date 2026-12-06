@@ -27,6 +27,8 @@ SCREENSAVER_MODES = (SCREENSAVER_MODE_VIDEOS, *SCREENSAVER_IMAGE_MODES)
 EMULATOR_RUNNING_PROPERTY = "UMSA.Emulator.Running"
 # Set while the frontend window is open (maintenance closes it first).
 FRONTEND_RUNNING_PROPERTY = "UMSA.Frontend.Running"
+# Id of the open frontend window: a second start activates it instead of opening another.
+FRONTEND_WINDOW_PROPERTY = "UMSA.Frontend.WindowId"
 VGM_INFO_PROPERTY = "UMSA.VGM.Info"
 VGM_PLAYING_PROPERTY = "UMSA.VGM.Playing"
 # Set while the music runs in Kodi's own player (an audiodecoder add-on): a

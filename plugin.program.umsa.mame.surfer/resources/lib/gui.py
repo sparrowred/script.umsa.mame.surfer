@@ -36,13 +36,17 @@ from umsa_core_kodi import (
     get_core_data_paths,
     get_core_settings,
     get_core_vgmplay_script,
+    get_frontend_window,
     is_frontend_close_method,
+    is_frontend_running,
     make_abort_wait,
     open_core_settings,
     parse_software_open_method,
     parse_vgm_action_method,
+    send_software_open,
     set_emulator_running,
     set_frontend_running,
+    set_frontend_window,
 )
 from umsa_gui import (
     artwork_presenter,
@@ -450,6 +454,9 @@ class UMSA(xbmcgui.WindowXML):
         database download).
         """
 
+        # a second start finds the window through this id; the id of a
+        # WindowXML is dynamic, so it can only be read once the window is up
+        set_frontend_window(xbmcgui.getCurrentWindowId())
         self.services.player = xbmc.Player()
         self.services.music_session = MusicSession(
             KodiMusicBackend(self.services.player, xbmc.PlayList), xbmc.Monitor,
@@ -917,6 +924,7 @@ class UMSA(xbmcgui.WindowXML):
             return
         self._resources_released = True
 
+        set_frontend_window(0)
         self.requests.close()
         self.gamelist_settle.cancel()
 
@@ -985,6 +993,46 @@ class UMSA(xbmcgui.WindowXML):
         _close_database(self)
 
 
+FRONTEND_REACTIVATE_TIMEOUT_S = 2.0
+FRONTEND_REACTIVATE_STEP_S = 0.1
+
+
+def _activate_running_instance(argv):
+    """Bring the window of an already running frontend to the front.
+
+    A software argument (``select_software <id>``) is handed to the running
+    instance first. Returns True when that window became the current one and
+    this start has nothing left to do. When it does not come up in time the
+    published state is stale (a frontend that was killed): both properties are
+    cleared and False is returned, so the caller starts a new instance. On a
+    Kodi abort nothing is started either.
+    """
+
+    window_id = get_frontend_window()
+    if not window_id or not is_frontend_running():
+        return False
+    if len(argv) > 2 and argv[1] == "select_software":
+        try:
+            send_software_open(int(argv[2]))
+        except ValueError:
+            xbmc.log("UMSA gui: invalid software selection argument", xbmc.LOGERROR)
+    xbmc.executebuiltin(f"ActivateWindow({window_id})")
+    monitor = xbmc.Monitor()
+    waited = 0.0
+    while xbmcgui.getCurrentWindowId() != window_id:
+        if monitor.waitForAbort(FRONTEND_REACTIVATE_STEP_S):
+            return True
+        if waited >= FRONTEND_REACTIVATE_TIMEOUT_S:
+            xbmc.log("UMSA gui: published frontend window did not come up, "
+                     "starting a new instance", xbmc.LOGWARNING)
+            set_frontend_running(False)
+            set_frontend_window(0)
+            return False
+        waited += FRONTEND_REACTIVATE_STEP_S
+    xbmc.log("UMSA gui: frontend already running, window reactivated")
+    return True
+
+
 def main():
     """Start Kodi UI."""
 
@@ -992,6 +1040,8 @@ def main():
         {'debug': xbmc.LOGDEBUG, 'info': xbmc.LOGINFO, 'warning': xbmc.LOGWARNING,
          'error': xbmc.LOGERROR}
         .get(level, xbmc.LOGDEBUG)))
+    if _activate_running_instance(sys.argv):
+        return
     # flags of a screensaver that was killed would block every later start
     clear_stale_screensaver_state()
     gui = UMSA("umsa_estuary.xml", ADDON_PATH, "default", "1080i")

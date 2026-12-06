@@ -16,6 +16,7 @@ from umsa_core.archive_cache import ArchiveCache
 from umsa_core.window_properties import (
     EMULATOR_RUNNING_PROPERTY,
     FRONTEND_RUNNING_PROPERTY,
+    FRONTEND_WINDOW_PROPERTY,
     SCREENSAVER_MANUAL_PROPERTY,
     SCREENSAVER_MODE_PROPERTY,
     SCREENSAVER_RUNNING_PROPERTY,
@@ -207,6 +208,26 @@ def set_frontend_running(running: bool) -> None:
 def is_frontend_running() -> bool:
     return xbmcgui.Window(SHARED_WINDOW_ID).getProperty(
         FRONTEND_RUNNING_PROPERTY) == "true"
+
+
+def set_frontend_window(window_id: int) -> None:
+    """Publish the id of the open frontend window; ``0`` clears it."""
+
+    window = xbmcgui.Window(SHARED_WINDOW_ID)
+    if window_id:
+        window.setProperty(FRONTEND_WINDOW_PROPERTY, str(int(window_id)))
+    else:
+        window.clearProperty(FRONTEND_WINDOW_PROPERTY)
+
+
+def get_frontend_window() -> int:
+    """Return the published frontend window id, ``0`` when unset or invalid."""
+
+    value = xbmcgui.Window(SHARED_WINDOW_ID).getProperty(FRONTEND_WINDOW_PROPERTY)
+    try:
+        return max(int(value), 0)
+    except ValueError:
+        return 0
 
 
 def is_screensaver_running() -> bool:
