@@ -87,7 +87,8 @@ class MusicSession:
     (:data:`umsa_core.abort.Wait`) is the sleep of the ticker; true (abort)
     ends it.
 
-    A tune that ends on its own (its length, the process, the ``next``
+    A start that is not ``single`` plays on to the last tune of the
+    collection. Its end (the last tune's length, the process, the ``next``
     request) ends the session and calls ``on_end`` (:attr:`ended_naturally`);
     a stop, a foreign player or Kodi's stop key end it too. A ``single``
     start plays one tune of the file and leaves what follows to the caller.
@@ -292,9 +293,10 @@ class MusicSession:
         return False
 
     def _tick(self, token, run):
-        """Update the info once per second until the tune ends or something else plays.
+        """Update the info once per second until the run ends or something else plays.
 
-        Returns whether the tune ended on its own (its length reached, a
+        A run that is not ``single`` goes on with the next tune at a tune's
+        length. Returns whether the run ended on its own (its length reached, a
         process that ended, a ``next`` request) and not by a stop, a foreign
         player or an abort.
         """
@@ -305,11 +307,13 @@ class MusicSession:
         while token == self._token:
             tune = backend.playing_tune(collection)
             if tune is None:
-                # decoders without a fade (snesapu) end at the tag length, often
-                # before the ticker gets there
-                near_end = remaining is not None and remaining <= END_SLACK_SECONDS
-                return self._advancing or near_end or (
-                    not backend.external_stop and not backend.is_playing())
+                ended = self._ended_on_its_own(backend, remaining)
+                if not (ended and self._advance_process(run)):
+                    return ended
+                seen = remaining = None
+                if self._wait(_ms(TICK_SECONDS)):
+                    return False
+                continue
             remaining = (play_seconds(collection.length_of(tune), run.max_seconds)
                          - backend.elapsed())
             with self._lock:
@@ -320,10 +324,35 @@ class MusicSession:
             run.on_info(format_vgm_status(title, remaining))
             # right after a change of tune the time can still be the old one
             if remaining <= 0 and tune == seen:
-                backend.stop()
-                return True
+                if run.single:
+                    backend.stop()
+                    return True
+                # the process backend stops after the last tune, Kodi's playlist ends
+                backend.next(collection)
             seen = tune
             backend.reap()
             if self._wait(_ms(TICK_SECONDS)):
                 return False
         return False
+
+    def _ended_on_its_own(self, backend, remaining):
+        """Return whether a tune that no longer plays ended on its own (``remaining`` in seconds)."""
+
+        # decoders without a fade (snesapu) end at the tag length, often
+        # before the ticker gets there
+        near_end = remaining is not None and remaining <= END_SLACK_SECONDS
+        return self._advancing or near_end or (
+            not backend.external_stop and not backend.is_playing())
+
+    def _advance_process(self, run):
+        """Start the next tune of a run that is not ``single`` after its process ended.
+
+        Kodi's playlist goes on by itself; a command line player plays one
+        tune per process. Returns whether a next tune plays.
+        """
+
+        backend = run.backend
+        if run.single or backend.external_stop or backend.exit_note():
+            return False
+        backend.next(run.collection)
+        return bool(backend.is_playing())

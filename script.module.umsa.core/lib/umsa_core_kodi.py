@@ -792,42 +792,50 @@ class KodiMusicPlayers:
         return _addon_enabled(GME_ADDON_ID)
 
 
-def _has_favourite(title: str) -> bool:
-    """Return whether Kodi has a favourite named ``title``."""
+STOP_MUSIC_SCRIPT = "stop_music.py"
 
-    answer = _execute_jsonrpc("Favourites.GetFavourites", {})
+
+def stop_music_script_path() -> str:
+    return os.path.join(xbmcvfs.translatePath(xbmcaddon.Addon(id=CORE_ADDON_ID).getAddonInfo("path")),
+                        STOP_MUSIC_SCRIPT)
+
+
+def _has_favourite(title: str, script: str) -> bool:
+    """Return whether Kodi has a favourite named ``title`` that runs ``script``.
+
+    Kodi reports the path of a script favourite as the parameter of its
+    ``RunScript``, possibly with a ``script://`` prefix.
+    """
+
+    answer = _execute_jsonrpc("Favourites.GetFavourites", {"properties": ["path"]})
     favourites = (answer.get("result") or {}).get("favourites") or []
-    return any(entry.get("title") == title for entry in favourites)
+    return any(entry.get("title") == title and str(entry.get("path") or "").endswith(script)
+               for entry in favourites)
 
 
 def add_stop_music_favourite() -> bool:
-    """Add the Kodi favourite "UMSA: Stop music" that runs ``RunScript(script.module.umsa.core,stop_music)``.
+    """Add the Kodi favourite "UMSA: Stop music" that runs the Core script ``stop_music.py``.
 
-    ``Favourites.AddFavourite`` adds or *removes* (Kodi toggles a favourite
-    that exists), so an existing favourite of that title is kept and counts
-    as success. Kodi 20/21 schema: ``type`` ``"script"`` with ``path`` for a
-    script; Kodi turns the path into ``RunScript(<path>)``, whether the
-    argument after the comma survives is checked in Kodi. When Kodi does not
-    answer ``OK``, a ``"window"`` favourite (``window`` ``home``,
-    ``windowparameter`` = the builtin) is tried::
+    Kodi turns a ``"script"`` favourite into ``RunScript("<path>")`` with the
+    whole path as one quoted parameter, so a script argument would not
+    survive; the script file needs none. ``Favourites.AddFavourite`` adds or
+    *removes* (Kodi toggles a favourite that exists), so an existing
+    favourite of that title and script is kept and counts as success::
 
         {"title": "UMSA: Stop music", "type": "script",
-         "path": "script.module.umsa.core,stop_music"}
+         "path": "/storage/.kodi/addons/script.module.umsa.core/stop_music.py"}
 
     Returns:
         Whether the favourite exists afterwards.
     """
 
     title = _tr(S_STOP_MUSIC_TITLE)
-    if _has_favourite(title):
+    script = stop_music_script_path()
+    if _has_favourite(title, script):
         return True
-    script = f"{CORE_ADDON_ID},{STOP_MUSIC_COMMAND}"
-    for params in ({"title": title, "type": "script", "path": script},
-                   {"title": title, "type": "window", "window": "home",
-                    "windowparameter": f"RunScript({script})"}):
-        answer = _execute_jsonrpc("Favourites.AddFavourite", params)
-        if answer.get("result") == "OK":
-            return True
-        log(f"UMSA kodi: favourite {params['type']} not added: {answer.get('error')}",
-            level='warning')
+    answer = _execute_jsonrpc("Favourites.AddFavourite",
+                              {"title": title, "type": "script", "path": script})
+    if answer.get("result") == "OK":
+        return True
+    log(f"UMSA kodi: favourite not added: {answer.get('error')}", level='warning')
     return False

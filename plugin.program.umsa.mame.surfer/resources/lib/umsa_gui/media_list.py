@@ -35,6 +35,7 @@ from . import error_notify, music_client, optional_plugins, progress_call, sid_p
 from . import gamelist as gamelist_workflows
 from . import strings as S
 from .constants import (
+    ENTRY_ALBUM,
     ENTRY_MEDIA_FILE,
     ENTRY_SEARCH,
     ENTRY_SID,
@@ -271,7 +272,8 @@ def show_vgm_tracks(ctx, set_name, pos=0):
     """Show the tracks of the vgmplay set ``set_name`` in the game list.
 
     Every track shows its length from the header; favourite VGM tracks are
-    red. OK plays a track, the context key toggles its favourite.
+    red. OK plays a track, the context key toggles its favourite; the last
+    row plays them all.
 
     Raises:
         FileNotFoundError: The zip of the set is missing.
@@ -289,6 +291,7 @@ def show_vgm_tracks(ctx, set_name, pos=0):
              'name': vgm_track_label(member, lengths, number in favorites),
              'year': '', 'maker': ''}
             for number, (member, lengths) in enumerate(tracks, start=1)]
+    rows.append({'id': f"{ENTRY_ALBUM}::1", 'name': tr(S.LIST_PLAY_ALBUM), 'year': '', 'maker': ''})
     ctx.gamelist.listing.vgm_set = set_name
     title = ctx.software.vgm_titles.get(set_name) or set_name
     gamelist_workflows.popup_gamelist(

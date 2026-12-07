@@ -56,6 +56,7 @@ from .constants import (
     ACTION_START_KODI,
     ACTION_START_MAME,
     ENTRY_ACTION,
+    ENTRY_ALBUM,
     ENTRY_MEDIA_FILE,
     ENTRY_SEARCH,
     ENTRY_SERIES,
@@ -96,6 +97,13 @@ ACTION_EMULATORS = {
     ACTION_START_KODI: dict(BUILTIN_EMULATORS['kodi']),
     ACTION_START_EXODOS: dict(BUILTIN_EMULATORS['exodos']),
     ACTION_START_EXODOS_ALT: dict(BUILTIN_EMULATORS['exodos_alt']),
+}
+
+# track row key of each track list; every one ends with the album row
+TRACK_ENTRIES = {
+    KIND_VGM_TRACKS: ENTRY_VGM_TRACK,
+    KIND_SID_TUNES: ENTRY_SID_TUNE,
+    KIND_SPC_TRACKS: ENTRY_SPC_TRACK,
 }
 
 # Gamelist query (``DBMod.gamelist``) behind an entry of a "Select ..." list, by menu code
@@ -187,6 +195,9 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
         if entries:
             gamelist_workflows.popup_gamelist(ctx.gamelist, entries, tr(S.LIST_SERIES))
         return
+    if kind in TRACK_ENTRIES:
+        _track_list_click(ctx, kind, what, int(list_id))
+        return
 
     ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
 
@@ -211,16 +222,6 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
             {'icon': artwork_presenter.get_machine_pic(ctx.artwork, ctx.software.actset)})
         ctx.view.getControl(SET_LIST).getSelectedItem().setProperty(
             'Machine', machine_label)
-    elif kind == KIND_VGM_TRACKS and what == ENTRY_VGM_TRACK:
-        set_name = ctx.listing.vgm_set
-        try:
-            _play_vgm_track(ctx, set_name, int(list_id))
-        except Exception as error:  # noqa: BLE001 - reported to the user
-            _report(ctx, S.VGM_FAILED, f'VGM {set_name}:{list_id}', error)
-    elif kind == KIND_SID_TUNES and what == ENTRY_SID_TUNE:
-        sid_playback.play_sid_tune(ctx.sid, int(list_id))
-    elif kind == KIND_SPC_TRACKS and what == ENTRY_SPC_TRACK:
-        spc_playback.play_spc_track(ctx.spc, int(list_id))
     elif kind == KIND_MEDIA:
         extension = os.path.splitext(list_id)[1].lower()
         if what == ENTRY_MEDIA_FILE:
@@ -318,19 +319,47 @@ def _report(ctx, title_id, what, error):
     error_notify.notify_error(ctx.services.dialog, title_id, error=error)
 
 
-def _play_vgm_track(ctx, set_name, track):
-    """Play track ``track`` (1-based) of the vgmplay set ``set_name``.
+def _track_list_click(ctx, kind, what, number):
+    """Play a row of a track list: a track alone, the list stays; the album row all, the list closes.
+
+    The start replaces whatever music plays.
+    """
+
+    album = what == ENTRY_ALBUM
+    if not album and what != TRACK_ENTRIES[kind]:
+        return
+    if album:
+        ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
+        number = 1
+    if kind == KIND_SID_TUNES:
+        sid_playback.play_sid_tune(ctx.sid, number, album=album)
+    elif kind == KIND_SPC_TRACKS:
+        spc_playback.play_spc_track(ctx.spc, number, album=album)
+    else:
+        set_name = ctx.listing.vgm_set
+        try:
+            _play_vgm_track(ctx, set_name, number, album=album)
+        except Exception as error:  # noqa: BLE001 - reported to the user
+            _report(ctx, S.VGM_FAILED, f'VGM {set_name}:{number}', error)
+
+
+def _play_vgm_track(ctx, set_name, track, album=False):
+    """Play track ``track`` (1-based) of the vgmplay set ``set_name``, with ``album`` all tracks.
 
     The music service plays it: with the VGM backend on the GME add-on in its
-    music session, else as a MAME VGM with the playback plan of the header.
-    It refuses the start silently while other music plays.
+    music session, else as a MAME VGM with the playback plan of the header
+    (an album: the service reads the headers). The start replaces whatever
+    music plays.
 
     Raises:
         FileNotFoundError: The zip of the set is missing.
     """
 
     if optional_plugins.vgm_addon_selected(ctx.settings):
-        vgm_addon_playback.play_vgm_track_addon(ctx.vgm_addon, set_name, track)
+        vgm_addon_playback.play_vgm_track_addon(ctx.vgm_addon, set_name, track, album=album)
+        return
+    if album:
+        music_client.play_vgm_album(set_name, ctx.software.actset['gamename'])
         return
     vgm_zipfile = media_list.vgm_archive(ctx.services.emulation, set_name)
     xbmc.log(f"UMSA gui: get vgmfile - {vgm_zipfile}")
@@ -599,6 +628,8 @@ def gamelist_context(ctx):
 
     xbmc.log(f"UMSA gui: gamelist_context: what {what}, list_id {list_id}, label {label}")
 
+    if what == ENTRY_ALBUM:
+        return
     if what == ENTRY_VGM_TRACK:
         try:
             media_list.toggle_vgm_track_favorite(ctx.gamelist.media, int(list_id))

@@ -16,7 +16,7 @@ from umsa_core.music.sid import SidTune, format_minutes, header_fields, relative
 from . import error_notify, music_client
 from . import gamelist as gamelist_workflows
 from . import strings as S
-from .constants import KIND_SID_TUNES
+from .constants import ENTRY_ALBUM, KIND_SID_TUNES
 from .strings import tr
 
 
@@ -87,20 +87,22 @@ def show_sid_tunes(ctx, pos=0):
              'name': _tune_label(sid, tune, listing.sid_start, tune in favorites),
              'year': '', 'maker': ''}
             for tune in range(1, sid.songs + 1)]
+    rows.append({'id': f"{ENTRY_ALBUM}::1", 'name': tr(S.LIST_PLAY_ALBUM), 'year': '', 'maker': ''})
     gamelist_workflows.popup_gamelist(
         ctx.gamelist, rows, tr(S.LIST_SID_TUNES, f"{sid.name} - {sid.gamename}"),
         pos=pos, kind=KIND_SID_TUNES)
 
 
-def play_sid_tune(ctx, tune):
+def play_sid_tune(ctx, tune, album=False):
     """Ask the music service to play the 1-based ``tune`` of the remembered SID.
 
-    The service refuses the start silently while a playlist or a VGM plays.
+    Only that tune plays, with ``album`` all tunes from it on; the start
+    replaces whatever music plays.
     """
 
     sid = ctx.gamelist.listing.sid_tune
     music_client.play_tunes(
-        KIND_SID, sid.set_id, tune, gamename=sid.gamename, path=sid.sid_path)
+        KIND_SID, sid.set_id, tune, gamename=sid.gamename, path=sid.sid_path, album=album)
 
 
 def toggle_sid_tune_favorite(ctx, tune):

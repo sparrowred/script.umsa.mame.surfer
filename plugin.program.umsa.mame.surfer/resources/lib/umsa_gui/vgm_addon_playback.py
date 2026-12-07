@@ -24,13 +24,13 @@ class VgmAddonCtx:
     software: object = None
 
 
-def play_vgm_track_addon(ctx, set_name, track):
+def play_vgm_track_addon(ctx, set_name, track, album=False):
     """Ask the music service to play the 1-based ``track`` of the vgmplay set ``set_name``.
 
-    The service reads the zip and replaces what its session plays; it refuses
-    the start silently while a playlist or a MAME VGM plays.
+    The service reads the zip; only that track plays, with ``album`` all
+    tracks from it on. The start replaces whatever music plays.
     """
 
     music_client.play_tunes(
         KIND_VGM, ctx.software.vgm_ids.get(set_name) or 0, track, name=set_name,
-        gamename=ctx.software.actset['gamename'])
+        gamename=ctx.software.actset['gamename'], album=album)

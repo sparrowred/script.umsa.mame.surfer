@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32738) and must stay in step with the English
+the string ids (range 32300-32740) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -279,6 +279,7 @@ LIST_SPC_TRACKS = 32386  # SPC tracks: {0}
 SPC_TRACK = 32387  # Track {0}
 SPC_FAILED = 32388
 REASON_SPC_NO_ARCHIVER = 32389
+LIST_PLAY_ALBUM = 32740
 DEFAULT_EMU_TITLE = 32326
 DEFAULT_EMU_SET = 32327
 DEFAULT_EMU_SWL = 32328
@@ -437,6 +438,7 @@ HELP_SAVER_RIGHT = 32735
 HELP_SAVER_CONTEXT = 32736
 HELP_SAVER_END = 32737
 HELP_NOTE = 32738
+HELP_SAVER_START = 32739
 
 
 def tr(string_id, *args):

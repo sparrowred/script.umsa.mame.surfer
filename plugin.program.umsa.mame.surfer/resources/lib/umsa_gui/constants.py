@@ -163,6 +163,8 @@ ENTRY_SID_TUNE = 'sidtune'
 ENTRY_SPC = 'spc'
 # track row of the SPC track list: 'spctrack::<1-based track>'
 ENTRY_SPC_TRACK = 'spctrack'
+# last row of the VGM track, SID tune and SPC track lists: 'album::1' plays them all
+ENTRY_ALBUM = 'album'
 ACTION_START_MAME = 'mame'
 ACTION_START_KODI = 'kodi'
 ACTION_START_EXODOS = 'exodos'

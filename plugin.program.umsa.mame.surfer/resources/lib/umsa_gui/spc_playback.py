@@ -19,7 +19,7 @@ from umsa_core_kodi import KodiRarReader
 from . import error_notify, music_client, progress_call
 from . import gamelist as gamelist_workflows
 from . import strings as S
-from .constants import ENTRY_SPC_TRACK, KIND_SPC_TRACKS
+from .constants import ENTRY_ALBUM, ENTRY_SPC_TRACK, KIND_SPC_TRACKS
 from .strings import tr
 
 
@@ -98,21 +98,23 @@ def show_spc_tracks(ctx, pos=0):
              'name': _track_label(spc, number, member in favorites),
              'year': '', 'maker': ''}
             for number, member in enumerate(spc.members, start=1)]
+    rows.append({'id': f"{ENTRY_ALBUM}::1", 'name': tr(S.LIST_PLAY_ALBUM), 'year': '', 'maker': ''})
     gamelist_workflows.popup_gamelist(
         ctx.gamelist, rows, tr(S.LIST_SPC_TRACKS, spc.gamename),
         pos=pos, kind=KIND_SPC_TRACKS)
 
 
-def play_spc_track(ctx, number):
+def play_spc_track(ctx, number, album=False):
     """Ask the music service to play the 1-based track ``number`` of the remembered SPC set.
 
-    The service refuses the start silently while a playlist or a VGM plays.
+    Only that track plays, with ``album`` all tracks from it on; the start
+    replaces whatever music plays.
     """
 
     spc = ctx.gamelist.listing.spc_set
     music_client.play_tunes(
         KIND_SPC, spc.set_id, number, name=spc.set_name, gamename=spc.gamename,
-        member=spc.members[number - 1])
+        member=spc.members[number - 1], album=album)
 
 
 def toggle_spc_track_favorite(ctx, number):

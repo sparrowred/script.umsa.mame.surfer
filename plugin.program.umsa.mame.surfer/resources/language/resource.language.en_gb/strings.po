@@ -1636,3 +1636,11 @@ msgstr ""
 msgctxt "#32738"
 msgid "Keys of the TV remote (CEC) and of the gamepad depend on the Kodi keymap."
 msgstr ""
+
+msgctxt "#32739"
+msgid "Without music: 1, or Skip+ (.) and RB/RT in the image modes, start the random music"
+msgstr ""
+
+msgctxt "#32740"
+msgid "Play album"
+msgstr ""

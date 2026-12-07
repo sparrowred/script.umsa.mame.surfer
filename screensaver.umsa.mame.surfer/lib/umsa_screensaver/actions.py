@@ -103,14 +103,21 @@ def _send_music_key(saver, action_id, kodi, send_music_command, music_in_kodi_pl
     return True
 
 
+def _start_random_music(saver, kodi, send_music_command):
+    saver.parent.vgmaction = True
+    send_music_command(VGM_ACTION_START_RANDOM)
+    kodi.log("UMSA SSaver: start random music - dont end saver", kodi.LOGDEBUG)
+
+
 def _handle_video_action(saver, action_id, kodi, music_active, send_music_command,
-                         music_in_kodi_player):
+                         music_in_kodi_player, can_start_vgm):
     """Dispatch an action of the video mode.
 
     Kodi skips, fast-forwards and stops the video itself, so next-item only
     refills the playlist (112 is ignored by Kodi's player: it also skips) and
     fast forward is no music key. Stop is still sent to the music; the saver
-    then falls back as at any video end.
+    then falls back as at any video end. Without music Number1 starts the
+    random music.
     """
 
     music = music_active()
@@ -143,6 +150,8 @@ def _handle_video_action(saver, action_id, kodi, music_active, send_music_comman
     elif action_id in (ACTION_VOLUME_UP, ACTION_VOLUME_DOWN):
         # A volume change does not end the saver.
         pass
+    elif not music and action_id == ACTION_MUSIC_NEXT and can_start_vgm():
+        _start_random_music(saver, kodi, send_music_command)
     else:
         saver.shutdown_video_mode()
         saver.running = MODE_NONE
@@ -160,7 +169,8 @@ def handle_action(saver, action, kodi, music_active, send_music_command,
     Down favourite. In the video mode the right key skips the video, next-item
     only refills the playlist and the other transport keys belong to Kodi;
     in the image modes next-item, Right and Number1 send next title, fast
-    forward and Number0 favourite.
+    forward and Number0 favourite. Without music next-item (image modes) and
+    Number1 (all modes) start the random playlist.
     """
 
     kodi.log(f"UMSA SSaver: onAction {saver.running}", kodi.LOGDEBUG)
@@ -179,7 +189,8 @@ def handle_action(saver, action, kodi, music_active, send_music_command,
     saver.wake_deadline = None
     if saver.running == MODE_VIDEOS:
         _handle_video_action(
-            saver, action.getId(), kodi, music_active, send_music_command, music_in_kodi_player)
+            saver, action.getId(), kodi, music_active, send_music_command, music_in_kodi_player,
+            can_start_vgm)
     elif saver.running in IMAGE_MODES:
         if action.getId() in ACTION_CONTEXT:
             saver.open_software(saver.current_software_id)
@@ -191,10 +202,9 @@ def handle_action(saver, action, kodi, music_active, send_music_command,
                     or _send_music_key(
                         saver, action.getId(), kodi, send_music_command, music_in_kodi_player)):
                 _stop_saver(saver)
-        # Without music only next-item, not the right key, starts the random playback.
-        elif action.getId() in ACTION_PLAY_NEXTITEM and can_start_vgm():
-            saver.parent.vgmaction = True
-            send_music_command(VGM_ACTION_START_RANDOM)
-            kodi.log("UMSA SSaver: start random music - dont end saver", kodi.LOGDEBUG)
+        # Without music only next-item and Number1, not the right key, start the random playback.
+        elif ((action.getId() in ACTION_PLAY_NEXTITEM or action.getId() == ACTION_MUSIC_NEXT)
+              and can_start_vgm()):
+            _start_random_music(saver, kodi, send_music_command)
         else:
             _stop_saver(saver)

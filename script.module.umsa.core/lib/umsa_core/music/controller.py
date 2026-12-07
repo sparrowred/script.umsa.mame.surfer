@@ -15,7 +15,9 @@ import sys
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable
+from zipfile import BadZipFile
 
+from umsa_core import calculate_playback_plan, parse_vgm_header
 from umsa_core.emulation import parse_mame_ini, resolve_mame_paths
 from umsa_core.emurun import EmuRun
 from umsa_core.game_repository import random_sid_batch
@@ -32,6 +34,8 @@ from umsa_core.music.playlist import (
     KIND_VGM,
     NOTICE_FAVORITE_FAILED,
     NOTICE_STARTING,
+    VGM_RETRY_SECONDS,
+    VGM_START_TRIES,
     MusicPlaylist,
 )
 from umsa_core.music.sid import load_random_sid, relative_sid_path
@@ -40,10 +44,12 @@ from umsa_core.music.vgm_zip import load_vgm_zip_set
 from umsa_core.music_lists import VGMPLAY_LIST
 from umsa_core.rom_finder import find_roms
 from umsa_core.settings import VGM_BACKEND_MAME, resolve_mame_exe, resolve_mame_setup
+from umsa_core.vgm_header import format_vgm_title, track_member
 from umsa_core.window_properties import (
     MUSIC_COMMAND_PLAY_PLAYLIST,
     MUSIC_COMMAND_PLAY_TUNES,
     MUSIC_COMMAND_PLAY_VGM,
+    MUSIC_COMMAND_PLAY_VGM_ALBUM,
     MUSIC_COMMAND_STOP_ALL,
     MUSIC_COMMAND_TOGGLE_FAVORITE,
     MUSIC_EVENT_FAVORITE_CHANGED,
@@ -127,6 +133,16 @@ class _VgmPlan:
 
     seconds_to_run: float
     fade_out: bool = True
+
+
+@dataclass
+class _VgmAlbum:
+    """The MAME VGM album that plays: its start token, the set and the track that plays last."""
+
+    token: int
+    name: str
+    gamename: str
+    track: int = 0
 
 
 def vgm_playback_settings(settings, platform: str = sys.platform,
@@ -223,6 +239,7 @@ class MusicController:
         self._spawn = spawn or _spawn_thread
         self._lock = threading.Lock()
         self._tunes_token = 0
+        self._album: _VgmAlbum | None = None
         self.settings = MusicSettings()
         self._take_settings(settings)
         self._find_vgm_archive = find_vgm_archive or self._vgm_archive
@@ -233,12 +250,13 @@ class MusicController:
             spc_playable=spc_playable or (lambda: bool(self.settings.spcplay_exe)),
             vgm_addon=vgm_addon, spc_direct_rsn=spc_direct_rsn, spawn=spawn)
         vgm.player.vgm_info_callback = self._show_info
-        vgm.player.vgm_stopped_callback = self._playlist.on_vgm_stopped
+        vgm.player.vgm_stopped_callback = self._on_vgm_stopped
         self._handlers: dict[str, Callable[[dict], bool]] = {
             MUSIC_COMMAND_PLAY_PLAYLIST: self._play_playlist,
             VGM_ACTION_START_RANDOM: self._start_random,
             MUSIC_COMMAND_PLAY_TUNES: self._play_tunes,
             MUSIC_COMMAND_PLAY_VGM: self._play_vgm,
+            MUSIC_COMMAND_PLAY_VGM_ALBUM: self._play_vgm_album,
             MUSIC_COMMAND_STOP_ALL: self._stop_all,
             VGM_ACTION_STOP: self._stop_all,
             VGM_ACTION_NEXT: self._next,
@@ -313,7 +331,8 @@ class MusicController:
             kind = KIND_VGM
         else:
             kind = ''
-        active = bool(self._playlist.active or session.active or self._vgm.playvgm)
+        active = bool(self._playlist.active or session.active or self._vgm.playvgm
+                      or self._album_current())
         return MusicState(active, kind, info,
                           bool(session.active and not session.process_active))
 
@@ -357,7 +376,7 @@ class MusicController:
     def _play_playlist(self, data):
         """``play_playlist {kinds, jingles, favorites, filter?}``."""
 
-        if self._refuse_start(MUSIC_COMMAND_PLAY_PLAYLIST):
+        if self._refuse_start(MUSIC_COMMAND_PLAY_PLAYLIST) or self._album_plays():
             return False
         with self._lock:
             self._tunes_token += 1
@@ -369,31 +388,159 @@ class MusicController:
     def _start_random(self, data):
         """``start_random``: the last playlist again, without one every playable kind."""
 
-        if self._refuse_start(VGM_ACTION_START_RANDOM):
+        if self._refuse_start(VGM_ACTION_START_RANDOM) or self._album_plays():
             return False
         with self._lock:
             self._tunes_token += 1
         return self._playlist.start_again()
 
     def _play_vgm(self, data):
-        """``play_vgm {vgm, info, plan?, intro?}``: one MAME VGM track; an intro runs ``vgm_intro_duration``."""
+        """``play_vgm {vgm, info, plan?, intro?}``: one MAME VGM track; an intro runs ``vgm_intro_duration``.
+
+        A track replaces whatever plays and starts in a worker; an intro is
+        refused while music plays, it must not end the user's music.
+        """
 
         if self._refuse_start(MUSIC_COMMAND_PLAY_VGM):
             return False
-        if self._playlist.active or self._session.active:
-            log("UMSA music: VGM start refused, music plays", level='debug')
-            return False
         options = {'info': data.get('info') or None, 'plan': _plan_of(data.get('plan'))}
         if data.get('intro'):
+            if self._playlist.active or self._session.active or self._album_current():
+                log("UMSA music: VGM intro refused, music plays", level='debug')
+                return False
             options.update(sec2run=self.settings.vgm_intro_duration, intro=True)
-        return self._vgm.play_vgm(str(data['vgm']), **options)
+            return self._vgm.play_vgm(str(data['vgm']), **options)
+        token = self._replace_music(stop_session=True)
+        self._spawn(self._start_vgm, token, str(data['vgm']), options)
+        return True
+
+    def _play_vgm_album(self, data):
+        """``play_vgm_album {name, gamename, track?}``: the tracks of a vgmplay set from ``track`` on.
+
+        Replaces whatever plays; every track gets the playback plan of its
+        header and starts after the natural end of the one before.
+        """
+
+        if self._refuse_start(MUSIC_COMMAND_PLAY_VGM_ALBUM):
+            return False
+        name = str(data['name'])
+        if not name:
+            raise ValueError("a VGM album needs its set name")
+        track = int(data.get('track', 1))
+        token = self._replace_music(stop_session=True)
+        with self._lock:
+            self._album = _VgmAlbum(token, name, str(data.get('gamename', '')))
+        self._spawn(self._play_album_track, token, track)
+        return True
+
+    def _replace_music(self, stop_session):
+        """End the playlist, a MAME VGM and an album (with ``stop_session`` the tune too).
+
+        Returns:
+            The token of the start that replaces them; never waits.
+        """
+
+        with self._lock:
+            self._tunes_token += 1
+            token = self._tunes_token
+        if self._playlist.active:
+            self._playlist.stop()
+        if stop_session:
+            self._session.stop()
+        if self._vgm.playvgm:
+            self._vgm.stop_vgm(timeout=0)
+        return token
+
+    def _token_current(self, token):
+        with self._lock:
+            return token == self._tunes_token
+
+    def _start_vgm(self, token, vgm, options):
+        """Worker: start a MAME VGM track, trying again while the previous worker still ends."""
+
+        for attempt in range(VGM_START_TRIES):
+            if not self._token_current(token):
+                return False
+            if self._vgm.play_vgm(vgm, **options):
+                return True
+            if attempt + 1 < VGM_START_TRIES and self._wait(int(VGM_RETRY_SECONDS * 1000)):
+                return False
+        log(f"UMSA music: VGM {vgm} could not start, the VGM playback stays busy",
+            level='warning')
+        return False
+
+    def _album_current(self):
+        album = self._album
+        return album is not None and album.token == self._tunes_token
+
+    def _album_plays(self):
+        """Return ``True`` and log it while an album plays: like a VGM it refuses the playlist."""
+
+        if not self._album_current():
+            return False
+        log("UMSA music: playlist refused, a VGM album plays", level='debug')
+        return True
+
+    def _play_album_track(self, token, track):
+        """Worker: start ``track`` of the album of ``token``; after the last track the album ends."""
+
+        album = self._album
+        if album is None or album.token != token:
+            return
+        try:
+            archive = self._find_vgm_archive(album.name)
+            if archive is None:
+                raise LookupError(f"{album.name}.zip")
+            member = track_member(archive, track)
+        except IndexError:
+            log(f"UMSA music: VGM album {album.name} ended", level='debug')
+            self._end_album(token)
+            return
+        except (LookupError, BadZipFile, OSError) as error:
+            log(f"UMSA music: VGM album {album.name} could not go on: {error}", level='warning')
+            self._end_album(token)
+            return
+        header = parse_vgm_header(archive, member, logger=log)
+        plan = calculate_playback_plan(header, max_seconds=self.settings.vgm_max_duration)
+        album.track = track
+        options = {'info': format_vgm_title(member, album.gamename), 'plan': plan}
+        if not self._start_vgm(token, f"{album.name}:{track:03d}", options):
+            self._end_album(token)
+
+    def _end_album(self, token):
+        """Drop the album of ``token`` and publish that nothing plays any more."""
+
+        with self._lock:
+            if self._album is None or self._album.token != token:
+                return
+            self._album = None
+        self._hide_info()
+
+    def _on_vgm_stopped(self):
+        """End of a MAME VGM playback (VGM worker thread): the playlist, then the album goes on.
+
+        The album goes on only after a natural end (also ``next``); a stop or
+        a new start changed the token already.
+        """
+
+        self._playlist.on_vgm_stopped()
+        with self._lock:
+            album = self._album
+            if album is None or album.token != self._tunes_token:
+                return
+        if self._vgm.vgm_stop_requested:
+            self._end_album(album.token)
+            return
+        self._spawn(self._play_album_track, album.token, album.track + 1)
 
     def _play_tunes(self, data):
-        """``play_tunes {kind, set_id, tune, path|member}``: a tune of a track list.
+        """``play_tunes {kind, set_id, tune, path|member, album?}``: a tune of a track list.
 
         A SID is found by its ``path`` (relative to ``C64Music``); an SPC set
         or a VGM zip needs ``name`` and ``gamename`` of the set as well, its
-        track is ``member`` (else ``tune``). Opened in a worker thread.
+        track is ``member`` (else ``tune``). Only that tune plays; ``album``
+        plays on to the last one. It replaces whatever plays and is opened
+        in a worker thread.
         """
 
         if self._refuse_start(MUSIC_COMMAND_PLAY_TUNES):
@@ -401,19 +548,16 @@ class MusicController:
         kind = data['kind']
         if kind not in TUNE_KINDS:
             raise ValueError(f"no tunes of kind {kind!r}")
-        if self._playlist.active or self._vgm.playvgm:
-            log("UMSA music: tune start refused, music plays", level='debug')
-            return False
         request = {'kind': kind, 'set_id': int(data['set_id']), 'tune': int(data.get('tune', 1)),
                    'path': data.get('path', ''), 'member': data.get('member', ''),
-                   'name': data.get('name', ''), 'gamename': data.get('gamename', '')}
+                   'name': data.get('name', ''), 'gamename': data.get('gamename', ''),
+                   'album': bool(data.get('album'))}
         if kind == KIND_SID and not request['path']:
             raise ValueError("a SID needs its path")
         if kind != KIND_SID and not request['name']:
             raise ValueError(f"a {kind} set needs its name")
-        with self._lock:
-            self._tunes_token += 1
-            token = self._tunes_token
+        # the session replaces its own tune when the new one starts
+        token = self._replace_music(stop_session=False)
         self._spawn(self._open_and_play, token, request)
         return True
 
@@ -426,14 +570,11 @@ class MusicController:
             log(f"UMSA music: {request['kind']} of set {request['set_id']} could not be "
                 f"opened: {error}", level='warning')
             return
-        with self._lock:
-            if token != self._tunes_token:
-                return
-        if self._playlist.active or self._vgm.playvgm:
+        if not self._token_current(token):
             return
         try:
             self._session.start(collection, tune, self.settings.vgm_max_duration,
-                                self._show_info, self._hide_info)
+                                self._show_info, self._hide_info, single=not request['album'])
         except Exception as error:  # noqa: BLE001 - a player that cannot start is only logged
             log(f"UMSA music: {collection.log_name} could not start: {error}", level='warning')
             self._hide_info()
@@ -485,7 +626,10 @@ class MusicController:
         return True
 
     def _next(self, data):
-        """``next``: the next title of the playlist, else the next tune or the end of a MAME VGM."""
+        """``next``: the next title of the playlist, else the next tune or the end of a MAME VGM.
+
+        The end of a MAME VGM of an album counts as natural: the album goes on.
+        """
 
         if self._playlist.active:
             self._playlist.next()

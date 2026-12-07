@@ -13,6 +13,7 @@ from umsa_core.window_properties import (
     MUSIC_COMMAND_PLAY_PLAYLIST,
     MUSIC_COMMAND_PLAY_TUNES,
     MUSIC_COMMAND_PLAY_VGM,
+    MUSIC_COMMAND_PLAY_VGM_ALBUM,
     MUSIC_COMMAND_STOP_ALL,
     MUSIC_COMMAND_TOGGLE_FAVORITE,
     VGM_ACTION_FAVORITE,
@@ -88,12 +89,15 @@ def start_random():
     return send_music_command(VGM_ACTION_START_RANDOM)
 
 
-def play_tunes(kind, set_id, tune=1, name='', gamename='', path='', member=''):
-    """Play one tune of a track list: a SID by ``path``, an SPC set or VGM zip by ``name`` and ``member``."""
+def play_tunes(kind, set_id, tune=1, name='', gamename='', path='', member='', album=False):
+    """Play one tune of a track list: a SID by ``path``, an SPC set or VGM zip by ``name`` and ``member``.
+
+    With ``album`` the tunes play on from ``tune`` to the last one.
+    """
 
     return send_music_command(MUSIC_COMMAND_PLAY_TUNES, {
         'kind': kind, 'set_id': set_id, 'tune': tune, 'name': name,
-        'gamename': gamename, 'path': path, 'member': member})
+        'gamename': gamename, 'path': path, 'member': member, 'album': bool(album)})
 
 
 def play_vgm(vgm, info='', plan=None, intro=False):
@@ -103,6 +107,13 @@ def play_vgm(vgm, info='', plan=None, intro=False):
     if plan is not None:
         data['plan'] = {'seconds_to_run': plan.seconds_to_run, 'fade_out': plan.fade_out}
     return send_music_command(MUSIC_COMMAND_PLAY_VGM, data)
+
+
+def play_vgm_album(set_name, gamename):
+    """Play all MAME VGM tracks of the vgmplay set ``set_name``; the service reads their headers."""
+
+    return send_music_command(MUSIC_COMMAND_PLAY_VGM_ALBUM, {
+        'name': set_name, 'gamename': gamename, 'track': 1})
 
 
 def stop_all():
