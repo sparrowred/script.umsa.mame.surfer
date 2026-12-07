@@ -440,6 +440,12 @@ class KodiMusicBackend:
             playlist.add(collection.kodi_url(number), _tune_item(collection, number))
         self._player.play(playlist, startpos=0 if single else tune - 1)
 
+    def append(self, collection, tune: int) -> None:
+        """Add ``tune`` to the end of the music playlist; the playing item goes on."""
+
+        self._playlist_factory(xbmc.PLAYLIST_MUSIC).add(
+            collection.kodi_url(tune), _tune_item(collection, tune))
+
     def playing_tune(self, collection) -> Optional[int]:
         """Return the tune of ``collection`` that Kodi plays, ``None`` for any other file."""
 

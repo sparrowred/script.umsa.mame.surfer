@@ -23,6 +23,9 @@ START_POLL_SECONDS = 0.25
 TICK_SECONDS = 1.0
 # a decoder that ends this close to the tune's end ended on its own, not by Kodi's stop key
 END_SLACK_SECONDS = 3.0
+# ticks to wait for Kodi to leave a tune after ``next`` before asking again; a second
+# ``playnext`` right away would skip the following item while Kodi still opens it
+NEXT_RETRY_TICKS = 5
 
 
 class TuneCollection(Protocol):
@@ -76,6 +79,16 @@ class _Run:
     single: bool
 
 
+@dataclass(frozen=True)
+class _Queued:
+    """The tune appended to Kodi's playlist behind the playing one."""
+
+    collection: object
+    tune: int
+    on_advance: object
+    on_end: object
+
+
 class MusicSession:
     """The music playback: one backend, one ticker thread.
 
@@ -92,6 +105,9 @@ class MusicSession:
     request) ends the session and calls ``on_end`` (:attr:`ended_naturally`);
     a stop, a foreign player or Kodi's stop key end it too. A ``single``
     start plays one tune of the file and leaves what follows to the caller.
+    Through Kodi's player the caller can append the following tune ahead of
+    time (:meth:`queue_next`): Kodi then moves on by itself and the ticker
+    follows it without an end of the session.
     """
 
     def __init__(self, kodi_backend, wait: Wait, process_backends=None, use_process=None):
@@ -109,6 +125,7 @@ class MusicSession:
         self._single = False
         self._advancing = False
         self._ended_naturally = False
+        self._queued = None
 
     @property
     def active(self):
@@ -147,6 +164,39 @@ class MusicSession:
 
         self._begin(collection, tune, max_seconds, on_info, on_end, single)
 
+    def would_use_kodi(self, kind):
+        """Return whether a start of a ``kind`` collection plays through Kodi's player now."""
+
+        process = self._process_backends.get(kind)
+        return process is None or not self._use_process(kind)
+
+    def queue_next(self, collection, tune, on_advance, on_end):
+        """Append ``tune`` of ``collection`` to Kodi's playlist behind the playing tune.
+
+        Only a ``single`` run in Kodi's player takes one tune ahead. When Kodi
+        reaches it (its own end, its skip key or :meth:`next`) the run goes on
+        with it: ``on_advance()`` is called by the ticker instead of ``on_end``
+        and ``on_end`` replaces the callback of the run. Returns ``False``
+        when nothing was queued; the caller then starts the tune after the
+        end of the run.
+        """
+
+        with self._lock:
+            if not (self._active and self._backend is self._kodi and self._single
+                    and self._queued is None and not self._same_file(collection, tune)):
+                return False
+            token = self._token
+        try:
+            self._kodi.append(collection, tune)
+        except Exception as error:  # noqa: BLE001 - player call; the caller starts the tune itself
+            log(f"UMSA music: could not queue the next music tune: {error}", level='warning')
+            return False
+        with self._lock:
+            if token != self._token:
+                return False
+            self._queued = _Queued(collection, tune, on_advance, on_end)
+        return True
+
     def stop(self):
         """Stop the playback and call ``on_end``; never waits (Kodi callbacks)."""
 
@@ -168,14 +218,15 @@ class MusicSession:
         """Play the next tune when music plays; never waits (Kodi callbacks).
 
         A ``single`` start only ends the tune: its ticker calls ``on_end`` and
-        the caller starts what follows. After the last tune of the process
-        backend the playback ends and the ticker calls ``on_end``.
+        the caller starts what follows, unless a tune is queued: Kodi then
+        plays it. After the last tune of the process backend the playback ends
+        and the ticker calls ``on_end``.
         """
 
         if not self._active:
             return
         try:
-            if self._single:
+            if self._single and self._queued is None:
                 self._advancing = True
                 self._backend.stop()
             else:
@@ -212,6 +263,7 @@ class MusicSession:
         self._collection = run.collection
         self._single = run.single
         self._advancing = False
+        self._queued = None
         return self._token, previous
 
     def _launch(self, token, previous, run, tune):
@@ -231,6 +283,7 @@ class MusicSession:
         self._on_end = None
         self._active = False
         self._current = None
+        self._queued = None
         return on_end
 
     def _deactivate(self, token):
@@ -304,7 +357,13 @@ class MusicSession:
         backend, collection = run.backend, run.collection
         seen = None
         remaining = None
+        # tune for which ``next`` was asked, and the ticks since
+        asked, waited = None, 0
         while token == self._token:
+            followed = self._follow_queued(token, run)
+            if followed is not None:
+                run, collection = followed, followed.collection
+                seen = remaining = asked = None
             tune = backend.playing_tune(collection)
             if tune is None:
                 ended = self._ended_on_its_own(backend, remaining)
@@ -324,16 +383,48 @@ class MusicSession:
             run.on_info(format_vgm_status(title, remaining))
             # right after a change of tune the time can still be the old one
             if remaining <= 0 and tune == seen:
-                if run.single:
+                if run.single and self._queued is None:
                     backend.stop()
                     return True
                 # the process backend stops after the last tune, Kodi's playlist ends
-                backend.next(collection)
+                # unless a tune is queued behind this one
+                if asked != tune or waited >= NEXT_RETRY_TICKS:
+                    backend.next(collection)
+                    asked, waited = tune, 0
+                else:
+                    waited += 1
             seen = tune
             backend.reap()
             if self._wait(_ms(TICK_SECONDS)):
                 return False
         return False
+
+    def _same_file(self, collection, tune):
+        """Return whether Kodi plays ``tune`` of ``collection`` already (lock held)."""
+
+        current = self._current
+        return current is not None and (
+            current[0].kodi_url(current[1]) == collection.kodi_url(tune))
+
+    def _follow_queued(self, token, run):
+        """Switch to the queued tune once Kodi plays it.
+
+        Returns the new run, ``None`` while the run goes on. ``on_advance`` is
+        called outside the lock.
+        """
+
+        queued = self._queued
+        if queued is None or run.backend.playing_tune(queued.collection) != queued.tune:
+            return None
+        with self._lock:
+            if token != self._token or self._queued is not queued:
+                return None
+            self._queued = None
+            self._on_end = queued.on_end
+            self._collection = queued.collection
+            self._current = (queued.collection, queued.tune)
+        queued.on_advance()
+        return _Run(run.backend, queued.collection, run.on_info, run.max_seconds, True)
 
     def _ended_on_its_own(self, backend, remaining):
         """Return whether a tune that no longer plays ended on its own (``remaining`` in seconds)."""

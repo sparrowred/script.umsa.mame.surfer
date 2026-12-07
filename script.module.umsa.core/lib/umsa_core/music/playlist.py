@@ -728,6 +728,44 @@ class MusicPlaylist:
                         self._prefetched = prepared
                     self._prefetching = False
                     self._ahead.notify_all()
+        self._queue_prefetched(generation)
+
+    def _queue_prefetched(self, generation):
+        """Append the title prepared ahead to Kodi's playlist behind the playing one.
+
+        Only a title that plays in the session through Kodi's player is queued.
+        Kodi then owns it: it moves on by itself, so the playlist neither starts
+        it nor waits for the end of the title before it. Anything else stays
+        prepared for the start after the end of the playing title.
+        """
+
+        with self._lock:
+            entry = self._prefetched
+            if (entry is None or generation != self._generation or not self._active
+                    or self._kind != KIND_SESSION
+                    or (entry[0] == KIND_VGM and not self._vgm_in_session)):
+                return
+            self._prefetched = None
+        kind, pick = entry
+        source = self._source_of(kind)
+        session = self._session()
+        queued = session.would_use_kodi(pick.collection.kind) and session.queue_next(
+            pick.collection, pick.tune, lambda: self._queued_started(generation, source),
+            lambda: self._session_ended(generation))
+        if not queued:
+            with self._lock:
+                if generation == self._generation and self._active and self._prefetched is None:
+                    self._prefetched = entry
+
+    def _queued_started(self, generation, source):
+        """Ticker thread: Kodi went on with the queued title; prepare the one after it."""
+
+        with self._lock:
+            if generation != self._generation or not self._active:
+                return
+            self._kind = KIND_SESSION
+        source.note_success()
+        self._prefetch_next(generation)
 
     def _take_prefetched(self, generation):
         """Return ``(kind, prepared)`` of the title prepared ahead, ``None`` when there is none.
