@@ -23,12 +23,14 @@ EARLY_END_SECONDS = 1.0
 def sidplay_command(exe, path, tune, seconds) -> list:
     """Return the command line that plays the 1-based ``tune`` of ``path`` for ``seconds``.
 
-    Only this function knows the arguments of the player: ``-o<n>`` selects
-    the tune, ``-os`` plays that tune only, ``-t<s>`` is the play length in
-    whole seconds (rounded up, at least 1) and ``-q`` silences the console.
+    Only this function knows the arguments of the player: ``-os<n>`` plays
+    only the tune ``n``, ``-t<s>`` is the play length in whole seconds
+    (rounded up, at least 1) and ``-q`` silences the console. The tune must
+    follow ``-os``: a bare ``-os`` sets the tune to 0, so after ``-o<n>`` it
+    would play the start tune.
     """
 
-    return [exe, f'-o{tune}', '-os', f'-t{max(1, math.ceil(seconds))}', '-q', path]
+    return [exe, f'-os{tune}', f'-t{max(1, math.ceil(seconds))}', '-q', path]
 
 
 def spcplay_command(exe, path, tune, seconds) -> list:
