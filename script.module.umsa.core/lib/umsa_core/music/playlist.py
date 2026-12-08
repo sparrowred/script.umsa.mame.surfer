@@ -409,7 +409,11 @@ class MusicPlaylist:
         """Thread: fill and start the shuffled playlist of the main menu."""
 
         try:
-            self._schedule_playlist_refill(generation, background=False, vgm_limit=1)
+            # picking a MAME VGM track reads a zip directory: start with one title per format
+            with self._lock:
+                mame_vgm = KIND_VGM in (self._menu_kinds or ()) and not self._vgm_in_session
+            limit = 1 if mame_vgm else BATCH_SIZE
+            self._schedule_playlist_refill(generation, background=False, limit=limit)
             if self._current(generation):
                 self._advance_playlist(generation)
         except Exception as error:  # noqa: BLE001 - picker thread reports failure
@@ -567,11 +571,13 @@ class MusicPlaylist:
 
     # -- the playlist -----------------------------------------------------
 
-    def _schedule_playlist_refill(self, generation, background=True, vgm_limit=BATCH_SIZE):
+    def _schedule_playlist_refill(self, generation, background=True, limit=BATCH_SIZE):
         """Refill a playlist batch once; the initial batch runs in the caller.
 
-        ``vgm_limit`` caps the titles of a MAME VGM format, whose candidates
-        cost a read of the zip directory each.
+        ``limit`` caps the titles of every format in the batch. The same cap
+        for all keeps the formats in proportion: a small first batch of MAME
+        VGM tracks (a read of the zip directory each) next to full batches of
+        the other formats would hide the VGM tracks until the first refill.
         """
 
         with self._lock:
@@ -582,9 +588,9 @@ class MusicPlaylist:
             self._menu_refill_event.clear()
         try:
             if background:
-                self._spawn(self._fill_playlist_queue, generation, vgm_limit)
+                self._spawn(self._fill_playlist_queue, generation, limit)
             else:
-                self._fill_playlist_queue(generation, vgm_limit)
+                self._fill_playlist_queue(generation, limit)
         except Exception as error:  # noqa: BLE001 - picker startup must be reported
             log(f"UMSA music: random music refill could not start: {error}", level='error')
             with self._lock:
@@ -595,7 +601,7 @@ class MusicPlaylist:
             return False
         return True
 
-    def _fill_playlist_queue(self, generation, vgm_limit=BATCH_SIZE):
+    def _fill_playlist_queue(self, generation, limit=BATCH_SIZE):
         """Append a shuffled batch of title candidates per selected format.
 
         Reads the database only: SID and SPC candidates are ``(row, tune)``
@@ -615,10 +621,10 @@ class MusicPlaylist:
                 if not self._current(generation):
                     return
                 if kind == KIND_VGM and not self._vgm_in_session:
-                    batch.extend(self._pick_vgm_titles(generation, vgm_limit))
+                    batch.extend(self._pick_vgm_titles(generation, limit))
                     continue
                 source = self._source_of(kind)
-                batch.extend((kind, candidate) for candidate in source.take_candidates(BATCH_SIZE))
+                batch.extend((kind, candidate) for candidate in source.take_candidates(limit))
             random.shuffle(batch)
             appended = False
             with self._lock:
