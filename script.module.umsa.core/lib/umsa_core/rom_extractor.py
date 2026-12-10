@@ -119,9 +119,13 @@ def _plan(software, emurun):
         return _Plan([(stem + _suffix(roms[0].name, swl_name), None)])
     if len(roms) == 1:
         return _Plan([(stem + _suffix(roms[0].name, swl_name), roms[0])])
-    files = [(f'{stem} ({rom.name})', rom) for rom in roms]
-    if swl_name in EXTENSIONS and _needs_extension(roms[0].name, swl_name):
-        files[0] = (files[0][0] + EXTENSIONS[swl_name], roms[0])
+    # the extension stays last: the .m3u, FS-UAE and the cores pick the format by it
+    files = []
+    for index, rom in enumerate(roms):
+        base, extension = os.path.splitext(rom.name)
+        if index == 0 and swl_name in EXTENSIONS and _needs_extension(rom.name, swl_name):
+            extension = EXTENSIONS[swl_name]
+        files.append((f'{stem} ({base}){extension}', rom))
     if len(software.parts) > 1:
         names = [name for name, _rom in files]
         return _Plan(files, (stem + '.m3u', '\n'.join(names) + '\n'))

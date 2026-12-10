@@ -184,12 +184,16 @@ def copy_to_cache(src, dst, dialog=None, wait=None):
     return dst
 
 
-def cache_archives(emurun, layout, dialog=None, wait=None):
+def cache_archives(emurun, layout, dialog=None, wait=None, index=None, rom_paths=()):
     """Copy the found ROM zip and CHDs into the cache and start from there.
 
     ``emurun.zips`` / ``emurun.chds`` get the cached paths, so the
     later steps use the cache without knowing about it; the original paths
-    go to ``source_zips`` / ``source_chds``. Raises like
+    go to ``source_zips`` / ``source_chds``. For a ``mame`` set and a
+    machine ``index`` the other sets it needs (parent, BIOS, ROM devices,
+    :func:`umsa_core.mame_xml.required_zips`) are copied beside its zip: an
+    emulator started with the archive looks for them there. They are found
+    beside the original zip, else in ``rom_paths``. Raises like
     :func:`copy_to_cache`.
     """
 
@@ -202,6 +206,8 @@ def cache_archives(emurun, layout, dialog=None, wait=None):
     emurun.source_chds = list(chds)
 
     if zips and zips[0]:
+        if index is not None and swl_name == 'mame':
+            _cache_required_zips(index, emurun, zips[0], layout, rom_paths, dialog, wait)
         zips[0] = copy_to_cache(
             zips[0], layout.archive_path(swl_name, set_name, zips[0], source),
             dialog, wait)
@@ -213,6 +219,22 @@ def cache_archives(emurun, layout, dialog=None, wait=None):
                 dialog, wait)
     emurun.zips = zips
     emurun.chds = chds
+
+
+def _cache_required_zips(index, emurun, set_zip, layout, rom_paths, dialog, wait):
+    """Copy the sets the machine of ``emurun`` needs into the folder of its cached zip."""
+
+    folders = [os.path.dirname(set_zip), *rom_paths]
+    for name in required_zips(index, emurun.set_name)[1:]:
+        original = next((path for path in (os.path.join(folder, f'{name}.zip')
+                                           for folder in folders) if os.path.isfile(path)), None)
+        if original is None:
+            log(f'UMSA cache: {name}.zip needed by {emurun.set_name} not found',
+                level='debug')
+            continue
+        # the source of the started set: everything in one folder
+        copy_to_cache(original, layout.archive_path('mame', name, original, emurun.source),
+                      dialog, wait)
 
 
 def _software_chain(hash_paths, swl_name, set_name):
@@ -250,7 +272,8 @@ def cache_mame_roms(index, machine, software, layout, mame_ini,
     ``software=(list, set)``, the software ZIP, its parent and required
     software. Only files found in the ``rompath`` of ``mame_ini`` (the
     ``hashpath`` gives the software lists) are copied; MAME finds the rest in
-    the original rompath. ``source`` is the driver source of ``machine``
+    the original rompath. Only the CHDs of the started machine and software
+    are copied. ``source`` is the driver source of ``machine``
     (Batocera layout). Raises like :func:`copy_to_cache`.
     """
 
@@ -262,9 +285,13 @@ def cache_mame_roms(index, machine, software, layout, mame_ini,
     for name, disk in required_disks(index, machine):
         wanted.append((os.path.join(name, f'{disk}.chd'), 'mame', name, True,
                        source if name == machine else None))
-    for swl, name, entry in _software_chain(mame_ini.get('hashpath', []), *software) if software else ():
+    chain = _software_chain(mame_ini.get('hashpath', []), *software) if software else ()
+    for position, (swl, name, entry) in enumerate(chain):
         wanted.append((os.path.join(swl, f'{name}.zip'), swl, name, False, None))
-        for part in entry.parts if entry else ():
+        # only the started software's discs: a clone does not need the parent's
+        if position or entry is None:
+            continue
+        for part in entry.parts:
             for area in part.diskareas:
                 for disk in area.disks:
                     wanted.append((os.path.join(swl, name, f'{disk.name}.chd'),

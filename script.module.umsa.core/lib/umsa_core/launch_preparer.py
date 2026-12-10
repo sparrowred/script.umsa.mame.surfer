@@ -261,6 +261,27 @@ class LaunchPreparer:
             if index is not None:
                 index.connection.close()
 
+    def cache_archives(self, emurun, dialog=None, wait=None):
+        """Copy the archives of ``emurun`` into the ROM cache (:func:`umsa_core.rom_cache.cache_archives`).
+
+        A ``mame`` set also gets the sets it needs from the machine index;
+        without an index (no DAT scan) only its own zip is copied. Raises
+        like :func:`umsa_core.rom_cache.copy_to_cache`.
+        """
+
+        index = None
+        if emurun.swl_name == 'mame':
+            index = open_index(self.dat_db) if self.dat_db else None
+            if index is None:
+                log('UMSA Emu: no machine index (DAT scan), the ROM cache copies only '
+                    f'{emurun.set_name}.zip', level='info')
+        try:
+            cache_archives(emurun, self.cache_layout, dialog, wait,
+                           index=index, rom_paths=self.mame_ini.get('rompath', []))
+        finally:
+            if index is not None:
+                index.connection.close()
+
     def _cache_mame_roms(self, emurun, actset, index, dialog, wait):
         """Copy the sets of the machine index into the cache and add ``-rompath`` to the arguments."""
 
@@ -314,8 +335,8 @@ class LaunchPreparer:
         emurun.args = params
         return err
 
-    def fsuae(self, emurun):
-        """Set the FS-UAE arguments.
+    def fsuae(self, emurun) -> bool:
+        """Set the FS-UAE arguments; return whether they name a disk or a CD.
 
         args: --floppies_dir=<temp_dir> --floppy_drive_0=disk1 ...
               --floppy_image_0=disk1 --floppy_image_1=disk2 ...
@@ -329,16 +350,19 @@ class LaunchPreparer:
             params.append('--amiga_model=A500')
         if emurun.chds and emurun.chds[0]:
             params.append(f'--cdrom-drive-0={emurun.chds[0]}')
-        else:
-            params.append(f'--floppies_dir={emurun.folder}')
-            for count, file_name in enumerate(self._floppy_files(emurun)):
-                # All images, so switching disks in fs-uae is available.
-                image = os.path.join(emurun.folder, file_name)
-                params.append(f'--floppy_image_{count}={image}')
-                # FS-UAE has up to 4 floppy drives.
-                if count <= 3:
-                    params.append(f'--floppy_drive_{count}={image}')
+            emurun.args = params
+            return True
+        params.append(f'--floppies_dir={emurun.folder}')
+        files = self._floppy_files(emurun)
+        for count, file_name in enumerate(files):
+            # All images, so switching disks in fs-uae is available.
+            image = os.path.join(emurun.folder, file_name)
+            params.append(f'--floppy_image_{count}={image}')
+            # FS-UAE has up to 4 floppy drives.
+            if count <= 3:
+                params.append(f'--floppy_drive_{count}={image}')
         emurun.args = params
+        return bool(files)
 
     @staticmethod
     def _floppy_files(emurun):
@@ -494,9 +518,17 @@ class LaunchPreparer:
             return False
         emurun.hash_paths = self.mame_ini.get('hashpath', [])
         start_archive = emu_infos.get('zip', False)
+        exe_lower = emu_infos['exe'].lower()
+        # WHDLoad games are .lha archives that only fs-uae-launcher starts, as
+        # they are; FS-UAE itself gets every disk of the extracted set as an option.
+        whdload = 'whdload' in emurun.swl_name
+        fsuae = 'fs-uae' in exe_lower and 'fs-uae-launcher' not in exe_lower
         # A set that is assembled from chips cannot start from its archive.
         build_zip = bool(start_archive and zips and zips[0] and set_needs_build(emurun))
-        if not start_archive or build_zip:
+        extract_zip = (not start_archive or build_zip or fsuae) and not whdload
+        if whdload:
+            start_archive = True
+        if extract_zip:
             log(
                 f"UMSA Emu: launch={launch_id} extraction requested "
                 f"for ZIPs={zips!r} CHDs={chds!r}",
@@ -536,7 +568,7 @@ class LaunchPreparer:
         else:
             if self.rom_cache:
                 update_dialog(dialog, 20, 'caching roms/chds...')
-                cache_archives(emurun, self.cache_layout, dialog, wait)
+                self.cache_archives(emurun, dialog, wait)
                 zips = emurun.zips or []
                 chds = emurun.chds or []
             if zips and zips[0]:
@@ -572,7 +604,6 @@ class LaunchPreparer:
                 level="debug",
             )
 
-        exe_lower = emu_infos['exe'].lower()
         if 'demul' in exe_lower:
             err = self.demul(emurun)
             if err:
@@ -589,8 +620,10 @@ class LaunchPreparer:
                 return False
             emurun.emulation_start = 2
             emurun.args = ['--no-gui', '--config:amiga-model=A1200', launcher_zips[0]]
-        elif 'fs-uae' in exe_lower:
-            self.fsuae(emurun)
+        elif fsuae and not self.fsuae(emurun):
+            log(f"UMSA Emu: launch={launch_id} FS-UAE needs disk images or a CD "
+                f"(a WHDLoad .lha starts only with fs-uae-launcher)", level='warning')
+            ret_val = False
 
         log(
             f"UMSA Emu: launch={launch_id} preparation complete: "

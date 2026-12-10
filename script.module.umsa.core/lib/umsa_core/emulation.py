@@ -355,6 +355,10 @@ class Emulation:
     def extract_chd(self, sleep=None, dialog=None, wait=None):
         return extract_chd(self.emurun, self.chdman_exe, sleep, dialog, wait)
 
+    def cache_archives(self, dialog=None, wait=None):
+        """Copy the found archives into the ROM cache (:meth:`LaunchPreparer.cache_archives`)."""
+        self.launch_preparer.cache_archives(self.emurun, dialog, wait)
+
     def extract_rom(self):
         self.emurun.hash_paths = self.mame_ini.get('hashpath', [])
         return extract_rom(self.emurun)
@@ -362,15 +366,6 @@ class Emulation:
     def demul(self):
         """Set the Demul arguments: ``-run=[dc,naomi,awave,...] -rom=``."""
         return self.launch_preparer.demul(self.emurun)
-
-    def fsuae(self):
-        """Set the FS-UAE arguments.
-
-        args: --floppies_dir=<temp_dir> --floppy_drive_0=disk1 ...
-              --floppy_image_0=disk1 --floppy_image_1=disk2 ...
-        or    --cdrom-drive-0=path/to/cd-image = cue/iso
-        """
-        self.launch_preparer.fsuae(self.emurun)
 
     def other_emulator(self, emu_infos, dialog=None, sleep=None, wait=None):
         return self.launch_preparer.other_emulator(

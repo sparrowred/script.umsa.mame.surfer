@@ -130,14 +130,44 @@ def required_zips(index, machine) -> list:
 
 
 def required_disks(index, machine) -> list:
-    """Return ``(set, disk name)`` of the CHDs ``machine`` needs.
+    """Return ``(set, disk name)`` of the CHDs ``machine`` itself needs.
 
-    A disk with ``merge`` is stored in the parent set, which is part of the
-    chain as well, so only the disks a set holds itself are listed.
+    Only the disks of ``machine``: one without ``merge`` is in its own set,
+    one with ``merge`` is the disk of that name in the nearest parent
+    (``cloneof``/``romof``) that holds it itself; a merged disk no parent
+    holds is left out. Parents' own disks are not needed (a clone of
+    ``area51`` does not copy the parent's disk).
     """
 
-    return [(name, disk) for name in required_zips(index, machine)
-            for disk, merge in index.get_mame_disks(name) if not merge]
+    disks = []
+    for disk, merge in index.get_mame_disks(machine):
+        if not merge:
+            disks.append((machine, disk))
+            continue
+        holder = _disk_holder(index, machine, merge)
+        if holder is not None:
+            disks.append(holder)
+    return disks
+
+
+def _disk_holder(index, machine, disk):
+    """Return ``(set, disk)`` of the parent of ``machine`` that holds ``disk`` itself, or ``None``."""
+
+    seen = {machine}
+    row = index.get_mame_machine(machine)
+    while row is not None:
+        parent = row['cloneof'] or row['romof']
+        if not parent or parent in seen:
+            return None
+        seen.add(parent)
+        for name, merge in index.get_mame_disks(parent):
+            if name == disk:
+                if not merge:
+                    return parent, name
+                disk = merge
+                break
+        row = index.get_mame_machine(parent)
+    return None
 
 
 def open_index(dat_db):

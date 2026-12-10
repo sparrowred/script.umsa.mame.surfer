@@ -20,7 +20,7 @@ import xbmcgui
 from umsa_core import ShutdownRequested
 from umsa_core.emulator_choice import RETROPLAYER_EMULATOR
 from umsa_core.emurun import new_emurun
-from umsa_core.rom_cache import CacheCopyCancelled, cache_archives
+from umsa_core.rom_cache import CacheCopyCancelled
 from umsa_core.rom_finder import NONMAME
 from umsa_gui import error_notify
 from umsa_gui import strings as S
@@ -193,7 +193,8 @@ def prepare_playfile(ctx):
         return os.path.join(emurun.folder, files[0]) if files else None
 
     if ctx.rom_cache:
-        cache_archives(emurun, ctx.cache_layout, ctx.emu_dialog, ctx.wait)
+        # a MAME set also gets its parent and BIOS: the core looks beside the file
+        ctx.emulation.cache_archives(ctx.emu_dialog, ctx.wait)
         zips = emurun.zips or []
         chds = emurun.chds or []
     return zips[0] if zips else chds[0]

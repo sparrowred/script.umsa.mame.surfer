@@ -104,8 +104,9 @@ def needs_build(software, swl):
 
     True for ``nes`` (always: the dump needs an iNES header) and for the other
     lists of :data:`BUILD_LISTS` when the first part has several ROM areas,
-    several named chips or a load flag. Multi-part sets (floppies, tapes) stay
-    files.
+    several named chips or a load flag other than a mirror (``reload``: MAME
+    repeats the dump, the file is the dump). Multi-part sets (floppies, tapes)
+    stay files.
     """
 
     if swl not in BUILD_LISTS or len(software.parts) != 1:
@@ -117,7 +118,7 @@ def needs_build(software, swl):
     if main is None:
         return False
     return (len(areas) > 1 or sum(1 for rom in main.roms if rom.name) > 1
-            or any(rom.loadflag for rom in main.roms))
+            or any(rom.loadflag and rom.loadflag not in _MIRRORS for rom in main.roms))
 
 
 def _is_file(rom):
@@ -234,14 +235,21 @@ def build_area(area: DataArea, read_rom) -> bytes:
     """Return the region of ``area`` (``area.size`` bytes) built from its chips.
 
     ``read_rom(rom) -> bytes`` returns a dump file; its size and CRC32 are
-    checked against the XML. Bytes no entry writes stay 0.
+    checked against the XML. Bytes no entry writes stay 0; MAME's mirrors
+    (``reload``) are not written, the image holds each dump once.
+
+    Raises:
+        BuildError: A chip is missing or wrong, does not fit, or two chips
+            write the same bytes (the plain dumps are used then).
     """
 
     region = bytearray(area.size)
+    # which chip wrote a byte (index + 1, 0: none), to find overlapping chips
+    owners = bytearray(area.size)
     sizes = _file_sizes(area)
     files = {}
     for kind, chip, rom, pos, layout in _blocks(area):
-        if kind == 'skip':
+        if kind in ('skip', 'mirror'):
             continue
         if kind == 'fill':
             if rom.offset + rom.size > len(region):
@@ -254,8 +262,21 @@ def build_area(area: DataArea, read_rom) -> bytes:
         chunk = files[chip][pos:pos + rom.size]
         if len(chunk) != rom.size:
             raise BuildError(f'{area.roms[chip].name}: file ends before offset {pos + rom.size}')
+        _claim(owners, rom.offset, len(chunk), layout, chip % 255 + 1)
         _scatter(region, rom.offset, chunk, layout)
     return bytes(region)
+
+
+def _claim(owners, offset, length, layout, owner):
+    """Mark the bytes of one block as written by ``owner``; raise when another chip wrote one."""
+
+    for target, _source in _lanes(offset, length, layout):
+        if target.stop > len(owners):
+            raise BuildError('chip does not fit into its data area')
+        written = owners[target]
+        if written.count(0) + written.count(owner) != len(written):
+            raise BuildError('chips overlap')
+        owners[target] = bytes([owner]) * len(written)
 
 
 def _verify_area(area, image):
