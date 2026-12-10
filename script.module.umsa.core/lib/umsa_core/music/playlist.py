@@ -125,6 +125,17 @@ def _entry_key(entry):
         return kind, id(row), tune
 
 
+def _is_short_member(archive, member):
+    """Return whether ``member`` of the zip file ``archive`` is a jingle (see ``is_short_vgm``).
+
+    Raises:
+        BadZipFile, OSError: When the zip cannot be opened.
+    """
+
+    with ZipFile(archive) as zipped:
+        return is_short_vgm(zipped, member)
+
+
 class MusicPlaylist:
     """The shuffled random music playlist.
 
@@ -520,7 +531,7 @@ class MusicPlaylist:
             try:
                 if (number is not None and mode == VGM_MODE_FAVORITES
                         and not self._menu_jingles
-                        and is_short_vgm(collection.archive, collection.members[number - 1])):
+                        and _is_short_member(collection.archive, collection.members[number - 1])):
                     return None
                 return number
             except (BadZipFile, OSError) as error:
@@ -913,7 +924,7 @@ class MusicPlaylist:
         member = members[number - 1]
         if mode == VGM_MODE_FAVORITES and not self._menu_jingles:
             try:
-                if is_short_vgm(archive, member):
+                if _is_short_member(archive, member):
                     return None
             except (BadZipFile, OSError) as error:
                 log(f"UMSA music: random VGM {candidate['name']}.zip unreadable: {error}",

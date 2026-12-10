@@ -358,7 +358,8 @@ class VgmPlayback:
         """Start a single VGM track in a thread.
 
         Returns False when a VGM playback runs (or still ends) or the socket
-        server or the worker could not start.
+        server or the worker could not start. A start that returns False
+        reports no end through ``vgm_stopped_callback``: the caller decides.
         """
         with self._vgm_start_lock:
             if self._vgm_busy():
@@ -369,8 +370,6 @@ class VgmPlayback:
             self.player.begin_vgm_playback()
             if not self._start_vgm_server():
                 self.playvgm = False
-                if info:
-                    self.player._notify_vgm_stopped()
                 return False
             thread = Thread(target=self.play_vgm_thread,
                 args=(vgm, sec2run, intro), kwargs={'info': info, 'plan': plan})
@@ -380,8 +379,6 @@ class VgmPlayback:
                 log(f'UMSA Emu: play vgm {vgm} - worker did not start: {error}',
                     level='warning')
                 self._close_vgm_sockets()
-                if info:
-                    self.player._notify_vgm_stopped()
                 return False
             self.pvgm_thread = thread
             return True

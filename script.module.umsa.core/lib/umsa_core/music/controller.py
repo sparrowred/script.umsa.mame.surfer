@@ -465,7 +465,7 @@ class MusicController:
                 return True
             if attempt + 1 < VGM_START_TRIES and self._wait(int(VGM_RETRY_SECONDS * 1000)):
                 return False
-        log(f"UMSA music: VGM {vgm} could not start, the VGM playback stays busy",
+        log(f"UMSA music: VGM {vgm} could not start (playback busy or VGM port in use)",
             level='warning')
         return False
 
@@ -529,7 +529,10 @@ class MusicController:
             if album is None or album.token != self._tunes_token:
                 return
         if self._vgm.vgm_stop_requested:
-            self._end_album(album.token)
+            # Every stop of the controller changes the token, so this is the
+            # end of the playback the album start replaced: the worker
+            # reports it only after the album became current, and the first
+            # track starts once that worker has ended.
             return
         self._spawn(self._play_album_track, album.token, album.track + 1)
 

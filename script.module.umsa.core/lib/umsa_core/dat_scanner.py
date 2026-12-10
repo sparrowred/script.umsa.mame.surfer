@@ -2,7 +2,8 @@
 
 Files are parsed and staged; only when every file was read is the
 ``mame_support`` result published in one transaction, with one ``dat_source``
-row per file, and ``datscan.log`` written. Uses its own connections.
+row per file. Every run that takes the scan lock writes ``datscan.log``.
+Uses its own connections.
 """
 
 from __future__ import annotations

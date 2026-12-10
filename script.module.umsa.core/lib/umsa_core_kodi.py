@@ -69,7 +69,7 @@ SIDPLAY_ADDON_ID = "audiodecoder.sidplay"
 GME_ADDON_ID = "audiodecoder.gme"
 SNESAPU_ADDON_ID = "audiodecoder.snesapu"
 
-# Script command of maintenance.py that stops all music (the Kodi favourite runs it).
+# Script command of maintenance.py that stops all music (the Kodi favourite runs stop_music.py).
 STOP_MUSIC_COMMAND = "stop_music"
 # What the monitor of the music service queues for a settings change.
 MUSIC_SETTINGS_CHANGED = ("", None)
