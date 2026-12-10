@@ -64,6 +64,17 @@ _MAX_STAT_MEMO = 512
 _kodi_reads_memo: dict[tuple, bool] = {}
 
 
+class _Handle:
+    """An open archive of the foreground with the number of copies that use it."""
+
+    __slots__ = ("retired", "users", "zip")
+
+    def __init__(self, archive) -> None:
+        self.zip = archive
+        self.users = 0
+        self.retired = False
+
+
 class ArchiveCache:
     """Copy archive members and single files into a size-limited folder and reuse them.
 
@@ -90,6 +101,8 @@ class ArchiveCache:
         self._kodi_reads_zip64 = kodi_reads_zip64
         self._mode = mode
         self._publish = publish if publish is not None else os.replace
+        # guards _archives (open _Handle objects of the foreground, LRU); held
+        # only to take or give back a handle, never during a copy
         self._lock = threading.Lock()
         self._archives: OrderedDict = OrderedDict()
         self._stat_lock = threading.Lock()
@@ -131,6 +144,8 @@ class ArchiveCache:
         """Extract ``member``; the background worker uses archive handles of its own.
 
         So an extraction for the user never waits for a background copy.
+        Foreground extractions share the open archives and copy at the same
+        time: none waits for the copy of another.
         """
 
         key = _key_of(archive_path, os.stat(archive_path))
@@ -143,9 +158,13 @@ class ArchiveCache:
                 archive = _open_archive(self._worker_archives, archive_path, key)
                 _copy_member(archive, member, part)
                 return
-            with self._lock:
-                archive = _open_archive(self._archives, archive_path, key)
-                _copy_member(archive, member, part)
+            handle = self._acquire(archive_path, key)
+            try:
+                # ZipFile reads several members at once: every open() seeks
+                # through its own view of the shared file
+                _copy_member(handle.zip, member, part)
+            finally:
+                self._release(handle)
 
         self._fill(target, write)
         return target
@@ -299,8 +318,10 @@ class ArchiveCache:
     def close(self) -> None:
         """Stop the background worker and close the open archive handles.
 
-        Does not wait for a copy in progress: it finishes on its daemon thread
-        and leaves at most a ``.part`` file that :meth:`prune` removes later.
+        Does not wait for a copy in progress: a background copy finishes on
+        its daemon thread and leaves at most a ``.part`` file that
+        :meth:`prune` removes later; the archive of a foreground copy is
+        closed when that copy ends.
         """
 
         with self._warm_cond:
@@ -316,9 +337,47 @@ class ArchiveCache:
                 level="debug")
             return
         try:
-            _close_all(self._archives)
+            for handle in self._archives.values():
+                handle.retired = True
+                if not handle.users:
+                    handle.zip.close()
+            self._archives.clear()
         finally:
             self._lock.release()
+
+    def _acquire(self, archive_path, key) -> _Handle:
+        """Return the open archive of ``key`` for one foreground copy (LRU of ``_archives``).
+
+        Give it back with :meth:`_release`. An archive pushed out of the LRU
+        while copies use it is closed by the last of them.
+
+        Raises:
+            OSError: The archive cannot be opened.
+            zipfile.BadZipFile: The archive is damaged.
+        """
+
+        with self._lock:
+            handle = self._archives.get(key)
+            if handle is not None:
+                self._archives.move_to_end(key)
+            else:
+                handle = _Handle(zipfile.ZipFile(archive_path, "r"))
+                self._archives[key] = handle
+                while len(self._archives) > _MAX_OPEN_ARCHIVES:
+                    _key, oldest = self._archives.popitem(last=False)
+                    oldest.retired = True
+                    if not oldest.users:
+                        oldest.zip.close()
+            handle.users += 1
+            return handle
+
+    def _release(self, handle) -> None:
+        """Give back a handle of :meth:`_acquire`; close it when it is retired and unused."""
+
+        with self._lock:
+            handle.users -= 1
+            if handle.retired and not handle.users:
+                handle.zip.close()
 
     def _target(self, key, member, name=None) -> str:
         """Return the cache path of a source ``key`` and ``member`` ('' for a file).
