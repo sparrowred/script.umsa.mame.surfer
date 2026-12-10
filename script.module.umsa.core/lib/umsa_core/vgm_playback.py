@@ -297,8 +297,8 @@ class VgmPlayback:
         """Play one VGM track in the calling (worker) thread.
 
         ``info`` is the music info title; once vgmplay.lua connected the info
-        counts the remaining time down and the end of the track is reported
-        through ``vgm_stopped_callback``.
+        counts the remaining time down. The end of every playback, also one
+        without ``info`` (intro), is reported through ``vgm_stopped_callback``.
 
         Returns ``False`` when MAME failed before vgmplay.lua connected
         (broken setup or script) or had to be stopped because it did not end
@@ -320,8 +320,7 @@ class VgmPlayback:
             self.playvgm = False
             self._close_vgm_sockets()
             self.last_failed = not ok
-            if info:
-                self.player._notify_vgm_stopped()
+            self.player._notify_vgm_stopped()
 
     def _run_vgm_process(self) -> bool:
         """Start MAME for the prepared track and wait for its end; the result of :meth:`play_vgm_thread`."""

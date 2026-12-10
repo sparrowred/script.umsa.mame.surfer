@@ -44,7 +44,7 @@ def pick_vgm_candidate(db_path: str, mode: str, state: VgmPickState) -> dict[str
 
     Favourites mode: a random favourite, not the last one when there are
     others; the list is read for every pick, so a favourite removed meanwhile
-    is not played again. Other modes: the next set of a batch of random sets
+    is not picked again (the playlist drops it from its queue). Other modes: the next set of a batch of random sets
     from umsa.db, which is read again when it is used up.
     """
 

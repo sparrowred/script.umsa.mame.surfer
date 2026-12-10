@@ -16,7 +16,11 @@ import xbmcvfs
 from umsa_core import CoreDataPaths, SharedSettings, ShutdownRequested, log
 from umsa_core.abort import Wait
 from umsa_core.archive_cache import ArchiveCache
-from umsa_core.music.controller import NOTICE_EMULATOR_RUNNING, NOTICE_FAVORITE_CHANGED
+from umsa_core.music.controller import (
+    NOTICE_EMULATOR_RUNNING,
+    NOTICE_FAVORITE_CHANGED,
+    NOTICE_PLAY_FAILED,
+)
 from umsa_core.music.favorites import (
     NOTICE_FAVORITE_ADDED,
     NOTICE_FAVORITE_EXISTS,
@@ -101,6 +105,7 @@ _MUSIC_NOTICES = {
     NOTICE_NOTHING_FOUND: (S_MUSIC_FAILED, S_NOTHING_FOUND, "NOTIFICATION_ERROR", 6000),
     NOTICE_FAVORITE_FAILED: (S_FAVORITE_FAILED, S_SEE_LOG, "NOTIFICATION_ERROR", 6000),
     NOTICE_EMULATOR_RUNNING: (S_MUSIC_FAILED, S_EMULATOR_RUNNING, "NOTIFICATION_WARNING", 4000),
+    NOTICE_PLAY_FAILED: (S_MUSIC_FAILED, S_SEE_LOG, "NOTIFICATION_ERROR", 6000),
 }
 
 # Kodi's ZipManager reads ZIP64 archives since 22 (Piers).

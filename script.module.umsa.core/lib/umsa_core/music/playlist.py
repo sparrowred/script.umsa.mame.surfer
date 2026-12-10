@@ -78,6 +78,9 @@ BATCH_SIZE = 100
 FAVORITE_ROWS = 100000
 # unusable items in a row after which the playlist gives up
 MAX_FAILURES = 10
+# MAME VGM picks in a row that bring no new track end a refill (a small
+# favourite pool gives every track once)
+DRY_PICKS = RandomTuneSource.DRY_READS
 # The worker of the track that just ended may still be running for a moment,
 # and Core refuses a start meanwhile.
 VGM_START_TRIES = 10
@@ -664,19 +667,28 @@ class MusicPlaylist:
                     self._menu_refill_event.set()
 
     def _pick_vgm_titles(self, generation, limit):
-        """Return up to ``limit`` queue entries of MAME VGM tracks, ``[]`` when stopped meanwhile."""
+        """Return up to ``limit`` different MAME VGM tracks as queue entries, ``[]`` when stopped meanwhile.
+
+        Ends after ``MAX_FAILURES`` unusable or ``DRY_PICKS`` repeated picks in a row.
+        """
 
         titles = []
-        failures = 0
-        while len(titles) < limit and failures < MAX_FAILURES:
+        seen = set()
+        failures = dry = 0
+        while len(titles) < limit and failures < MAX_FAILURES and dry < DRY_PICKS:
             if not self._current(generation):
                 return []
             pick = self._pick_vgm()
             if pick is None:
                 failures += 1
                 continue
-            titles.append((KIND_VGM, pick))
             failures = 0
+            if pick[0] in seen:
+                dry += 1
+                continue
+            seen.add(pick[0])
+            titles.append((KIND_VGM, pick))
+            dry = 0
         return titles
 
     def _pop_queue(self, generation):
@@ -1065,8 +1077,27 @@ class MusicPlaylist:
         event = toggle_favorite(
             self._settings.settings_folder, KIND_VGM, track['set_id'], track['member'],
             remove=self._menu_favorites)
+        if event == NOTICE_FAVORITE_REMOVED:
+            self._drop_vgm_track(track['set_id'], track['member'])
         self._notice(event, kind=KIND_VGM, title=track['title'], set_id=track['set_id'],
                      member=track['member'])
+
+    def _drop_vgm_track(self, set_id, member):
+        """Drop the queued and the prepared MAME VGM entries of a removed favourite."""
+
+        def is_track(entry):
+            # a MAME track is (vgm, title, plan, info); the session's VGM entries differ
+            if (entry is None or entry[0] != KIND_VGM or not isinstance(entry[1], tuple)
+                    or len(entry[1]) != 4):
+                return False
+            info = entry[1][3]
+            return (info.get('set_id'), info.get('member')) == (set_id, member)
+
+        with self._lock:
+            kept = [entry for entry in self._menu_queue if not is_track(entry)]
+            self._menu_queue = deque(kept)
+            if is_track(self._prefetched):
+                self._prefetched = None
 
     def _toggle_sid_favorite(self, sid, tune):
         """Save the SID ``tune`` as favourite, or remove it."""

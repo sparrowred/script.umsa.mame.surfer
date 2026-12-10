@@ -64,6 +64,8 @@ from umsa_core.window_properties import (
 # the notices of ``notice(event, **data)`` besides the playlist's
 NOTICE_FAVORITE_CHANGED = MUSIC_EVENT_FAVORITE_CHANGED
 NOTICE_EMULATOR_RUNNING = 'emulator_running'
+# a title the user chose (track list, VGM, album track) could not start
+NOTICE_PLAY_FAILED = 'play_failed'
 TUNE_KINDS = (KIND_SID, KIND_SPC, KIND_VGM)
 VOLUME_ACTIONS = (VGM_ACTION_VOLUME_UP, VGM_ACTION_VOLUME_DOWN)
 
@@ -398,7 +400,8 @@ class MusicController:
         """``play_vgm {vgm, info, plan?, intro?}``: one MAME VGM track; an intro runs ``vgm_intro_duration``.
 
         A track replaces whatever plays and starts in a worker; an intro is
-        refused while music plays, it must not end the user's music.
+        refused while music plays, it must not end the user's music, and else
+        starts in a worker too.
         """
 
         if self._refuse_start(MUSIC_COMMAND_PLAY_VGM):
@@ -409,7 +412,11 @@ class MusicController:
                 log("UMSA music: VGM intro refused, music plays", level='debug')
                 return False
             options.update(sec2run=self.settings.vgm_intro_duration, intro=True)
-            return self._vgm.play_vgm(str(data['vgm']), **options)
+            with self._lock:
+                token = self._tunes_token
+            # the intro of the software shown before may still end
+            self._spawn(self._start_vgm, token, str(data['vgm']), options)
+            return True
         token = self._replace_music(stop_session=True)
         self._spawn(self._start_vgm, token, str(data['vgm']), options)
         return True
@@ -456,17 +463,28 @@ class MusicController:
             return token == self._tunes_token
 
     def _start_vgm(self, token, vgm, options):
-        """Worker: start a MAME VGM track, trying again while the previous worker still ends."""
+        """Worker: start a MAME VGM track, trying again while the previous worker still ends.
 
+        Giving up sends ``NOTICE_PLAY_FAILED`` (not for an intro); a newer
+        start ends it quietly. A started intro is published: without an info
+        line nothing else does, and the frontend stops an intro only when it
+        sees it.
+        """
+
+        intro = options.get('intro', False)
         for attempt in range(VGM_START_TRIES):
             if not self._token_current(token):
                 return False
             if self._vgm.play_vgm(vgm, **options):
+                if intro:
+                    self._hide_info()
                 return True
             if attempt + 1 < VGM_START_TRIES and self._wait(int(VGM_RETRY_SECONDS * 1000)):
                 return False
         log(f"UMSA music: VGM {vgm} could not start (playback busy or VGM port in use)",
             level='warning')
+        if self._token_current(token) and not intro:
+            self._notice(NOTICE_PLAY_FAILED)
         return False
 
     def _album_current(self):
@@ -520,9 +538,11 @@ class MusicController:
         """End of a MAME VGM playback (VGM worker thread): the playlist, then the album goes on.
 
         The album goes on only after a natural end (also ``next``); a stop or
-        a new start changed the token already.
+        a new start changed the token already. The end is published for every
+        playback, an intro too.
         """
 
+        self._hide_info()
         self._playlist.on_vgm_stopped()
         with self._lock:
             album = self._album
@@ -565,13 +585,18 @@ class MusicController:
         return True
 
     def _open_and_play(self, token, request):
-        """Worker: open the collection of ``request`` and start its tune unless superseded."""
+        """Worker: open the collection of ``request`` and start its tune unless superseded.
+
+        A failure sends ``NOTICE_PLAY_FAILED``.
+        """
 
         try:
             collection, tune = self._open_tunes(request)
         except Exception as error:  # noqa: BLE001 - a worker reports the failure, the service goes on
             log(f"UMSA music: {request['kind']} of set {request['set_id']} could not be "
                 f"opened: {error}", level='warning')
+            if self._token_current(token):
+                self._notice(NOTICE_PLAY_FAILED)
             return
         if not self._token_current(token):
             return
@@ -581,6 +606,7 @@ class MusicController:
         except Exception as error:  # noqa: BLE001 - a player that cannot start is only logged
             log(f"UMSA music: {collection.log_name} could not start: {error}", level='warning')
             self._hide_info()
+            self._notice(NOTICE_PLAY_FAILED)
 
     def _open_tunes(self, request):
         """Return ``(collection, tune)`` of a ``play_tunes`` request; may read and unpack files.
@@ -704,5 +730,5 @@ class MusicController:
         return find_roms(EmuRun(swl_name=VGMPLAY_LIST, set_name=name), self._vgm.player.rom_paths)
 
 
-__all__ = ('NOTICE_EMULATOR_RUNNING', 'NOTICE_FAVORITE_CHANGED',
+__all__ = ('NOTICE_EMULATOR_RUNNING', 'NOTICE_FAVORITE_CHANGED', 'NOTICE_PLAY_FAILED',
            'MusicController', 'MusicSettings', 'MusicState', 'vgm_playback_settings')
