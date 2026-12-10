@@ -41,6 +41,8 @@ VGM_BACKEND_ADDON = 1
 VGM_BACKENDS = (VGM_BACKEND_MAME, VGM_BACKEND_ADDON)
 
 DEFAULT_VGM_PORT = 22713
+# The system-wide mame.ini of Debian-based MAME packages (last entry of their inipath).
+SYSTEM_MAME_INI = "/etc/mame/mame.ini"
 COUNTRIES = (
     "USA", "Europe", "Japan", "World", "UK", "Germany", "France", "Spain",
     "Italy", "Netherlands", "Sweden", "Australia", "Brazil", "Korea", "China",
@@ -229,7 +231,7 @@ def resolve_mame_exe(mame_exe, *, platform, isfile=os.path.isfile,
 
 
 def resolve_mame_setup(mame_exe, mame_ini="", working_dir="", *,
-                       platform, home, isfile=os.path.isfile):
+                       platform, home, isfile=os.path.isfile, isdir=os.path.isdir):
     """Return ``(mame_ini, working_dir)`` MAME is started with.
 
     A configured value always wins. Otherwise:
@@ -237,7 +239,9 @@ def resolve_mame_setup(mame_exe, mame_ini="", working_dir="", *,
        on Windows) -> the executable folder is the working directory;
     2. on macOS ``~/Library/Application Support/mame/mame.ini``, then on
        Linux/macOS ``~/.mame/mame.ini`` (distribution packages) -> that folder;
-    3. no ini found -> no ini, the executable folder is the working directory.
+    3. on Linux ``/etc/mame/mame.ini`` (Debian's system-wide ini) -> ``~/.mame``
+       when it exists, else the executable folder;
+    4. no ini found -> no ini, the executable folder is the working directory.
     """
 
     exe_dir = os.path.dirname(mame_exe) if mame_exe else ""
@@ -255,6 +259,12 @@ def resolve_mame_setup(mame_exe, mame_ini="", working_dir="", *,
             if isfile(candidate):
                 found_ini, found_dir = candidate, folder
                 break
+        else:
+            if not _is_macos(platform) and isfile(SYSTEM_MAME_INI):
+                found_ini = SYSTEM_MAME_INI
+                # /etc/mame is not writable; MAME's inipath lists ~/.mame first.
+                if isdir(folders[-1]):
+                    found_dir = folders[-1]
 
     ini = mame_ini or found_ini
     if working_dir:

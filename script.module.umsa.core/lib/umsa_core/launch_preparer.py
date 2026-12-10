@@ -217,12 +217,11 @@ class LaunchPreparer:
     def prepare_marp_run(self, emurun, emu_infos):
         """Prepare ``emurun`` for a MARP replay; downloads the ``.inp`` file.
 
-        Without ``input_directory`` in mame.ini the file goes to MAME's
-        default ``inp`` folder below the MAME working folder.
+        The file goes to ``input_directory`` of the MAME options (MAME's
+        default ``inp`` below the working folder when mame.ini has none).
         """
         emurun.emu_exe = self.mame_exe
-        input_dir = (self.mame_ini.get('input_directory')
-                     or os.path.join(self.mame_dir, 'inp'))
+        input_dir = self.mame_ini.get('input_directory', '')
         inp_file = marp_download(emu_infos['marp_dl'], input_dir)
         emurun.args = [
             emu_infos['set_name'], "-playback", inp_file, "-exit_after_playback"]

@@ -124,12 +124,17 @@ class MusicService:
                      level="error")
 
     def _reload_settings(self):
-        """Read the Core settings again; they apply from the next title."""
+        """Read the Core settings again; they apply from the next title.
 
-        self.settings = get_core_settings()
-        old_cache, self.cache = self.cache, get_archive_cache(self.settings)
+        The controller takes them first, so a failure leaves service and
+        controller on the old settings.
+        """
+
+        settings = get_core_settings()
+        self.controller.apply_settings(settings)
+        self.settings = settings
+        old_cache, self.cache = self.cache, get_archive_cache(settings)
         old_cache.close()
-        self.controller.apply_settings(self.settings)
 
 
 if __name__ == "__main__":

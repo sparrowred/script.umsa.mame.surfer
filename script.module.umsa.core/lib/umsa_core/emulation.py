@@ -27,6 +27,7 @@ from umsa_core.chd_extractor import (
 )
 from umsa_core.emurun import EmuRun
 from umsa_core.launch_preparer import LaunchPreparer
+from umsa_core.mame_ini import load_mame_options
 from umsa_core.process import (
     LAUNCH_FAILED,
     LAUNCH_PERMISSION_DENIED,
@@ -40,63 +41,9 @@ from umsa_core.rom_finder import (
     find_nonmame_roms,
     find_roms,
 )
-from umsa_core.savestates import state_directory
 from umsa_core.vgm_header import format_vgm_title  # noqa: F401  (re-exported for the GUI)
 
 CHD_PROCESS_STOP_TIMEOUT = 2
-
-
-def parse_mame_ini(ini_file):
-    """Return the ``path`` (lists) and ``directory`` options of mame.ini.
-
-    ``$HOME`` is expanded; an undecodable byte becomes U+FFFD; a missing or
-    unreadable file gives ``{}``.
-    """
-
-    mame_ini = {}
-    try:
-        with open(ini_file, encoding='utf-8', errors='replace') as fobj:
-            for line in fobj:
-                line = line.strip()
-                if len(line) == 0:
-                    continue
-                if line[0] == '#':
-                    continue
-                option = line.split(' ', 1)
-                if len(option) > 0:
-                    home_dir = os.path.expanduser('~')
-                    if 'path' in option[0]:
-                        mame_ini[option[0].strip()] = option[1].replace('$HOME', home_dir).strip().split(';')
-                    if 'directory' in option[0]:
-                        mame_ini[option[0].strip()] = option[1].replace('$HOME', home_dir).strip()
-    except OSError:
-        return mame_ini
-    return mame_ini
-
-
-def resolve_mame_paths(mame_ini, mame_dir):
-    """Resolve mame.ini path/directory options against the MAME directory.
-
-    ``path`` options are semicolon-separated lists, ``directory`` options are
-    single values. Absolute entries are kept as they are (os.path.join
-    semantics), matching the cwd (mame_dir) MAME is launched with.
-    Environment variables and ``~`` are expanded first, like MAME does
-    (the mame.ini of some distributions uses ``$HOME/.mame/...``).
-    """
-
-    def resolve(entry):
-        return os.path.join(
-            mame_dir, os.path.expanduser(os.path.expandvars(entry)))
-
-    resolved = {}
-    for key, value in mame_ini.items():
-        if isinstance(value, list):
-            resolved[key] = [resolve(entry) for entry in value]
-        elif 'directory' in key:
-            resolved[key] = resolve(value)
-        else:
-            resolved[key] = value
-    return resolved
 
 
 class Emulation:
@@ -117,7 +64,7 @@ class Emulation:
         self.nonmame = nonmame if nonmame is not None else {}
         self.terminal = terminal
 
-        self.mame_ini = self._load_mame_ini(mame_ini_file, mame_dir)
+        self.mame_ini = load_mame_options(mame_ini_file, mame_dir)
 
         self.launch_preparer = LaunchPreparer(
             mame_exe=mame_exe,
@@ -136,19 +83,6 @@ class Emulation:
             dat_db=dat_db,
         )
 
-    @staticmethod
-    def _load_mame_ini(mame_ini_file, mame_dir):
-        """Return mame.ini parsed with its paths resolved, ``{}`` without a file.
-
-        ``hashpath`` defaults to ``hash`` in the MAME working directory, like
-        MAME's own default.
-        """
-        if not mame_ini_file:
-            return {}
-        options = resolve_mame_paths(parse_mame_ini(mame_ini_file), mame_dir)
-        options.setdefault('hashpath', [os.path.join(mame_dir, 'hash')])
-        return options
-
     def apply_settings(self, temp_dir, mame_ini_file, mame_dir, mame_exe, chdman_exe,  # noqa: PLR0913 - one parameter per emulator setting
                        nonmame, terminal, rom_cache=False, cache_layout=None):
         """Take over changed settings without recreating the instance.
@@ -162,7 +96,7 @@ class Emulation:
         self.chdman_exe = chdman_exe
         self.nonmame = nonmame if nonmame is not None else {}
         self.terminal = terminal
-        self.mame_ini = self._load_mame_ini(mame_ini_file, mame_dir)
+        self.mame_ini = load_mame_options(mame_ini_file, mame_dir)
 
         preparer = self.launch_preparer
         preparer.mame_exe = mame_exe
@@ -181,7 +115,7 @@ class Emulation:
 
     @property
     def state_directory(self):
-        return state_directory(self.mame_ini, self.mame_dir)
+        return self.mame_ini.get('state_directory', '')
 
     @property
     def rom_paths(self):

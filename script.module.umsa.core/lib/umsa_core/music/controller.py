@@ -18,10 +18,10 @@ from typing import Any, Callable
 from zipfile import BadZipFile
 
 from umsa_core import calculate_playback_plan, parse_vgm_header
-from umsa_core.emulation import parse_mame_ini, resolve_mame_paths
 from umsa_core.emurun import EmuRun
 from umsa_core.game_repository import random_sid_batch
 from umsa_core.logging import log
+from umsa_core.mame_ini import load_mame_options
 from umsa_core.music.favorites import (
     NOTICE_FAVORITE_ADDED,
     NOTICE_FAVORITE_REMOVED,
@@ -150,14 +150,14 @@ def vgm_playback_settings(settings, platform: str = sys.platform,
     """Return the keyword arguments of ``VgmPlayback.apply_settings`` for ``SharedSettings``.
 
     MAME is resolved like for a game launch; the ROM folders come from the
-    ``rompath`` of its mame.ini (none without an ini).
+    ``rompath`` of its mame.ini (MAME's default ``roms`` without one).
     """
 
     mame_exe = resolve_mame_exe(settings.mame_exe, platform=platform)
     mame_ini, mame_dir = resolve_mame_setup(
         mame_exe, settings.mame_ini, settings.mame_working_dir, platform=platform,
         home=os.path.expanduser("~") if home is None else home)
-    options = resolve_mame_paths(parse_mame_ini(mame_ini), mame_dir) if mame_ini else {}
+    options = load_mame_options(mame_ini, mame_dir)
     return {
         'mame_exe': mame_exe, 'mame_dir': mame_dir, 'vgmplay_exe': settings.vgmplay_exe,
         'rom_paths': options.get('rompath', []),

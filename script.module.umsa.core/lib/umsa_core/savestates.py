@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from .logging import log
 
 STATE_EXTENSION = '.sta'
-DEFAULT_STATE_DIRECTORY = 'sta'
 
 
 @dataclass(frozen=True)
@@ -21,17 +20,6 @@ class SaveState:
     slot: str
     path: str
     mtime: float
-
-
-def state_directory(mame_ini, mame_dir):
-    """Return the MAME state directory: mame.ini value, else ``<mame_dir>/sta``.
-
-    ``mame_ini`` holds already resolved paths
-    (:func:`umsa_core.emulation.resolve_mame_paths`).
-    """
-
-    return (mame_ini.get('state_directory')
-            or os.path.join(mame_dir, DEFAULT_STATE_DIRECTORY))
 
 
 def state_subdir(actset, args):
