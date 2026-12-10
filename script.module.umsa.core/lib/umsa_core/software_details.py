@@ -437,7 +437,7 @@ class SoftwareDetails:
         return [diff_machines[key]['setlist']
                 for key in sorted(diff_machines, key=machine_order)]
 
-    def get_all_for_software(self, software_id, set_id=None, regions=None):  # noqa: PLR0912 - one branch per grouping case
+    def get_all_for_software(self, software_id, set_id=None, regions=None):
         """Return all sets of a software and of software with the same name.
 
         Software with the same name is another game. Returns
@@ -452,8 +452,20 @@ class SoftwareDetails:
         point to ``set_id`` when it is one of the sets (search result), else
         to the latest played set, else to the best set of the first machine
         with a set in one of the preferred ``regions`` (default: the
-        preferences of this object), else of the first machine.
+        preferences of this object), else of the first machine. A software
+        id without sets (unknown, e.g. after a umsa.db update) gives
+        ``([], 0, 0, {}, {})``.
         """
+
+        own_sets = self._games.get_sets_for_software(software_id)
+        if not own_sets:
+            log(f"UMSA database: get_all_for_software: software {software_id} has no sets",
+                level='debug')
+            return [], 0, 0, {}, {}
+        return self._collect_all(software_id, own_sets, set_id, regions)
+
+    def _collect_all(self, software_id, own_sets, set_id, regions):  # noqa: PLR0912 - one branch per grouping case
+        """Return the result of :meth:`get_all_for_software` for a software with sets."""
 
         order = preference_order(
             self._region_preferences if regions is None else regions)
@@ -467,7 +479,7 @@ class SoftwareDetails:
         repo = self._games
 
         # One entry per software, the requested one first: (software id, sets).
-        all_sets.append((software_id, repo.get_sets_for_software(software_id)))
+        all_sets.append((software_id, own_sets))
 
         software_name = repo.get_software_name(software_id)
         for other_id in repo.get_software_ids_for_name(software_name):
@@ -499,7 +511,7 @@ class SoftwareDetails:
                 resulting_machine = ''
                 last_played = status_dict(status_rows.get(machine['id']))
 
-                if machine['system_id'] == 270257: # mame
+                if machine['swl'] == 'mame':
                     # Arcade sets are grouped by their parent.
                     resulting_machine = machine['cloneof_id'] or machine['id']
                     system_ref = resulting_machine
@@ -521,8 +533,9 @@ class SoftwareDetails:
                         machine_label = best_machine['label2']
                     else:
                         if machine['system_id'] not in machine_names:
+                            # A list without a system gives an empty machine.
                             machine_names[machine['system_id']] = (
-                                repo.get_machine_name(machine['system_id']))
+                                repo.get_machine_name(machine['system_id']) or ('', ''))
                         machine_name, machine_label = (
                             machine_names[machine['system_id']])
                     # Driver of the machine the set runs on, else of the

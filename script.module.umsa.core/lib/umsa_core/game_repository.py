@@ -131,11 +131,11 @@ class GameRepository:
         finally:
             cursor.close()
 
-    def get_machine_name(self, machine_id) -> tuple:
-        """Return the ``(name, gamename)`` tuple of a set id.
+    def get_machine_name(self, machine_id) -> tuple | None:
+        """Return the ``(name, gamename)`` tuple of a set id, ``None`` when no set has it.
 
-        Raises:
-            TypeError: If the id matches no set.
+        ``None`` also for ``machine_id`` ``None``: some software lists have
+        no system (``swl.system_id IS NULL``).
         """
         cursor = self._conn.cursor()
         try:
@@ -143,7 +143,7 @@ class GameRepository:
                 "SELECT name, gamename FROM sets WHERE id = ?", (machine_id,)
             )
             machine = cursor.fetchone()
-            return machine[0], machine[1]
+            return (machine[0], machine[1]) if machine else None
         finally:
             cursor.close()
 

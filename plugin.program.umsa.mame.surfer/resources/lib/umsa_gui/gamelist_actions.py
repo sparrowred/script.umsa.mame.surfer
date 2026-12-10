@@ -212,7 +212,8 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
         ctx.run_emulator(ctx.services.ggdb.emulators.get_emulator(emu_conn_id=list_id))
     elif kind == KIND_MACHINES:
         ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
-        machine_name, machine_label = ctx.services.ggdb.games.get_machine_name(list_id)
+        machine_name, machine_label = (
+            ctx.services.ggdb.games.get_machine_name(list_id) or ('', ''))
         # save machine for set in self.info
         ctx.software.actset['machine_name'] = machine_name
         ctx.software.actset['machine_label'] = machine_label

@@ -165,8 +165,8 @@ class ArtworkQueries:
         ).fetchone()
         end_result.update(art_info)
         games = GameRepository(self._get_connection())
-        end_result.update(
-            {'machine_name': games.get_machine_name(end_result['swl_system_id'])[0]})
+        machine_row = games.get_machine_name(end_result['swl_system_id'])
+        end_result.update({'machine_name': machine_row[0] if machine_row else ''})
 
         if 'snap' in art_types or 'titles' in art_types:
             machine = rand_art['id'] if end_result['swl_name'] == 'mame' else end_result['swl_system_id']
@@ -174,7 +174,8 @@ class ArtworkQueries:
                 "SELECT display_rotation, display_type \
                 FROM sets WHERE id = ?", (machine,)
             ).fetchone()
-            end_result.update(art_displayinfo)
+            # A list without a system has no machine to read the display from.
+            end_result.update(art_displayinfo or {'display_rotation': 0, 'display_type': ''})
         else:
             end_result.update({'display_rotation': 0, 'display_type': ''})
 
