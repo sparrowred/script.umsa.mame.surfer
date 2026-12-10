@@ -18,7 +18,8 @@ def create_artwork_tables(db_cursor: sqlite3.Cursor) -> None:
     """Create artwork tables and indexes if they do not exist.
 
     ``art_scan_unit.dir_mtime`` (mtime of the unit directory at its last
-    successful scan) is added to older databases by ``ALTER TABLE``.
+    successful scan) and ``umsa_stamp`` (identity of umsa.db at that scan)
+    are added to older databases by ``ALTER TABLE``.
     """
 
     db_cursor.execute(
@@ -59,13 +60,16 @@ def create_artwork_tables(db_cursor: sqlite3.Cursor) -> None:
             last_error   TEXT,
             updated_at   TEXT,
             dir_mtime    REAL,
+            umsa_stamp   TEXT,
             PRIMARY KEY (source, root_key, scan_unit)
         )
         """
     )
     db_cursor.execute("PRAGMA table_info(art_scan_unit)")
-    if "dir_mtime" not in {row[1] for row in db_cursor.fetchall()}:
-        db_cursor.execute("ALTER TABLE art_scan_unit ADD COLUMN dir_mtime REAL")
+    columns = {row[1] for row in db_cursor.fetchall()}
+    for column, kind in (("dir_mtime", "REAL"), ("umsa_stamp", "TEXT")):
+        if column not in columns:
+            db_cursor.execute(f"ALTER TABLE art_scan_unit ADD COLUMN {column} {kind}")
 
 
 class ArtworkRepository:
@@ -219,19 +223,19 @@ class ArtworkRepository:
 
     def get_scan_unit_state(
         self, source: str, root_key: str, scan_unit: str
-    ) -> tuple[str | None, float | None]:
-        """Return ``(status, dir_mtime)`` of a scan unit, ``(None, None)`` if unknown."""
+    ) -> tuple[str | None, float | None, str | None]:
+        """Return ``(status, dir_mtime, umsa_stamp)`` of a scan unit, ``(None, None, None)`` if unknown."""
         cursor = self._conn.cursor()
         try:
             cursor.execute(
-                f"SELECT status, dir_mtime FROM {self._qt('art_scan_unit')} "
+                f"SELECT status, dir_mtime, umsa_stamp FROM {self._qt('art_scan_unit')} "
                 f"WHERE source=? AND root_key=? AND scan_unit=?",
                 (source, root_key, scan_unit),
             )
             row = cursor.fetchone()
             if row is None:
-                return None, None
-            return row["status"], row["dir_mtime"]
+                return None, None, None
+            return row["status"], row["dir_mtime"], row["umsa_stamp"]
         finally:
             cursor.close()
 
@@ -462,11 +466,14 @@ class ArtworkRepository:
         scan_unit: str,
         artwork_rows: Iterable[tuple],
         dir_mtime: float | None = None,
+        umsa_stamp: str | None = None,
     ) -> None:
         """Replace the artwork rows of a scan unit and mark it done, in one savepoint.
 
         ``dir_mtime`` is the mtime of the unit directory taken before it was
-        listed; the scanner skips the unit later only while it still matches.
+        listed, ``umsa_stamp`` the identity of the umsa.db the files were
+        matched against; the scanner skips the unit later only while both
+        still match.
         On error the previous rows and unit state are kept.
         """
         # Materialise the replacement before the savepoint: nothing is written
@@ -489,7 +496,7 @@ class ArtworkRepository:
                 )
             cursor.execute(
                 f"INSERT OR REPLACE INTO {self._qt('art_scan_unit')} "
-                "(source,root_key,scan_unit,status,updated_at,dir_mtime) "
-                "VALUES (?,?,?,?,datetime('now'),?)",
-                (source, root_key, scan_unit, "done", dir_mtime),
+                "(source,root_key,scan_unit,status,updated_at,dir_mtime,umsa_stamp) "
+                "VALUES (?,?,?,?,datetime('now'),?,?)",
+                (source, root_key, scan_unit, "done", dir_mtime, umsa_stamp),
             )

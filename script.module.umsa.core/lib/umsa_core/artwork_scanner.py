@@ -165,6 +165,16 @@ def _is_dir(entry):
         return False, exc
 
 
+def _umsa_stamp(path):
+    """Return ``"<size>:<mtime_ns>"`` of umsa.db, ``None`` when it cannot be read."""
+
+    try:
+        status = os.stat(path)
+    except (OSError, ValueError):
+        return None
+    return f"{status.st_size}:{status.st_mtime_ns}"
+
+
 class ArtworkScanner:
     """Discover and inventory artwork roots into the artwork database.
 
@@ -304,7 +314,8 @@ class ArtworkScanner:
             source: Optional source name; by default the first root is
                 ``progettosnaps`` and later roots are ``own_artwork``.
             only_types: Optional set of artwork types to scan.
-            resume: Skip completed units whose directory mtime is unchanged.
+            resume: Skip completed units whose directory mtime and umsa.db
+                (size and mtime) are unchanged.
             cancel_event: Optional event that cancels the scan.
 
         Returns:
@@ -393,6 +404,7 @@ class _ArtworkScanRun:
         self._dbc = None
         self._gdbc = None
         self._repo = None
+        self._umsa_stamp = None
         self._started_at = time.monotonic()
         self._log_written = False
 
@@ -450,6 +462,7 @@ class _ArtworkScanRun:
         self._dbc = self._db_conn.cursor()
         self._gdb = connect_sqlite_readonly(db_paths.umsa_db)
         self._gdbc = self._gdb.cursor()
+        self._umsa_stamp = _umsa_stamp(db_paths.umsa_db)
         self._scanner._initialize_tables(self._dbc)
         self._db_conn.commit()
         self._repo = ArtworkRepository(self._db_conn)
@@ -718,9 +731,11 @@ class _ArtworkScanRun:
             unit_path = os.path.join(root_path, relative)
             dir_mtime = self._scanner._unit_mtime(unit_path)
             if self._resume and dir_mtime is not None:
-                status, done_mtime = self._repo.get_scan_unit_state(
+                status, done_mtime, done_stamp = self._repo.get_scan_unit_state(
                     source, root_key, relative)
-                if status == 'done' and done_mtime == dir_mtime:
+                # a new umsa.db can know sets whose files were skipped before
+                if (status == 'done' and done_mtime == dir_mtime
+                        and done_stamp == self._umsa_stamp):
                     self._summary['skipped'] += 1
                     self._report(
                         self._unit_percent(index, 1),
@@ -779,7 +794,7 @@ class _ArtworkScanRun:
             try:
                 self._repo.replace_scan_unit(
                     source, root_key, relative, matched_rows,
-                    dir_mtime=dir_mtime)
+                    dir_mtime=dir_mtime, umsa_stamp=self._umsa_stamp)
             except Exception as exc:  # noqa: BLE001 - failure is logged and scan continues
                 self._errors += 1
                 log(f"UMSA artwork scan: unit '{relative}' failed: {exc}",
