@@ -1,7 +1,9 @@
 """eXoDOS image phase: the ``Images/MS-DOS`` tree, unpacked or inside the metadata zip.
 
 One scan unit per image category. Region sub-folders need no handling: the
-category is the first path component, the name is the basename.
+category is the first path component, the name is the basename. A Box - Front
+identical to a title screenshot is dropped; unpacked files are compared by
+size first and read only on an equal size.
 """
 
 from __future__ import annotations
@@ -63,16 +65,59 @@ def _observed_categories(inventory) -> set:
     return observed
 
 
-def _identity(item, root):
-    """Return ``(crc32, size)`` of an image: from the zip directory or the file."""
+def _file_size(path) -> int:
+    """Return the size of a file (one ``stat``, nothing is read)."""
+
+    return os.stat(path).st_size
+
+
+def _size(item, root) -> int:
+    """Return the size of an image: from the inventory or a ``stat``."""
+
+    if item.size is not None:
+        return item.size
+    return _file_size(os.path.join(root, item.stored_path))
+
+
+def _crc(item, root) -> int:
+    """Return the CRC32 of an image: from the zip directory or by reading the file."""
 
     if item.crc is not None:
-        return item.crc, item.size
-    return file_crc32_and_size(os.path.join(root, item.stored_path))
+        return item.crc
+    return file_crc32_and_size(os.path.join(root, item.stored_path))[0]
+
+
+class _TitleIdentities:
+    """The title screenshots by size; their CRC is read only for a Box - Front of equal size.
+
+    Every file is read at most once. ``OSError`` of a late read reaches the caller.
+    """
+
+    def __init__(self, root=""):
+        self._root = root
+        self._by_size: dict = {}
+        self._crcs: dict = {}
+
+    def add(self, item) -> None:
+        """Add a title screenshot (``OSError`` when its size cannot be read)."""
+
+        self._by_size.setdefault(_size(item, self._root), []).append(item)
+
+    def contains(self, item) -> bool:
+        """Return whether ``item`` has the size and CRC of a title screenshot."""
+
+        size = _size(item, self._root)
+        titles = self._by_size.get(size)
+        if not titles:
+            return False
+        crcs = self._crcs.get(size)
+        if crcs is None:
+            crcs = self._crcs[size] = {_crc(title, self._root) for title in titles}
+        return _crc(item, self._root) in crcs
 
 
 def _title_identities(inventory, root, result, report, is_cancelled):
-    """Return the identities of every title screenshot, or ``None`` when stopped.
+    """Return the sizes of every title screenshot, or ``None`` when stopped.
 
     ``None`` means cancelled (``result.aborted``) or unreadable (``result.errors``);
     nothing may be replaced then.
@@ -83,14 +128,14 @@ def _title_identities(inventory, root, result, report, is_cancelled):
         if _is_image(item) and _category(item) == TITLE_CATEGORY]
     total = len(titles)
     report(0, f"check title screenshots... (0/{total})")
-    identities = set()
+    identities = _TitleIdentities(root)
     for count, item in enumerate(titles, 1):
         if is_cancelled():
             result.aborted = True
             result.state = STATE_CANCELLED
             return None
         try:
-            identities.add(_identity(item, root))
+            identities.add(item)
         except OSError as exc:
             result.errors += 1
             log(f"UMSA exodos images: cannot read title screenshot "
@@ -125,7 +170,7 @@ class _RowCollector:
     identity cannot be read is recorded as failed and leaves no rows.
     """
 
-    def __init__(self, observed, titles, index, root, root_key, writer):
+    def __init__(self, observed, titles, index, root_key, writer):
         self.rows = {category: [] for category in observed}
         self.failed = set()
         self.unmatched = Counter()
@@ -133,7 +178,6 @@ class _RowCollector:
         self.other_extensions = Counter()
         self._titles = titles
         self._index = index
-        self._root = root
         self._root_key = root_key
         self._writer = writer
 
@@ -157,8 +201,7 @@ class _RowCollector:
             counter[_name_of(item)] += 1
             return
         try:
-            if category == BOX_FRONT_CATEGORY and (
-                    _identity(item, self._root) in self._titles):
+            if category == BOX_FRONT_CATEGORY and self._titles.contains(item):
                 return
         except OSError as exc:
             self.failed.add(category)
@@ -252,10 +295,10 @@ def scan_images(root, index, art_repo, root_key, report, is_cancelled):
         if titles is None:
             return result
     else:
-        titles = set()
+        titles = _TitleIdentities()
         report(20, "check title screenshots... (skipped: no Box - Front images)")
 
-    collector = _RowCollector(observed, titles, index, root, root_key, writer)
+    collector = _RowCollector(observed, titles, index, root_key, writer)
     total = len(inventory.files)
     report(20, f"indexing exodos images... (0/{total} files)")
     for count, item in enumerate(inventory.files, 1):
