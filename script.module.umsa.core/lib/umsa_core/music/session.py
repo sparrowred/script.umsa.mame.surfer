@@ -125,6 +125,7 @@ class MusicSession:
         self._single = False
         self._advancing = False
         self._ended_naturally = False
+        self._start_failed = False
         self._queued = None
 
     @property
@@ -151,6 +152,12 @@ class MusicSession:
         """Return whether the last ``on_end`` came from a tune that ended on its own."""
 
         return self._ended_naturally
+
+    @property
+    def start_failed(self):
+        """Return whether the last tune did not start playing within the start timeout."""
+
+        return self._start_failed
 
     def start(self, collection, tune, max_seconds, on_info, on_end, single=False):
         """Play ``collection`` from the 1-based ``tune`` on and start the ticker.
@@ -206,6 +213,7 @@ class MusicSession:
             self._token += 1
             on_end = self._take_end()
             self._ended_naturally = False
+            self._start_failed = False
             backend = self._backend
         try:
             backend.stop()
@@ -297,6 +305,7 @@ class MusicSession:
         """Ticker thread: show the info and stop the tune at its length."""
 
         ended = False
+        started = None
         try:
             started = self._wait_for_start(token, run)
             if started:
@@ -304,13 +313,14 @@ class MusicSession:
         except Exception as error:  # noqa: BLE001 - a ticker thread must end quietly, logged
             log(f"UMSA music: music ticker failed: {error}", level='error')
         finally:
-            self._finish(token, run, ended)
+            self._finish(token, run, ended, failed=started is False)
 
-    def _finish(self, token, run, ended):
+    def _finish(self, token, run, ended, failed=False):
         """End the tune of ``token`` and call its ``on_end``.
 
         A log note for a failed player and the reaping of stopped processes
-        come first. ``ended`` says that the tune ended on its own.
+        come first. ``ended`` says that the tune ended on its own, ``failed``
+        that it never started to play.
         """
 
         with self._lock:
@@ -319,6 +329,7 @@ class MusicSession:
             if current:
                 on_end = self._take_end()
                 self._ended_naturally = ended
+                self._start_failed = failed
         try:
             note = run.backend.exit_note() if current else ''
             if note:

@@ -58,6 +58,9 @@ class VgmPlayback:
         self.vgmplay_exe = vgmplay_exe
         # Called with the exception when a VGM worker fails (GUI notification).
         self.on_vgm_error: Callable[[BaseException], Any] | None = None
+        # Whether the last playback failed (MAME broke before vgmplay.lua
+        # connected, a timeout, an error); set before the stopped callback runs.
+        self.last_failed = False
         self._emurun = EmuRun()
         # The last started MAME; _vgm_process is the running one that the
         # stop paths end and that the worker clears when it is done.
@@ -304,32 +307,10 @@ class VgmPlayback:
         port = self.vgm_socket.bound_port
         port_str = str(port) if port is not None else None
         self.player.prepare_vgm_run(self._emurun, vgm, sec2run, intro, plan, info, port_str)
+        ok = False
         try:
-            if self._vgm_stop.is_set():
-                # Stopped while the track was prepared: do not start MAME.
-                return True
-            self._start_process()
-            process = self._vgm_process = self.process
-            if self._vgm_stop.is_set():
-                # stop_vgm() ran before the process existed.
-                self._end_vgm_process('terminate')
-            connected = self._accept_vgm_conn()
-            if connected:
-                self.player.start_info_ticker()
-            if process:
-                my_rc, timed_out = self._wait_vgm_process(process, connected)
-                log(f'UMSA Emu: MAME vgmplay returncode = {my_rc}', level='debug')
-                if timed_out:
-                    return False
-                if not connected and my_rc != 0 and not self._vgm_stop.is_set():
-                    log(
-                        f'UMSA Emu: MAME vgmplay failed before the Lua script '
-                        f'connected (returncode {my_rc})', level='warning')
-                    return False
-            else:
-                log(f'UMSA Emu: MAME vgmplay has not returned a process: {self._start_process}',
-                    level='debug')
-            return True
+            ok = self._run_vgm_process()
+            return ok
         except Exception as error:  # noqa: BLE001 - a worker must not die silently
             self._report_vgm_error(error)
             return False
@@ -338,8 +319,38 @@ class VgmPlayback:
             self.player.stop_info_ticker()
             self.playvgm = False
             self._close_vgm_sockets()
+            self.last_failed = not ok
             if info:
                 self.player._notify_vgm_stopped()
+
+    def _run_vgm_process(self) -> bool:
+        """Start MAME for the prepared track and wait for its end; the result of :meth:`play_vgm_thread`."""
+
+        if self._vgm_stop.is_set():
+            # Stopped while the track was prepared: do not start MAME.
+            return True
+        self._start_process()
+        process = self._vgm_process = self.process
+        if self._vgm_stop.is_set():
+            # stop_vgm() ran before the process existed.
+            self._end_vgm_process('terminate')
+        connected = self._accept_vgm_conn()
+        if connected:
+            self.player.start_info_ticker()
+        if process:
+            my_rc, timed_out = self._wait_vgm_process(process, connected)
+            log(f'UMSA Emu: MAME vgmplay returncode = {my_rc}', level='debug')
+            if timed_out:
+                return False
+            if not connected and my_rc != 0 and not self._vgm_stop.is_set():
+                log(
+                    f'UMSA Emu: MAME vgmplay failed before the Lua script '
+                    f'connected (returncode {my_rc})', level='warning')
+                return False
+        else:
+            log(f'UMSA Emu: MAME vgmplay has not returned a process: {self._start_process}',
+                level='debug')
+        return True
 
     def _report_vgm_error(self, error: BaseException) -> None:
         """Log a failed VGM playback and hand it to ``on_vgm_error``."""

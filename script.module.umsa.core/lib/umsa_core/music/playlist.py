@@ -211,6 +211,8 @@ class MusicPlaylist:
         self._start_filter = None
         self._active = False
         self._generation = 0
+        # titles in a row that failed to play (MAME broke, a start timeout)
+        self._play_failures = 0
         self._kind = None
         self._track = None
         self._starting = False
@@ -287,6 +289,7 @@ class MusicPlaylist:
         with self._lock:
             self._generation += 1
             generation = self._generation
+            self._play_failures = 0
             self._active = True
             self._clear_playlist_locked()
             self._menu_kinds = selected
@@ -395,7 +398,8 @@ class MusicPlaylist:
         """Hook for the end of a VGM playback: go on with the playlist, else clear the info.
 
         Chained in front of the music info reset as the ``vgm_stopped_callback``
-        of Core. It runs in the VGM worker thread, once per playback.
+        of Core. It runs in the VGM worker thread, once per playback. A failed
+        playback counts towards ``MAX_FAILURES``.
         """
 
         self._hide_info()
@@ -407,7 +411,7 @@ class MusicPlaylist:
         if self._vgm.vgm_stop_requested:
             self._end(generation)
         else:
-            self._spawn(self._advance_playlist, generation)
+            self._after_title(generation, self._vgm.last_failed)
 
     # -- starting ---------------------------------------------------------
 
@@ -937,7 +941,10 @@ class MusicPlaylist:
         return f"{candidate['name']}:{number:03d}", title, plan, info
 
     def _session_ended(self, generation):
-        """End of a tune in the session (ticker thread or stop): go on or end the playlist."""
+        """End of a tune in the session (ticker thread or stop): go on or end the playlist.
+
+        A tune that did not start counts towards ``MAX_FAILURES``.
+        """
 
         self._hide_info()
         sid = self._session()
@@ -945,10 +952,25 @@ class MusicPlaylist:
             if generation != self._generation or not self._active:
                 return
             self._kind = None
-        if sid.ended_naturally:
-            self._spawn(self._advance_playlist, generation)
+        if sid.start_failed or sid.ended_naturally:
+            self._after_title(generation, sid.start_failed)
         else:
             self._end(generation)
+
+    def _after_title(self, generation, failed):
+        """Go on with the next title; end with a notice after ``MAX_FAILURES`` failed in a row."""
+
+        with self._lock:
+            if generation != self._generation:
+                return
+            self._play_failures = self._play_failures + 1 if failed else 0
+            failures = self._play_failures
+        if failed:
+            log(f"UMSA music: random title failed to play ({failures} in a row)", level='warning')
+        if failures >= MAX_FAILURES:
+            self._fail(generation)
+        else:
+            self._spawn(self._advance_playlist, generation)
 
     # -- the end ----------------------------------------------------------
 

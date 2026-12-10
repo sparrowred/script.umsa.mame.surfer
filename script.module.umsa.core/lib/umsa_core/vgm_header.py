@@ -309,6 +309,17 @@ def mame_seconds_to_run(seconds: float) -> int:
     return max(1, math.ceil(seconds))
 
 
+def _loop_length(header: VGMHeader) -> float:
+    """Return the loop length in seconds, from the samples when the header has them.
+
+    ``loop_seconds`` is rounded to 10 ms: a loop under 5 ms gives ``0.0``.
+    """
+
+    if header.sample_rate and header.loop_samples > 0:
+        return header.loop_samples / header.sample_rate
+    return header.loop_seconds
+
+
 def calculate_playback_plan(header: VGMHeader, max_seconds: int = MAX_PLAYBACK_SECONDS) -> PlaybackPlan:
     """Return the playback plan of a header, capped at ``max_seconds``.
 
@@ -342,9 +353,10 @@ def calculate_playback_plan(header: VGMHeader, max_seconds: int = MAX_PLAYBACK_S
             fade_out=natural > max_seconds,
         )
 
+    loop_s = _loop_length(header)
     if header.loop_only:
         reps = 1
-        duration = min(header.loop_seconds * reps, max_seconds)
+        duration = min(loop_s * reps, max_seconds)
         return PlaybackPlan(
             seconds_to_run=duration,
             loop_repetitions=reps,
@@ -354,9 +366,9 @@ def calculate_playback_plan(header: VGMHeader, max_seconds: int = MAX_PLAYBACK_S
             header=header
         )
 
-    target = header.intro_seconds + header.loop_seconds * 3
+    target = header.intro_seconds + loop_s * 3
     duration = min(target, max_seconds)
-    reps = max(1, int((duration - header.intro_seconds) / header.loop_seconds))
+    reps = max(1, int((duration - header.intro_seconds) / loop_s)) if loop_s > 0 else 1
     return PlaybackPlan(
         seconds_to_run=duration,
         loop_repetitions=reps,
