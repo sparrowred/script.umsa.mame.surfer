@@ -8,6 +8,8 @@ from __future__ import annotations
 import os
 import re
 import zipfile
+import zlib
+from contextlib import contextmanager
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlparse
 
@@ -123,6 +125,21 @@ def _decode(data: bytes, truncated: bool = False) -> str:
         return data.decode('cp437')
 
 
+@contextmanager
+def damaged_member_as_bad_zip(member):
+    """Raise ``zipfile.BadZipFile`` for the errors of a damaged member read in the block.
+
+    ``zipfile`` raises ``zlib.error`` for a corrupt deflate stream,
+    ``EOFError`` for a truncated one, ``RuntimeError`` for an encrypted
+    member and ``NotImplementedError`` for an unknown compression method.
+    """
+
+    try:
+        yield
+    except (zlib.error, EOFError, RuntimeError, NotImplementedError) as error:
+        raise zipfile.BadZipFile(f"damaged member {member}: {error}") from error
+
+
 def read_text(path: str | None = None, archive: str | None = None,
               member: str | None = None, limit: int = 1_000_000) -> str:
     """Return the text of a file or of an archive member (nothing is extracted).
@@ -141,13 +158,15 @@ def read_text(path: str | None = None, archive: str | None = None,
         ValueError: Neither ``path`` nor ``archive`` and ``member`` are given.
         OSError: The file or archive cannot be read.
         KeyError: ``member`` is not in ``archive``.
-        zipfile.BadZipFile: ``archive`` is not a valid ZIP file.
+        zipfile.BadZipFile: ``archive`` is not a valid ZIP file or
+            ``member`` is damaged.
     """
 
     if archive is not None:
         if member is None:
             raise ValueError("member is required with archive")
-        with zipfile.ZipFile(archive) as zip_file, zip_file.open(member) as handle:
+        with zipfile.ZipFile(archive) as zip_file, damaged_member_as_bad_zip(member), \
+                zip_file.open(member) as handle:
             data = handle.read(limit + 1)
         name = member
     else:

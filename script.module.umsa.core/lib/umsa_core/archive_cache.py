@@ -20,6 +20,7 @@ import zipfile
 from collections import OrderedDict, deque
 
 from .logging import log
+from .media_files import damaged_member_as_bad_zip
 
 PART_SUFFIX = ".part"
 
@@ -121,7 +122,7 @@ class ArchiveCache:
         Raises:
             OSError: The archive or the cache folder cannot be used.
             KeyError: The member is not in the archive.
-            zipfile.BadZipFile: The archive is damaged.
+            zipfile.BadZipFile: The archive or the member is damaged.
         """
 
         return self._extract(archive_path, member, background=False)
@@ -446,9 +447,14 @@ def _open_archive(archives, archive_path, key):
 
 
 def _copy_member(archive, member, part) -> None:
-    """Write ``member`` of the open ``archive`` to the file ``part``."""
+    """Write ``member`` of the open ``archive`` to the file ``part``.
 
-    with archive.open(member) as source, open(part, "wb") as destination:
+    Raises:
+        zipfile.BadZipFile: The member is damaged.
+    """
+
+    with damaged_member_as_bad_zip(member), archive.open(member) as source, \
+            open(part, "wb") as destination:
         shutil.copyfileobj(source, destination)
 
 
