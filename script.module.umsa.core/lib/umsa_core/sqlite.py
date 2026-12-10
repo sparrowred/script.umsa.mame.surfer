@@ -11,6 +11,8 @@ from os import PathLike
 from typing import Any, Callable, Optional, Union
 from urllib.request import pathname2url
 
+from .logging import log
+
 DatabasePath = Union[str, PathLike]
 RowFactory = Optional[Callable[..., Any]]
 
@@ -71,6 +73,50 @@ def require_row_connection(connection: sqlite3.Connection, owner: str) -> None:
         )
 
 
+def commit_or_rollback(connection: sqlite3.Connection) -> None:
+    """Commit ``connection``; when the commit fails, roll back and re-raise.
+
+    A failed commit (``SQLITE_BUSY`` while another connection reads) would
+    otherwise leave the write transaction open: later writes join it and are
+    never committed, and its lock blocks other readers.
+    """
+
+    try:
+        connection.commit()
+    except BaseException:
+        _rollback(connection)
+        raise
+
+
+def _rollback(connection: sqlite3.Connection) -> None:
+    """Roll back an open transaction; a failure is only logged (the caller re-raises its own error)."""
+
+    if not connection.in_transaction:
+        return
+    try:
+        connection.rollback()
+    except sqlite3.Error as error:
+        log(f"UMSA sqlite: rollback after a failed write failed: {error}", level="warning")
+
+
+def _undo_savepoint(connection, cursor, name, had_transaction):
+    """Roll back to savepoint ``name`` and release it; never raises.
+
+    Nothing runs when SQLite already rolled back the whole transaction
+    (disk full, I/O error), so the caller's original error is not hidden.
+    """
+
+    if not connection.in_transaction:
+        return
+    try:
+        cursor.execute(f"ROLLBACK TO {name}")
+        cursor.execute(f"RELEASE {name}")
+    except sqlite3.Error as error:
+        log(f"UMSA sqlite: rollback to savepoint {name} failed: {error}", level="warning")
+        if not had_transaction:
+            _rollback(connection)
+
+
 @contextmanager
 def write_savepoint(
     connection: sqlite3.Connection, name: str
@@ -82,7 +128,10 @@ def write_savepoint(
     ``in_transaction`` ``False``; a caller's outer transaction is never
     committed or rolled back. Any ``BaseException`` (also a ``SystemExit`` of
     a shutting-down Kodi) rolls back to the savepoint, releases it and
-    propagates. The cursor is always closed.
+    propagates. When the final ``RELEASE``/commit of a transaction this call
+    started fails (``SQLITE_BUSY``), the transaction is rolled back and the
+    error propagates, so the connection never stays in an open transaction.
+    The cursor is always closed.
 
     Raises:
         ValueError: If ``name`` is not a plain SQL identifier (nothing runs).
@@ -97,11 +146,17 @@ def write_savepoint(
         try:
             yield cursor
         except BaseException:
-            cursor.execute(f"ROLLBACK TO {name}")
-            cursor.execute(f"RELEASE {name}")
+            _undo_savepoint(connection, cursor, name, had_transaction)
             raise
-        cursor.execute(f"RELEASE {name}")
-        if not had_transaction:
-            connection.commit()
+        if had_transaction:
+            # Inside a caller's transaction RELEASE writes nothing to disk.
+            cursor.execute(f"RELEASE {name}")
+        else:
+            try:
+                cursor.execute(f"RELEASE {name}")
+            except BaseException:
+                _rollback(connection)
+                raise
+            commit_or_rollback(connection)
     finally:
         cursor.close()

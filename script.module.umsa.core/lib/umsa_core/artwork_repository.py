@@ -11,7 +11,7 @@ import sqlite3
 from collections.abc import Iterable
 from typing import Any
 
-from .sqlite import require_row_connection, write_savepoint
+from .sqlite import commit_or_rollback, require_row_connection, write_savepoint
 
 
 def create_artwork_tables(db_cursor: sqlite3.Cursor) -> None:
@@ -296,8 +296,8 @@ class ArtworkRepository:
 
         The ``running``/``error`` markers live outside the atomic artwork
         replacement so an interrupted scan can be found on resume. The commit
-        is issued only when this call opened the transaction; inside a caller
-        transaction the caller commits.
+        is issued only when this call opened the transaction (a failed commit
+        rolls back and raises); inside a caller transaction the caller commits.
         """
         if status == "error":
             statement = (
@@ -325,7 +325,7 @@ class ArtworkRepository:
             finally:
                 cursor.close()
         if not had_transaction:
-            conn.commit()
+            commit_or_rollback(conn)
 
     def set_scan_unit_running(
         self,
