@@ -191,21 +191,28 @@ class ArtworkScanner:
         self._stat = stat or os.stat
 
     @staticmethod
-    def _remove_vanished_units(repo, units, complete_roots, only_types):
+    def _remove_vanished_units(repo, units, complete_roots, only_types,
+                               unavailable_types=None):
         """Delete the records of units whose directory no longer exists.
 
         Only roots listed completely are cleaned up, and with ``only_types``
         only units of those types, so an unreadable root or a partial scan
-        never loses artwork. A failure is logged and leaves the records.
+        never loses artwork. ``unavailable_types`` maps ``(source, root_key)``
+        to the artwork types whose folder listed nothing while units of them
+        are stored; their units are kept. A failure is logged and leaves the
+        records.
         """
 
         found = {(src, rkey, urel) for src, rkey, _path, urel, _swl, _type in units}
+        unavailable_types = unavailable_types or {}
         for src, rkey in complete_roots:
+            keep = unavailable_types.get((src, rkey), ())
             try:
                 vanished = [
                     unit for unit in repo.list_scan_units(src, rkey)
                     if (src, rkey, unit) not in found
                     and (not only_types or unit.split('/', 1)[0] in only_types)
+                    and unit.split('/', 1)[0] not in keep
                 ]
                 if vanished:
                     removed = repo.delete_scan_units(src, rkey, vanished)
@@ -373,6 +380,7 @@ class _ArtworkScanRun:
         self._units = []
         self._complete_roots = []
         self._configured_roots = []
+        self._unavailable_types = {}
         self._errors = 0
         self._discovery_incomplete = False
         self._aborted = False
@@ -405,7 +413,7 @@ class _ArtworkScanRun:
             if not self._cancelled:
                 self._scanner._remove_vanished_units(
                     self._repo, self._units, self._complete_roots,
-                    self._only_types)
+                    self._only_types, self._unavailable_types)
                 self._scanner._remove_old_roots(
                     self._repo, self._configured_roots, self._complete_roots)
             return self._finish()
@@ -601,6 +609,39 @@ class _ArtworkScanRun:
 
         if self._errors == errors_before_root:
             self._complete_roots.append((source_name, root_key))
+            self._note_unavailable_types(path, source_name, root_key, art_types)
+
+    def _note_unavailable_types(self, path, source_name, root_key, art_types):
+        """Record the stored artwork types of a root that listed no unit this time.
+
+        A root without any relevant type folder, or a type folder without any
+        unit folder, counts as unavailable while units of it are stored, not
+        as "everything vanished": an unmounted share lists as an empty folder.
+        A type folder that is gone from a root that lists other types was
+        removed on purpose and is cleaned up.
+        """
+
+        try:
+            stored = self._repo.list_scan_units(source_name, root_key)
+        except sqlite3.Error as exc:
+            log(f"UMSA artwork scan: cannot read the stored units of root "
+                f"'{path}': {exc}; keeping them", level='warning')
+            self._complete_roots.remove((source_name, root_key))
+            return
+        discovered = {urel.split('/', 1)[0] for src, rkey, _path, urel, _swl, _type
+                      in self._units if (src, rkey) == (source_name, root_key)}
+        # An empty root keeps every stored type; otherwise only type folders that exist.
+        listed = [art_type for art_type in art_types if art_type != 'icons']
+        missing = sorted({
+            unit.split('/', 1)[0] for unit in stored
+            if unit.split('/', 1)[0] not in discovered
+            and (not listed or unit.split('/', 1)[0] in listed)
+            and (not self._only_types or unit.split('/', 1)[0] in self._only_types)})
+        if missing:
+            self._unavailable_types[(source_name, root_key)] = set(missing)
+            log(f"UMSA artwork scan: root '{path}' source '{source_name}' lists "
+                f"nothing for the stored type(s) {missing}; treating them as "
+                "unavailable, keeping their artwork", level='warning')
 
     def _discover_type(self, root_path, source_name, root_key, art_type):
         """Discover the software-list directories of one artwork type."""

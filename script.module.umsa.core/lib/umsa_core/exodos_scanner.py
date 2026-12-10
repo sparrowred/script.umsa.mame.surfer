@@ -1,9 +1,9 @@
 """eXoDOS scan: XML metadata into dat.db, then images and media into artwork.db.
 
 The metadata (dat rows, game mapping, source row) is published atomically after
-the XML was parsed; a missing root, set mapping or XML aborts before any
-change. Artwork is replaced per scan unit. The two databases are not atomic
-across each other. Every run that acquires the scan lock writes
+the XML was parsed; a missing root, an empty set mapping, a missing XML or an
+XML without a matched game aborts before any change. Artwork is replaced per
+scan unit. The two databases are not atomic across each other. Every run that acquires the scan lock writes
 ``exodosscan.log`` with its status and duration, including aborted runs. Uses
 its own connections.
 """
@@ -264,6 +264,11 @@ class _ScanRun:
                 level='error')
             self._abort()
             return False
+        if not self._sets:
+            log("UMSA exodos scan: no eXoDOS sets in the UMSA mapping; "
+                "aborting without changes", level='error')
+            self._abort()
+            return False
         return True
 
     def _parse_metadata(self):
@@ -341,9 +346,10 @@ class _ScanRun:
         conn.commit()
 
     def _publish_metadata(self):
-        """Publish the parsed games; return ``False`` when the scan was stopped.
+        """Publish the parsed games; return ``False`` when the scan stops here.
 
-        An empty result never wipes the stored metadata.
+        An empty result never wipes the stored metadata and aborts the scan,
+        so the artwork phases never run with an empty game index.
         """
 
         if self._stop_requested("before writing metadata"):
@@ -367,8 +373,11 @@ class _ScanRun:
             })
             self._published = True
         else:
-            log("UMSA exodos scan: no matched metadata, keeping existing "
-                "records", level='warning')
+            log("UMSA exodos scan: no game of the metadata matched an eXoDOS "
+                "set; aborting, existing records kept", level='error')
+            self.summary['matched'] = 0
+            self._abort()
+            return False
         self.summary['matched'] = len(games)
         self._report(percent=METADATA_PROGRESS_END, what='metadata complete')
         return True

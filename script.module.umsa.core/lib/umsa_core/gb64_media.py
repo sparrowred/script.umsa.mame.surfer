@@ -413,9 +413,22 @@ def _fail(result, message) -> None:
 
 
 def _scan_sids(root, index, games, root_key, ctx) -> bool:
-    """Replace the ``C64Music`` unit and store the song lengths; ``False`` when cancelled."""
+    """Replace the ``C64Music`` unit and store the song lengths; ``False`` when cancelled.
+
+    A missing or empty ``C64Music`` folder keeps a stored unit and its song
+    lengths (unavailable source).
+    """
 
     result, writer, dat_repo, report, is_cancelled, sid = ctx
+    try:
+        music = list_names(os.path.join(root, C64MUSIC_DIR))
+    except OSError as exc:
+        writer.record_error(SID_UNIT, exc)
+        return True
+    if not music and writer.keeps_unavailable(
+            lambda unit: unit == SID_UNIT, f"{C64MUSIC_DIR} ({'empty' if music is not None else 'missing'})"):
+        report(100, "SID scan skipped (C64Music unavailable)")
+        return True
     references = _sid_references(games)
     parents = {posixpath.dirname(path) for _set, path, _ref in references
                if path is not None}

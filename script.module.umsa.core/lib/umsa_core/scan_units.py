@@ -97,6 +97,30 @@ class UnitWriter:
 
         return self._repo.get_scan_unit_sets(self._source, self._root_key)
 
+    def keeps_unavailable(self, classify, what) -> bool:
+        """Return whether a source that lists nothing must be treated as unavailable.
+
+        ``True`` (and one warning) when a stored unit that ``classify``
+        recognizes has artwork rows: an unmounted share lists as an empty
+        folder, so the phase must neither replace nor clean up those units.
+        A failed read also gives ``True``.
+        """
+
+        try:
+            stored = self.stored_units()
+        except Exception as exc:  # noqa: BLE001 - when in doubt the stored units are kept
+            log(f"{self._label}: {what} lists nothing and the stored units cannot "
+                f"be read ({exc}); keeping them", level="warning")
+            return True
+        kept = [unit for unit, (_status, _mtime, set_ids) in stored.items()
+                if set_ids and classify(unit)]
+        if not kept:
+            return False
+        log(f"{self._label}: {what} lists nothing while {len(kept)} unit(s) with "
+            "artwork are stored; treating it as unavailable, keeping them",
+            level="warning")
+        return True
+
     def record_error(self, unit, exc) -> None:
         """Count a unit error, log it and mark the unit errored (best effort)."""
 

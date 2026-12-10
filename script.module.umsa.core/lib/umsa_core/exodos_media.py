@@ -234,8 +234,10 @@ def scan_media(root, index, art_repo, root_key, report, is_cancelled):
 
     The archive of a game wins; a game without one uses its unpacked
     ``Videos|Manuals|Music/MS-DOS`` files and ``!dos/<short>/Extras``. A missing
-    GameData folder is allowed. A source that was not read in full, a damaged
-    archive or a cancel replaces or cleans up nothing further.
+    GameData folder is allowed, but while archive units are stored a missing or
+    empty one is unavailable and nothing is cleaned up. A source that was not
+    read in full, a damaged archive or a cancel replaces or cleans up nothing
+    further.
 
     Args:
         root: The eXoDOS folder.
@@ -286,9 +288,19 @@ def scan_media(root, index, art_repo, root_key, report, is_cancelled):
     if result.errors == 0:
         if is_cancelled():
             return _cancel(result)
+        if not present and writer.keeps_unavailable(
+                _is_archive_unit, archives.label or "the GameData folder"):
+            report(100, "eXoDOS media complete (GameData unavailable)")
+            return result
         writer.cleanup(present, is_media_unit)
     report(100, "eXoDOS media complete")
     return result
+
+
+def _is_archive_unit(unit) -> bool:
+    """Return whether a stored unit is a GameData archive (not an ``unpacked:`` unit)."""
+
+    return is_media_unit(unit) and not unit.startswith(UNPACKED_PREFIX)
 
 
 def _unreadable(result, inventory) -> PhaseResult:

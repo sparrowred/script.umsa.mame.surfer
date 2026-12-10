@@ -318,7 +318,8 @@ class _ScanRun:
     def _list_games(self):
         """List ``Games`` once and match the archives to the sets; abort unless complete.
 
-        A missing or unreadable folder must never look like "all games gone".
+        A missing, unreadable or empty folder (or one without a single archive
+        of a set) must never look like "all games gone".
         """
 
         self._report(0, 'reading Games...')
@@ -339,6 +340,13 @@ class _ScanRun:
         self._archives = sorted(inventory.files, key=lambda item: item.relative)
         self.summary['archives'] = len(self._archives)
         self._match_archives()
+        if not self._matched:
+            # An unmounted share lists as an empty folder: never "all games gone".
+            log(f"UMSA gb64 scan: Games lists no archive of a GameBase64 set "
+                f"({len(self._archives)} files); aborting without changes",
+                level='error')
+            self._abort()
+            return False
         self._report(GAMES_PROGRESS_END, 'Games listing complete')
         return True
 

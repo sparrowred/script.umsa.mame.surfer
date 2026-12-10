@@ -21,6 +21,7 @@ from .exodos_sources import (
     STATE_CANCELLED,
     STATE_COMPLETE,
     STATE_INCOMPLETE,
+    STATE_MISSING,
     file_crc32_and_size,
     image_inventory,
 )
@@ -235,6 +236,12 @@ def scan_images(root, index, art_repo, root_key, report, is_cancelled):
                 f"{inventory.state}, skipping image scan", level="debug")
         return result
 
+    writer = UnitWriter(art_repo, root_key, result)
+    if not inventory.files and writer.keeps_unavailable(
+            lambda unit: unit in IMAGE_TYPES, inventory.label or "the image source"):
+        result.state = STATE_MISSING
+        return result
+
     observed = _observed_categories(inventory)
     has_box_front_images = any(
         _is_image(item) and _category(item) == BOX_FRONT_CATEGORY
@@ -248,7 +255,6 @@ def scan_images(root, index, art_repo, root_key, report, is_cancelled):
         titles = set()
         report(20, "check title screenshots... (skipped: no Box - Front images)")
 
-    writer = UnitWriter(art_repo, root_key, result)
     collector = _RowCollector(observed, titles, index, root, root_key, writer)
     total = len(inventory.files)
     report(20, f"indexing exodos images... (0/{total} files)")

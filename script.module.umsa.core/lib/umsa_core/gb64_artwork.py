@@ -212,12 +212,20 @@ def _usable(inventory, result, what) -> bool:
     return False
 
 
+def _unavailable(inventory, writer, unit) -> bool:
+    """Return whether a complete but empty inventory must keep the stored ``unit``."""
+
+    return not inventory.files and writer.keeps_unavailable(
+        lambda stored: stored == unit, inventory.label or unit)
+
+
 def scan_gb64_artwork(root, games, index, art_repo, root_key, report,
                       is_cancelled) -> ArtworkResult:
     """Replace the ``Screenshots`` and ``Extras/Cover`` units of GameBase64.
 
     Each tree is listed once without a ``stat`` per file. A unit is replaced
-    only when its inventory is complete; the stale per-archive units of
+    only when its inventory is complete and, while the unit has rows, lists a
+    file (an empty folder is unavailable); the stale per-archive units of
     earlier scans are removed only after a complete, error-free,
     non-cancelled phase.
 
@@ -250,6 +258,8 @@ def scan_gb64_artwork(root, games, index, art_repo, root_key, report,
     covers_ok = _usable(covers, result, "covers")
     if result.aborted:
         return result
+    shots_ok = shots_ok and not _unavailable(shots, writer, SCREENSHOT_UNIT)
+    covers_ok = covers_ok and not _unavailable(covers, writer, COVER_UNIT)
 
     if shots_ok:
         rows = _screenshot_rows(

@@ -119,9 +119,10 @@ def image_inventory(root, is_cancelled, progress=None) -> Inventory:
     """Return the image files below ``Images/MS-DOS``.
 
     The unpacked ``Content/Images/MS-DOS`` folder wins and is listed without
-    per-file size stats. Only when it does not exist are the members of
-    ``Content/XODOSMetadata.zip`` listed; a folder that exists but cannot be
-    read gives its state and never falls back to the zip. ``progress(count)``
+    per-file size stats. Only when it does not exist or lists no file are the
+    members of ``Content/XODOSMetadata.zip`` listed (an image extraction that
+    has just created the folder must not hide the zip); a folder that exists
+    but cannot be read gives its state and never falls back to the zip. ``progress(count)``
     reports files listed so far.
     """
 
@@ -130,7 +131,8 @@ def image_inventory(root, is_cancelled, progress=None) -> Inventory:
     folder = os.path.join(root, *IMAGES_UNPACKED)
     inventory = _walk_inventory(
         folder, root, is_cancelled, with_size=False, progress=progress)
-    if inventory.state != STATE_MISSING:
+    empty = inventory.state == STATE_COMPLETE and not inventory.files
+    if inventory.state != STATE_MISSING and not empty:
         return inventory
     zip_path = os.path.join(root, *METADATA_ZIP)
     if os.path.isfile(zip_path):
