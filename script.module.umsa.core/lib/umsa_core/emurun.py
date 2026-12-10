@@ -41,8 +41,8 @@ class EmuRun:
             zip was extracted.
         archive_choices: File names in the existing extraction folder offered
             next to the archive when it is started; ``None`` without any.
-        extractcd: Launch file of the extracted CHD (one-element list);
-            ``None`` when no CHD was extracted.
+        extractcd: Absolute path of the launch file of the extracted CHD
+            (one-element list); ``None`` when no CHD was extracted.
         env: Environment of the emulator process; ``None`` = inherit.
         hide_console: Start without a console window (Windows).
         chd_directory_symlink: ``(path, st_dev, st_ino)`` of the CHD folder

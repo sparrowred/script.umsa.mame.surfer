@@ -532,8 +532,7 @@ class LaunchPreparer:
                 emurun.args = os.path.join(
                     emurun.folder, emurun.extract_files[0])
             elif emurun.extractcd is not None:
-                emurun.args = os.path.join(
-                    emurun.folder, emurun.extractcd[0])
+                emurun.args = emurun.extractcd[0]
         else:
             if self.rom_cache:
                 update_dialog(dialog, 20, 'caching roms/chds...')

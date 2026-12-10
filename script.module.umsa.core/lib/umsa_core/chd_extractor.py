@@ -1,4 +1,9 @@
-"""Extract a MAME CHD CD-ROM to CUE/BIN or GDI with chdman (cancellable)."""
+"""Extract a MAME CHD CD-ROM to CUE/BIN or GDI with chdman (cancellable).
+
+Every disc gets its own folder next to the ROM extraction of the set
+(``<extract_dir>.chd/<disc>/``), so a CHD never touches the extracted ROM
+files and each disc of a multi-disc set is extracted on its own.
+"""
 
 import contextlib
 import os
@@ -38,8 +43,8 @@ def _terminate_and_reap_process(process):
         process.wait()
 
 
-# Launch files chdman writes for a CD image.
-LAUNCH_EXTENSIONS = ('.cue', '.gdi')
+# Appended to the ROM extraction folder of the set: the parent of the disc folders.
+CHD_FOLDER_SUFFIX = '.chd'
 _PROGRESS = re.compile(r'(\d+(?:\.\d+)?)\s*%')
 
 
@@ -52,24 +57,35 @@ def parse_chdman_progress(text):
     return min(100, int(float(found[-1])))
 
 
-def _extracted_files(folder, launch_file):
-    """Return the extracted files, launch file first; ``[]`` without one."""
+def disc_folder(set_folder, chd_path):
+    """Return the folder of one extracted disc: ``<set_folder>.chd/<CHD name without .chd>``."""
 
-    names = sorted(os.listdir(folder))
-    if launch_file in names:
-        return [launch_file]
-    launch = [name for name in names if name.lower().endswith(LAUNCH_EXTENSIONS)]
-    if not launch:
-        return []
-    return launch + [name for name in names if name not in launch]
+    stem = os.path.splitext(os.path.basename(chd_path))[0]
+    return os.path.join(set_folder + CHD_FOLDER_SUFFIX, stem)
+
+
+def _reusable_launch_file(set_folder, folder, launch_file):
+    """Return the launch file of an earlier extraction of this disc, ``None`` without one.
+
+    Only the exact launch file counts, so another disc is never handed out.
+    Extractions of earlier versions lie directly in the set folder.
+    """
+
+    for candidate in (os.path.join(folder, launch_file),
+                      os.path.join(set_folder, launch_file)):
+        if os.path.isfile(candidate):
+            return candidate
+    return None
 
 
 def extract_chd(emurun, chdman_exe, sleep=None, dialog=None, wait=None):
-    """Extract the first CHD of ``emurun`` into ``emurun.folder``; return ``''``.
+    """Extract the first CHD of ``emurun`` into its disc folder; return ``''``.
 
-    A finished earlier extraction is reused. ``emurun.extractcd`` gets the
-    files, launch file first (``.gdi`` for Dreamcast, else ``.cue``). Any
-    failure removes the partial output.
+    The disc folder is :func:`disc_folder` of ``emurun.folder``; the ROM
+    extraction in ``emurun.folder`` is never touched. A finished earlier
+    extraction of the same disc is reused. ``emurun.extractcd`` gets the
+    absolute path of the launch file (``.gdi`` for Dreamcast, else ``.cue``).
+    Any failure removes the partial output.
 
     Args:
         sleep: Millisecond sleep, used when ``wait`` is ``None``.
@@ -84,17 +100,18 @@ def extract_chd(emurun, chdman_exe, sleep=None, dialog=None, wait=None):
     wait = resolve_wait(wait, sleep)
 
     log("UMSA Emu: starting chd extract", level='info')
-    folder = emurun.folder
+    folder = disc_folder(emurun.folder, emurun.chds[0])
     chd_name = os.path.basename(emurun.chds[0])
     file_ext = '.gdi' if emurun.swl_name == 'dc' else '.cue'
     launch_file = chd_name + file_ext
+    reused = _reusable_launch_file(emurun.folder, folder, launch_file)
+    if reused:
+        emurun.extractcd = [reused]
+        return ""
     if os.path.isdir(folder):
-        extracted = _extracted_files(folder, launch_file)
-        if extracted:
-            emurun.extractcd = extracted
-            return ""
-        # Leftover without a launch file: extract again.
-        log(f"UMSA Emu: removing incomplete chd folder {folder}", level='warning')
+        # Only this disc's own folder, never the ROM extraction of the set.
+        log(f"UMSA Emu: removing chd folder without {launch_file}: {folder}",
+            level='warning')
         shutil.rmtree(folder)
 
     proc = None
@@ -127,7 +144,7 @@ def extract_chd(emurun, chdman_exe, sleep=None, dialog=None, wait=None):
             if return_code != 0:
                 raise CHDExtractionError(
                     f"chdman extraction failed with exit code {return_code}")
-        emurun.extractcd = [launch_file]
+        emurun.extractcd = [os.path.join(folder, launch_file)]
         return ""
     except (CHDExtractionCancelled, ShutdownRequested, CHDExtractionError):
         raise
