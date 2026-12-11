@@ -1,7 +1,7 @@
 """Control IDs, action codes and menu codes of the UMSA frontend.
 
 The control IDs are part of the contract with the skin XML
-(``umsa_estuary.xml``). A control ID that only the skin uses stays here as
+(``umsa_estuary.xml``, the artwork viewer ``umsa_artview.xml``). A control ID that only the skin uses stays here as
 documentation; every other constant is used by a frontend module.
 """
 
@@ -49,6 +49,10 @@ COMPILATION_LABEL = 2302
 MEDIA_LABEL = 2303
 VIDEO_LABEL = 2005
 SOFTWARE_BUTTON = 4000
+# controls of the artwork viewer dialog (``umsa_artview.xml``)
+ARTVIEW_SLIDES = 6000
+ARTVIEW_LABEL = 6001
+ARTVIEW_XML = 'umsa_artview.xml'
 # ListItem properties of the SYSTEM_WRAPLIST tiles, the skin repeats the names
 # and values: 'game' marks the tiles of software with the same name (another
 # game), 'favorite' a tile with a favourite set
@@ -171,6 +175,11 @@ GROUP_MUSIC = 'music'
 GROUP_MANUAL = 'manual'
 GROUP_EXTRA = 'extra'
 GROUP_VIDEO = 'video'
+GROUP_ARTWORK = 'artwork'
+# row of the artwork group: 'artwork::<ARTWORK_*>'
+ENTRY_ARTWORK = 'artwork'
+ARTWORK_COVER = 'cover'
+ARTWORK_ALL = 'all'
 # track row of the all-tracks list: 'alltrack::<kind>|<set key>|<1-based track>'
 ENTRY_ALL_TRACK = 'alltrack'
 # set title row of the all-tracks list: 'alltrackset::<n>', no action

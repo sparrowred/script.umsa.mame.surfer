@@ -50,6 +50,9 @@ RIGHT_IMAGELIST = (
     'projectmess_covers', 'covers - back', 'box', 'fanart'
 )
 
+# Front covers only (no back covers); a subset of ``RIGHT_IMAGELIST``.
+COVER_ART_TYPES = ('covers', 'projectmess_covers', 'box')
+
 # Excludes the media types and ips.
 IMAGE_ART_TYPES = LEFT_IMAGELIST + RIGHT_IMAGELIST
 

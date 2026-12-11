@@ -39,6 +39,7 @@ from umsa_core.vgm_favorites import favorite_tracks
 from umsa_core.vgm_header import track_member, vgm_track_lengths
 
 from . import (
+    artwork_viewer,
     error_notify,
     music_client,
     optional_plugins,
@@ -50,15 +51,19 @@ from . import (
 from . import gamelist as gamelist_workflows
 from . import strings as S
 from .constants import (
+    ARTWORK_ALL,
+    ARTWORK_COVER,
     ENTRY_ALBUM,
     ENTRY_ALL_TRACK,
     ENTRY_ALL_TRACK_SET,
+    ENTRY_ARTWORK,
     ENTRY_GROUP,
     ENTRY_MEDIA_FILE,
     ENTRY_SEARCH,
     ENTRY_SID,
     ENTRY_SPC,
     ENTRY_VGM_TRACK,
+    GROUP_ARTWORK,
     GROUP_EXTRA,
     GROUP_MANUAL,
     GROUP_MUSIC,
@@ -321,6 +326,30 @@ def _heading(string_id, group):
     return {'name': tr(string_id), 'id': f"{ENTRY_GROUP}::{group}", 'year': '', 'maker': ''}
 
 
+def _artwork_entries(software):
+    """Return the artwork group: heading and the slideshow rows that have pictures.
+
+    "All artwork" is left out when it shows the same pictures as the covers.
+    """
+
+    covers = len(artwork_viewer.cover_pictures(software))
+    everything = len(artwork_viewer.all_pictures(software))
+    rows = []
+    if covers:
+        rows.append(_artwork_row(ARTWORK_COVER, tr(S.ARTWORK_COVER_ENTRY, covers)))
+    if everything != covers:
+        rows.append(_artwork_row(ARTWORK_ALL, tr(S.ARTWORK_ALL_ENTRY, everything)))
+    if not rows:
+        return []
+    return [_heading(S.MEDIA_ARTWORK, GROUP_ARTWORK), *rows]
+
+
+def _artwork_row(key, name):
+    """Return the slideshow row ``artwork::<key>`` of the artwork group."""
+
+    return {'name': name, 'id': f"{ENTRY_ARTWORK}::{key}", 'year': '', 'maker': ''}
+
+
 def choose_media(ctx):
     """Dialog to choose media for playing."""
 
@@ -358,8 +387,8 @@ def choose_media(ctx):
     if exodos_video and yt_list:
         yt_list.insert(1, exodos_video)
 
-    # the artwork group (empty for now) leads; the order of the groups lives here
-    artwork = []
+    # the artwork group leads; the order of the groups lives here
+    artwork = _artwork_entries(ctx.software)
     groups = (artwork, music, manual, extras, video)
     pos = 0
     for group in groups:

@@ -1700,3 +1700,23 @@ msgstr ""
 msgctxt "#32755"
 msgid "YouTube"
 msgstr ""
+
+msgctxt "#32756"
+msgid "- Artwork -"
+msgstr ""
+
+msgctxt "#32757"
+msgid "Cover slideshow ({0})"
+msgstr ""
+
+msgctxt "#32758"
+msgid "All artwork ({0})"
+msgstr ""
+
+msgctxt "#32759"
+msgid "Artwork could not be shown"
+msgstr ""
+
+msgctxt "#32760"
+msgid "Artwork: the heading shows the cover slideshow, its context menu all artwork"
+msgstr ""

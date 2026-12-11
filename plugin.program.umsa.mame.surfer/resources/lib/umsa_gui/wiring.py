@@ -12,6 +12,7 @@ from umsa_core.database import DBMod
 
 from . import artwork_presenter, default_emulator
 from .artwork_presenter import ArtworkCtx
+from .artwork_viewer import ArtworkViewerCtx
 from .default_emulator import DefaultEmulatorCtx
 from .emulator_setup import EmulatorSetupCtx
 from .filter_ui import FilterCtx
@@ -38,6 +39,7 @@ class Contexts:
     screensaver_vgm: ScreensaverCtx
     filter_ui: FilterCtx
     artwork_presenter: ArtworkCtx
+    artwork_viewer: ArtworkViewerCtx
     emulator_setup: EmulatorSetupCtx
     software_selector: SoftwareCtx
     startup_import: ImportCtx
@@ -99,6 +101,7 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     spc = SpcPlaybackCtx(
         services=services, settings=settings, software=software, gamelist=gamelist)
     vgm_addon = VgmAddonCtx(software=software)
+    artwork_viewer_ctx = ArtworkViewerCtx(software=software)
     filter_ctx = FilterCtx(
         view=view, services=services, filters=filters, listing=listing)
     scan = ScanCtx(
@@ -122,6 +125,7 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
         screensaver_vgm=screensaver,
         filter_ui=filter_ctx,
         artwork_presenter=artwork,
+        artwork_viewer=artwork_viewer_ctx,
         emulator_setup=emulator,
         software_selector=selector,
         startup_import=ImportCtx(services=services),
@@ -131,7 +135,8 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
             view=view, services=services, software=software, listing=listing,
             settings=settings, run_emulator=run_emulator,
             emulator=emulator, gamelist=gamelist, artwork=artwork,
-            selector=selector, sid=sid, spc=spc, vgm_addon=vgm_addon),
+            selector=selector, sid=sid, spc=spc, vgm_addon=vgm_addon,
+            artwork_viewer=artwork_viewer_ctx),
         scan_orchestrator=scan,
         default_emulator=default,
         sid_playback=sid,

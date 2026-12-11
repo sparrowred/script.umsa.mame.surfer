@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32755) and must stay in step with the English
+the string ids (range 32300-32760) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -294,6 +294,11 @@ HELP_MEDIA_LISTS = 32752
 YOUTUBE_ADDON_NOTHING = 32753
 REASON_BROWSER_FAILED = 32754
 YOUTUBE_TITLE = 32755
+MEDIA_ARTWORK = 32756
+ARTWORK_COVER_ENTRY = 32757
+ARTWORK_ALL_ENTRY = 32758
+ARTWORK_VIEW_FAILED = 32759
+HELP_MEDIA_ARTWORK = 32760
 DEFAULT_EMU_TITLE = 32326
 DEFAULT_EMU_SET = 32327
 DEFAULT_EMU_SWL = 32328

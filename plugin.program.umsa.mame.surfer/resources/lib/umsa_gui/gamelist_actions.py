@@ -34,6 +34,7 @@ from umsa_core.vgm_header import track_member
 
 from . import (
     artwork_presenter,
+    artwork_viewer,
     emulator_setup,
     error_notify,
     media_list,
@@ -57,9 +58,12 @@ from .constants import (
     ACTION_START_EXODOS_ALT,
     ACTION_START_KODI,
     ACTION_START_MAME,
+    ARTWORK_ALL,
+    ARTWORK_COVER,
     ENTRY_ACTION,
     ENTRY_ALBUM,
     ENTRY_ALL_TRACK,
+    ENTRY_ARTWORK,
     ENTRY_GROUP,
     ENTRY_MEDIA_FILE,
     ENTRY_SEARCH,
@@ -70,6 +74,7 @@ from .constants import (
     ENTRY_SPC_TRACK,
     ENTRY_VGM_TRACK,
     GAME_LIST,
+    GROUP_ARTWORK,
     GROUP_EXTRA,
     GROUP_MANUAL,
     GROUP_MUSIC,
@@ -142,6 +147,7 @@ class GamelistActionsCtx:
         sid: Context of the SID playback, which a SID entry leads to.
         spc: Context of the SPC playback, which an SPC entry leads to.
         vgm_addon: Context of the VGM playback through the GME add-on.
+        artwork_viewer: Context of the artwork viewer, which an artwork row leads to.
     """
 
     view: object = None
@@ -157,6 +163,7 @@ class GamelistActionsCtx:
     sid: object = None
     spc: object = None
     vgm_addon: object = None
+    artwork_viewer: object = None
 
 
 def gamelist_click(ctx):  # noqa: C901, PLR0912, PLR0915 - one branch per list kind and click target
@@ -247,8 +254,8 @@ def gamelist_click(ctx):  # noqa: C901, PLR0912, PLR0915 - one branch per list k
             open_sid_file(ctx, int(list_id))
         elif what == ENTRY_SPC:
             spc_playback.open_spc(ctx.spc, list_id)
-        elif what == ENTRY_GROUP:
-            _group_click(ctx, list_id)
+        elif what in (ENTRY_GROUP, ENTRY_ARTWORK):
+            _heading_click(ctx, what, list_id)
         elif extension == '.zip':
             emulator_setup.marp_replayer(ctx.emulator, dl_file=list_id, set_name=what)
         elif what == "vgm":
@@ -776,14 +783,41 @@ def _play_random_track(ctx):
     _play_loaded(ctx, loaded, random.randint(1, loaded.count))
 
 
+def _artwork_click(ctx, which):
+    """Show the artwork slideshow ``which`` (``ARTWORK_COVER`` or ``ARTWORK_ALL``).
+
+    The viewer is modal over the window, so a playing video keeps playing.
+    """
+
+    try:
+        shown = artwork_viewer.show_slideshow(ctx.artwork_viewer, which)
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        _report(ctx, S.ARTWORK_VIEW_FAILED, f'artwork slideshow {which}', error)
+        return
+    if not shown:
+        error_notify.notify_error(
+            ctx.services.dialog, S.ARTWORK_VIEW_FAILED, reason_id=S.REASON_NOTHING_FOUND)
+
+
+def _heading_click(ctx, what, list_id):
+    """Handle a click on a heading or on a row of the artwork group."""
+
+    if what == ENTRY_ARTWORK:
+        _artwork_click(ctx, list_id)
+    else:
+        _group_click(ctx, list_id)
+
+
 def _group_click(ctx, group):
     """Handle a click on a heading of the media list.
 
-    Music opens the all-tracks list; manuals, extras and videos open a random
-    file (a video in the window).
+    Artwork shows the cover slideshow, music opens the all-tracks list;
+    manuals, extras and videos open a random file (a video in the window).
     """
 
-    if group == GROUP_MUSIC:
+    if group == GROUP_ARTWORK:
+        _artwork_click(ctx, ARTWORK_COVER)
+    elif group == GROUP_MUSIC:
         media_list.show_all_tracks(ctx.gamelist.media)
     elif group in (GROUP_MANUAL, GROUP_EXTRA, GROUP_VIDEO):
         _open_random_file(ctx, group, fullscreen=False)
@@ -792,11 +826,13 @@ def _group_click(ctx, group):
 def _group_context(ctx, group):
     """Handle the context key on a heading of the media list.
 
-    Music plays a random track; manuals, extras and videos open a random file
-    (a video fullscreen).
+    Artwork shows all artwork, music plays a random track; manuals, extras
+    and videos open a random file (a video fullscreen).
     """
 
-    if group == GROUP_MUSIC:
+    if group == GROUP_ARTWORK:
+        _artwork_click(ctx, ARTWORK_ALL)
+    elif group == GROUP_MUSIC:
         _play_random_track(ctx)
     elif group in (GROUP_MANUAL, GROUP_EXTRA, GROUP_VIDEO):
         _open_random_file(ctx, group, fullscreen=group == GROUP_VIDEO)
