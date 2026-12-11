@@ -1652,3 +1652,39 @@ msgstr ""
 msgctxt "#32743"
 msgid "Could not delete the list"
 msgstr ""
+
+msgctxt "#32744"
+msgid "No external program is available"
+msgstr ""
+
+msgctxt "#32745"
+msgid "The external program could not be started"
+msgstr ""
+
+msgctxt "#32746"
+msgid "All tracks"
+msgstr ""
+
+msgctxt "#32747"
+msgid "Media list"
+msgstr ""
+
+msgctxt "#32748"
+msgid "Headings: Music shows all tracks, Manuals and Extras open a random file, Videos plays a random video in the window"
+msgstr ""
+
+msgctxt "#32749"
+msgid "Context menu on a heading: Music plays a random track, Videos plays a random video fullscreen"
+msgstr ""
+
+msgctxt "#32750"
+msgid "Context menu on a music set: play the album; on a track: favourite on/off"
+msgstr ""
+
+msgctxt "#32751"
+msgid "Context menu on a file: open it with the PDF viewer or the program of the system (desktop only)"
+msgstr ""
+
+msgctxt "#32752"
+msgid "Context menu on YouTube or Replays: delete the stored search results"
+msgstr ""

@@ -5,6 +5,7 @@ emulators, plays media, changes the machine of a set or selects a new software.
 """
 
 import os
+import random
 import traceback
 from dataclasses import dataclass
 from json import dumps
@@ -16,6 +17,7 @@ from umsa_core import (
     ProcessRunner,
     ShutdownRequested,
     calculate_playback_plan,
+    desktop,
     log,
     parse_vgm_header,
 )
@@ -26,6 +28,7 @@ from umsa_core.emulator_choice import BUILTIN_EMULATORS
 from umsa_core.game_labels import split_gamename
 from umsa_core.marp_list import PAGE_SIZE, MarpList, append_page, dump_stored, next_window, parse_stored
 from umsa_core.media_files import art_file_name, media_kind, read_text
+from umsa_core.music.playlist import KIND_SID, KIND_SPC
 from umsa_core.pdf_pages import extract_page_images
 from umsa_core.support import marp_search
 from umsa_core.vgm_header import track_member
@@ -58,6 +61,8 @@ from .constants import (
     ACTION_START_MAME,
     ENTRY_ACTION,
     ENTRY_ALBUM,
+    ENTRY_ALL_TRACK,
+    ENTRY_GROUP,
     ENTRY_MEDIA_FILE,
     ENTRY_SEARCH,
     ENTRY_SERIES,
@@ -67,6 +72,11 @@ from .constants import (
     ENTRY_SPC_TRACK,
     ENTRY_VGM_TRACK,
     GAME_LIST,
+    GROUP_EXTRA,
+    GROUP_MANUAL,
+    GROUP_MUSIC,
+    GROUP_VIDEO,
+    KIND_ALL_TRACKS,
     KIND_MACHINES,
     KIND_MEDIA,
     KIND_SELECT,
@@ -108,6 +118,9 @@ TRACK_ENTRIES = {
     KIND_SPC_TRACKS: ENTRY_SPC_TRACK,
 }
 
+# lists of tracks: the favourite colours are refreshed, left goes back to the media list
+TRACK_LIST_KINDS = (KIND_VGM_TRACKS, KIND_SID_TUNES, KIND_SPC_TRACKS, KIND_ALL_TRACKS)
+
 # Gamelist query (``DBMod.gamelist``) behind an entry of a "Select ..." list, by menu code
 SELECT_QUERIES = {
     M_SWL: 'get_by_swl',
@@ -148,7 +161,7 @@ class GamelistActionsCtx:
     vgm_addon: object = None
 
 
-def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch per list kind and click target
+def gamelist_click(ctx):  # noqa: C901, PLR0912, PLR0915 - one branch per list kind and click target
     """Handle a click on a game list entry."""
 
     what = ""
@@ -197,6 +210,9 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
         if entries:
             gamelist_workflows.popup_gamelist(ctx.gamelist, entries, tr(S.LIST_SERIES))
         return
+    if kind == KIND_ALL_TRACKS:
+        _all_tracks_click(ctx, what, list_id)
+        return
     if kind in TRACK_ENTRIES:
         _track_list_click(ctx, kind, what, int(list_id))
         return
@@ -233,6 +249,8 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
             open_sid_file(ctx, int(list_id))
         elif what == ENTRY_SPC:
             spc_playback.open_spc(ctx.spc, list_id)
+        elif what == ENTRY_GROUP:
+            _group_click(ctx, list_id)
         elif extension == '.zip':
             emulator_setup.marp_replayer(ctx.emulator, dl_file=list_id, set_name=what)
         elif what == "vgm":
@@ -253,39 +271,7 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
             except Exception as error:  # noqa: BLE001 - reported to the user
                 _report(ctx, S.MEDIA_YOUTUBE_FAILED, f'youtube video {list_id!r}', error)
         elif what == ENTRY_SEARCH and list_id == SEARCH_YOUTUBE:
-            if not optional_plugins.youtube_available():
-                error_notify.notify_error(
-                    ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED,
-                    reason_id=S.REASON_YOUTUBE_MISSING)
-                return
-            yt_title = split_gamename(ctx.software.actset['gamename'])[0]
-            yt_machine = ctx.software.actset['machine_name']
-            try:
-                yt_hits = progress_call.call_with_progress(
-                    ctx.services, S.MEDIA_YOUTUBE, S.PROGRESS_SEARCHING,
-                    lambda: youtube.search(yt_title, yt_machine))
-            except CallCancelled:
-                log('UMSA gui: youtube search cancelled', level='debug')
-                return
-            except ShutdownRequested:
-                log('UMSA gui: youtube search stopped by Kodi shutdown')
-                return
-            except Exception as error:  # noqa: BLE001 - reported to the user
-                _report(ctx, S.MEDIA_YOUTUBE_FAILED, 'youtube search', error)
-                return
-            if not yt_hits:
-                error_notify.notify_error(
-                    ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED,
-                    reason_id=S.REASON_NOTHING_FOUND)
-                return
-            try:
-                ctx.services.ggdb.status.save_further_media(
-                    ctx.software.actset['id'], youtube=dumps(yt_hits))
-            except Exception as error:  # noqa: BLE001 - reported to the user
-                _report(ctx, S.MEDIA_YOUTUBE_FAILED, 'youtube search', error)
-                return
-            gamelist_workflows.update_gamelist(ctx.gamelist, M_MEDIA)
-
+            _youtube_search_click(ctx)
         elif what == ENTRY_SEARCH and list_id in (SEARCH_MARP, SEARCH_MARP_MORE):
             _marp_page(ctx, more=list_id == SEARCH_MARP_MORE)
     else:
@@ -296,6 +282,43 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
                 ctx.selector, software_id, set_id=int(set_id))
         else:
             software_selector.remember_and_select(ctx.selector, software_id)
+
+
+def _youtube_search_click(ctx):
+    """Search YouTube for the shown game behind the progress dialog, store the hits and reload the media list."""
+
+    if not optional_plugins.youtube_available():
+        error_notify.notify_error(
+            ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED,
+            reason_id=S.REASON_YOUTUBE_MISSING)
+        return
+    yt_title = split_gamename(ctx.software.actset['gamename'])[0]
+    yt_machine = ctx.software.actset['machine_name']
+    try:
+        yt_hits = progress_call.call_with_progress(
+            ctx.services, S.MEDIA_YOUTUBE, S.PROGRESS_SEARCHING,
+            lambda: youtube.search(yt_title, yt_machine))
+    except CallCancelled:
+        log('UMSA gui: youtube search cancelled', level='debug')
+        return
+    except ShutdownRequested:
+        log('UMSA gui: youtube search stopped by Kodi shutdown')
+        return
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        _report(ctx, S.MEDIA_YOUTUBE_FAILED, 'youtube search', error)
+        return
+    if not yt_hits:
+        error_notify.notify_error(
+            ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED,
+            reason_id=S.REASON_NOTHING_FOUND)
+        return
+    try:
+        ctx.services.ggdb.status.save_further_media(
+            ctx.software.actset['id'], youtube=dumps(yt_hits))
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        _report(ctx, S.MEDIA_YOUTUBE_FAILED, 'youtube search', error)
+        return
+    gamelist_workflows.update_gamelist(ctx.gamelist, M_MEDIA)
 
 
 def _marp_fetch(ctx, set_info, stored: MarpList, ranks):
@@ -374,11 +397,16 @@ def _track_list_click(ctx, kind, what, number):
     elif kind == KIND_SPC_TRACKS:
         spc_playback.play_spc_track(ctx.spc, number, album=album)
     else:
-        set_name = ctx.listing.vgm_set
-        try:
-            _play_vgm_track(ctx, set_name, number, album=album)
-        except Exception as error:  # noqa: BLE001 - reported to the user
-            _report(ctx, S.VGM_FAILED, f'VGM {set_name}:{number}', error)
+        _play_vgm_reported(ctx, ctx.listing.vgm_set, number, album=album)
+
+
+def _play_vgm_reported(ctx, set_name, number, album=False):
+    """Play a VGM track as ``_play_vgm_track`` does; a failure is reported with one notification."""
+
+    try:
+        _play_vgm_track(ctx, set_name, number, album=album)
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        _report(ctx, S.VGM_FAILED, f'VGM {set_name}:{number}', error)
 
 
 def _play_vgm_track(ctx, set_name, track, album=False):
@@ -455,8 +483,10 @@ def _show_media_text(ctx, art, set_info, label):
     ctx.services.dialog.textviewer(label, text)
 
 
-def _open_media(ctx, art, set_info, label):
+def _open_media(ctx, art, set_info, label, fullscreen=False):
     """Open the file of a media row according to its kind.
+
+    A video plays in the window, with ``fullscreen`` fullscreen.
 
     Raises:
         LookupError: The file of the row cannot be located.
@@ -496,12 +526,15 @@ def _open_media(ctx, art, set_info, label):
     if kind == 'pdf':
         open_manual(ctx, path)
         return
-    ctx.services.player.play(path, listitem=xbmcgui.ListItem(label), windowed=True)
+    ctx.services.player.play(
+        path, listitem=xbmcgui.ListItem(label), windowed=not fullscreen)
     ctx.software.already_playing = False
 
 
-def open_media_file(ctx, art_id, label):
+def open_media_file(ctx, art_id, label, fullscreen=False):
     """Open the media row ``art_id`` (text viewer, PDF viewer, picture, player).
+
+    A video plays in the window, with ``fullscreen`` fullscreen.
 
     When the media cache mode copies the row (``copies_media``: not in mode
     *needed*, only videos in mode *videos*) the file is copied into the
@@ -511,7 +544,7 @@ def open_media_file(ctx, art_id, label):
 
     try:
         art, set_info = _find_media_row(ctx, art_id)
-        _open_media(ctx, art, set_info, label)
+        _open_media(ctx, art, set_info, label, fullscreen=fullscreen)
     except CallCancelled:
         log('UMSA gui: media file extraction cancelled', level='debug')
     except ShutdownRequested:
@@ -640,10 +673,12 @@ def refresh_track_list(ctx):
     """
 
     kind = ctx.listing.gamelist_kind
-    if kind not in (KIND_VGM_TRACKS, KIND_SID_TUNES, KIND_SPC_TRACKS):
+    if kind not in TRACK_LIST_KINDS:
         return
     pos = max(0, ctx.view.getControl(GAME_LIST).getSelectedPosition())
-    if kind == KIND_VGM_TRACKS:
+    if kind == KIND_ALL_TRACKS:
+        media_list.show_loaded_tracks(ctx.gamelist.media, pos=pos)
+    elif kind == KIND_VGM_TRACKS:
         media_list.show_vgm_tracks(ctx.gamelist.media, ctx.listing.vgm_set, pos=pos)
     elif kind == KIND_SID_TUNES:
         sid_playback.show_sid_tunes(ctx.sid, pos=pos)
@@ -701,11 +736,235 @@ def gamelist_context(ctx):
                 gamelist_workflows.update_gamelist(ctx.gamelist, M_MACHINE)
     elif ctx.listing.listmode_shown == M_FAVORITES and set_id:
         delete_favorite(ctx, int(set_id), label)
-    elif ctx.listing.gamelist_kind == KIND_MEDIA:
-        # the filter does not apply to the media list; only stored lists react
-        _delete_stored_list(ctx, what, list_id)
+    elif ctx.listing.gamelist_kind in (KIND_MEDIA, KIND_ALL_TRACKS):
+        # the filter does not apply to the media list
+        _media_context(ctx, what, list_id)
     else:
         gamelist_workflows.gamelist_switch_filter(ctx.gamelist)
+
+
+def _media_context(ctx, what, list_id):
+    """Handle the context key in the media list and in the all-tracks list.
+
+    A heading plays or opens a random item of its group, a music set plays as
+    an album, a file opens with an external program, a stored list is
+    deleted; a track of the all-tracks list toggles its favourite. The list
+    stays open and keeps its focus.
+    """
+
+    if ctx.listing.gamelist_kind == KIND_ALL_TRACKS:
+        _all_tracks_context(ctx, what, list_id)
+    elif what == ENTRY_GROUP:
+        _group_context(ctx, list_id)
+    elif what == ENTRY_MEDIA_FILE:
+        _open_external(ctx, int(list_id))
+    elif what in (ENTRY_SID, ENTRY_SPC, 'vgm'):
+        _album_context(ctx, what, list_id)
+    else:
+        _delete_stored_list(ctx, what, list_id)
+
+
+def _open_random_file(ctx, category, fullscreen):
+    """Open a random media file of ``category`` (``manual``, ``extra`` or ``video``)."""
+
+    rows = media_list.media_rows(ctx.software, category)
+    if not rows:
+        log(f'UMSA gui: no {category} file to open at random', level='debug')
+        return
+    art, set_info = random.choice(rows)
+    open_media_file(
+        ctx, art['art_id'], media_list.media_label(art, set_info), fullscreen=fullscreen)
+
+
+def _play_loaded(ctx, loaded, number, album=False):
+    """Play track ``number`` of a ``LoadedSet``, with ``album`` all tracks from it on."""
+
+    if loaded.kind == KIND_SID:
+        sid_playback.play_sid_tune(ctx.sid, number, album=album, sid=loaded.data)
+    elif loaded.kind == KIND_SPC:
+        spc_playback.play_spc_track(ctx.spc, number, album=album, spc=loaded.data)
+    else:
+        _play_vgm_reported(ctx, loaded.key, number, album=album)
+
+
+def _play_random_track(ctx):
+    """Play a random track: first a random music set, then a random track of it.
+
+    Only the chosen set is read, behind the progress dialog.
+    """
+
+    sets = media_list.music_sets(ctx.gamelist.media)
+    if not sets:
+        return
+    loaded = media_list.load_music_set(ctx.gamelist.media, random.choice(sets))
+    if loaded is None or loaded.count < 1:
+        return
+    _play_loaded(ctx, loaded, random.randint(1, loaded.count))
+
+
+def _group_click(ctx, group):
+    """Handle a click on a heading of the media list.
+
+    Music opens the all-tracks list; manuals, extras and videos open a random
+    file (a video in the window).
+    """
+
+    if group == GROUP_MUSIC:
+        media_list.show_all_tracks(ctx.gamelist.media)
+    elif group in (GROUP_MANUAL, GROUP_EXTRA, GROUP_VIDEO):
+        _open_random_file(ctx, group, fullscreen=False)
+
+
+def _group_context(ctx, group):
+    """Handle the context key on a heading of the media list.
+
+    Music plays a random track; manuals, extras and videos open a random file
+    (a video fullscreen).
+    """
+
+    if group == GROUP_MUSIC:
+        _play_random_track(ctx)
+    elif group in (GROUP_MANUAL, GROUP_EXTRA, GROUP_VIDEO):
+        _open_random_file(ctx, group, fullscreen=group == GROUP_VIDEO)
+
+
+def _album_context(ctx, what, list_id):
+    """Play the music set of the row ``what``::``list_id`` as an album; the list stays."""
+
+    if what == ENTRY_SPC:
+        spc = spc_playback.load_spc(ctx.spc, list_id)
+        if spc is not None:
+            spc_playback.play_spc_track(ctx.spc, 1, album=True, spc=spc)
+    elif what == ENTRY_SID:
+        _play_sid_album(ctx, int(list_id))
+    else:
+        _play_vgm_reported(ctx, list_id, 1, album=True)
+
+
+def _play_sid_album(ctx, art_id):
+    """Play the SID media row ``art_id`` as an album.
+
+    A failure is reported with one notification; a cancelled copy stays silent.
+    """
+
+    try:
+        art, set_info = _find_media_row(ctx, art_id)
+        loaded = sid_playback.load_sid(
+            ctx.services, art, set_info, _sid_file(ctx, art, set_info))
+        if loaded is not None:
+            sid_playback.play_sid_tune(ctx.sid, 1, album=True, sid=loaded[0])
+    except CallCancelled:
+        log('UMSA gui: SID file copy cancelled', level='debug')
+    except ShutdownRequested:
+        log('UMSA gui: SID file copy stopped by Kodi shutdown')
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        _report(ctx, S.MEDIA_FILE_FAILED, f'SID album {art_id}', error)
+
+
+def _all_track(ctx, list_id):
+    """Return ``(LoadedSet, number)`` of the all-tracks row id ``<kind>|<key>|<number>``, or ``None``."""
+
+    try:
+        kind, key, number = list_id.rsplit('|', 2)
+        number = int(number)
+    except ValueError:
+        return None
+    for loaded in ctx.listing.all_tracks or ():
+        if loaded.kind == kind and loaded.key == key and 1 <= number <= loaded.count:
+            return loaded, number
+    return None
+
+
+def _all_tracks_click(ctx, what, list_id):
+    """Play the track of a row of the all-tracks list; the list stays, a set title does nothing."""
+
+    found = _all_track(ctx, list_id) if what == ENTRY_ALL_TRACK else None
+    if found is not None:
+        _play_loaded(ctx, *found)
+
+
+def _all_tracks_context(ctx, what, list_id):
+    """Ask the music service to toggle the favourite of a track of the all-tracks list."""
+
+    found = _all_track(ctx, list_id) if what == ENTRY_ALL_TRACK else None
+    if found is None:
+        return
+    loaded, number = found
+    try:
+        if loaded.kind == KIND_SID:
+            sid_playback.toggle_sid_tune_favorite(ctx.sid, number, sid=loaded.data)
+        elif loaded.kind == KIND_SPC:
+            spc_playback.toggle_spc_track_favorite(ctx.spc, number, spc=loaded.data)
+        else:
+            media_list.toggle_vgm_track_favorite(
+                ctx.gamelist.media, number, set_name=loaded.key)
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        _report(ctx, S.FAVORITE_FAILED, f'favourite {loaded.kind}:{loaded.key}:{number}', error)
+
+
+def _external_file(settings, cache, art, set_info):
+    """Return a local path of the media file ``art`` (worker thread).
+
+    An archive member is extracted into the cache, a file the operating
+    system cannot reach by that path is copied into the cache.
+
+    Raises:
+        LookupError: The file of the row cannot be located.
+        OSError, KeyError, zipfile.BadZipFile: The copy or extraction fails.
+    """
+
+    roots = settings.artwork_source_roots()
+    if art.get('archive_member'):
+        location = archive_location(art, roots)
+        if location is None:
+            raise LookupError(f"archive of media row {art['art_id']}")
+        return cache.extract(location[0], location[1])
+    path = resolve_artwork_path(art, set_info, roots)
+    if not path:
+        raise LookupError(f"file of media row {art['art_id']}")
+    return path if os.path.isfile(path) else cache.copy_file(path)
+
+
+def _open_external_file(ctx, art, set_info):
+    """Open the media file with an external program; no internal fallback.
+
+    A PDF goes to the PDF viewer of the settings, everything else (and a PDF
+    without a viewer) to the default program of the desktop. Without either
+    the user is told so.
+    """
+
+    viewer = ctx.settings.pdfviewer if media_kind(art_file_name(art)) == 'pdf' else ''
+    if not viewer and not desktop.desktop_session():
+        error_notify.notify_error(
+            ctx.services.dialog, S.MEDIA_FILE_FAILED, reason_id=S.REASON_NO_EXTERNAL_PROGRAM)
+        return
+    settings = ctx.settings
+    cache = ctx.services.archive_cache
+    path = progress_call.call_with_progress(
+        ctx.services, S.CHOOSE_MEDIA, S.LOADING,
+        lambda: _external_file(settings, cache, art, set_info))
+    if viewer:
+        _open_external_manual(ctx, viewer, path)
+    elif not desktop.open_with_default_program(path):
+        error_notify.notify_error(
+            ctx.services.dialog, S.MEDIA_FILE_FAILED, reason_id=S.REASON_EXTERNAL_FAILED)
+
+
+def _open_external(ctx, art_id):
+    """Open the media row ``art_id`` with an external program.
+
+    A failure is reported with one notification; a cancelled copy stays silent.
+    """
+
+    try:
+        art, set_info = _find_media_row(ctx, art_id)
+        _open_external_file(ctx, art, set_info)
+    except CallCancelled:
+        log('UMSA gui: external open cancelled', level='debug')
+    except ShutdownRequested:
+        log('UMSA gui: external open stopped by Kodi shutdown')
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        _report(ctx, S.MEDIA_FILE_FAILED, f'external open of media file {art_id}', error)
 
 
 def _delete_stored_list(ctx, what, list_id):
@@ -759,7 +1018,7 @@ def delete_favorite(ctx, set_id, label):
 def on_gamelist_action(ctx, action_id):
     """Handle a key on the game list.
 
-    OK runs the entry, left goes back (the VGM track, SID tune and SPC track lists to the media list,
+    OK runs the entry, left goes back (the VGM track, SID tune, SPC track and all-tracks lists to the media list,
     every other list to the list-mode submenu), the context key opens the
     context actions, scrolling shows the entry and reloads it once the list
     settled.
@@ -768,7 +1027,7 @@ def on_gamelist_action(ctx, action_id):
     if action_id in ACTION_ENTER:
         gamelist_click(ctx)
     elif action_id in ACTION_MOVEMENT_LEFT:
-        if ctx.listing.gamelist_kind in (KIND_VGM_TRACKS, KIND_SID_TUNES, KIND_SPC_TRACKS):
+        if ctx.listing.gamelist_kind in TRACK_LIST_KINDS:
             media_list.choose_media(ctx.gamelist.media)
         else:
             ctx.view.setFocus(ctx.view.getControl(LISTMODE_MENU))

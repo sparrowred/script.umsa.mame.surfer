@@ -134,6 +134,7 @@ class ListState:
         sid_tune: ``SidTune`` whose tunes the game list shows (``KIND_SID_TUNES``).
         sid_start: Start tune (1-based) of the SID file in ``sid_tune``.
         spc_set: ``SpcSet`` whose tracks the game list shows (``KIND_SPC_TRACKS``).
+        all_tracks: ``LoadedSet`` list the all-tracks list shows (``KIND_ALL_TRACKS``).
         main_focus: Control to return to when the game list is left.
     """
 
@@ -147,4 +148,5 @@ class ListState:
     sid_tune: object = None
     sid_start: int = 1
     spc_set: object = None
+    all_tracks: object = None
     main_focus: int = SOFTWARE_BUTTON

@@ -13,7 +13,12 @@ from random import choice
 
 import xbmc
 from umsa_core import ShutdownRequested
-from umsa_core.artwork import categorize_art_type
+from umsa_core.artwork import (
+    categorize_art_type,
+    copies_media,
+    local_media_path,
+    resolve_artwork_path,
+)
 from umsa_core.background_call import CallCancelled
 from umsa_core.dat_parser import find_recommended
 from umsa_core.exodos_artwork import SOURCE as EXODOS_SOURCE
@@ -27,21 +32,37 @@ from umsa_core.media_files import (
     media_kind,
     youtube_video_id,
 )
-from umsa_core.music.playlist import KIND_VGM
+from umsa_core.music.playlist import KIND_SID, KIND_SPC, KIND_VGM
 from umsa_core.music_lists import VGMPLAY_LIST
 from umsa_core.vgm_favorites import favorite_tracks
 from umsa_core.vgm_header import track_member, vgm_track_lengths
 
-from . import error_notify, music_client, optional_plugins, progress_call, sid_playback, youtube
+from . import (
+    error_notify,
+    music_client,
+    optional_plugins,
+    progress_call,
+    sid_playback,
+    spc_playback,
+    youtube,
+)
 from . import gamelist as gamelist_workflows
 from . import strings as S
 from .constants import (
     ENTRY_ALBUM,
+    ENTRY_ALL_TRACK,
+    ENTRY_ALL_TRACK_SET,
+    ENTRY_GROUP,
     ENTRY_MEDIA_FILE,
     ENTRY_SEARCH,
     ENTRY_SID,
     ENTRY_SPC,
     ENTRY_VGM_TRACK,
+    GROUP_EXTRA,
+    GROUP_MANUAL,
+    GROUP_MUSIC,
+    GROUP_VIDEO,
+    KIND_ALL_TRACKS,
     KIND_MEDIA,
     KIND_VGM_TRACKS,
     SEARCH_MARP,
@@ -70,6 +91,46 @@ class MediaCtx:
     settings: object = None
 
 
+@dataclass
+class MusicSet:
+    """A music set of the shown software, before its tracks are read.
+
+    Attributes:
+        kind: ``KIND_VGM``, ``KIND_SPC`` or ``KIND_SID``.
+        key: VGM set name, SPC set name or the ``art_id`` of the SID row (text).
+        art: Media row of a SID, else ``None``.
+        set_info: Set of that media row, else ``None``.
+    """
+
+    kind: str
+    key: str
+    title: str
+    art: object = None
+    set_info: object = None
+
+
+@dataclass
+class LoadedSet:
+    """The tracks of a music set, as the all-tracks list shows and plays them.
+
+    Attributes:
+        data: VGM: list of ``(member, lengths)``; SPC: ``SpcSet``; SID: ``SidTune``.
+        start: Start tune of a SID, else ``1``.
+    """
+
+    kind: str
+    key: str
+    title: str
+    data: object
+    start: int = 1
+
+    @property
+    def count(self):
+        """Return the number of tracks."""
+
+        return len(self.data) if self.kind == KIND_VGM else self.data.songs
+
+
 def _file_label(set_info, art, group):
     """Return the list label of a media row: ``name (system)``.
 
@@ -86,6 +147,50 @@ def _file_label(set_info, art, group):
     if group == 'extra' and extension and extension != 'PDF':
         return f"{name} ({system}, {extension})"
     return f"{name} ({system})"
+
+
+def media_label(art, set_info):
+    """Return the list label of the media row ``art`` of ``set_info``."""
+
+    return _file_label(set_info, art, categorize_art_type(art['type']))
+
+
+def media_rows(software, category):
+    """Return ``(art, set_info)`` of the file rows the media list shows for ``category``.
+
+    ``category`` is ``categorize_art_type`` of the rows (``video``, ``manual``,
+    ``extra``, ``audio``), the rows in list order. SIDs are no file rows.
+    """
+
+    rows = []
+    for machine in software.info:
+        for set_info in machine:
+            for art in set_info.get('media', ()):
+                name = art_file_name(art)
+                if (not is_sid(name) and media_kind(name) in MEDIA_KINDS
+                        and categorize_art_type(art['type']) == category):
+                    rows.append((art, set_info))
+    return rows
+
+
+def sid_local_path(settings, cache, art, set_info):
+    """Return the local path of the SID file of a media row.
+
+    When the media cache mode copies the row the file is copied first (this
+    blocks: run it behind the progress dialog).
+
+    Raises:
+        LookupError: The file of the row cannot be located.
+    """
+
+    roots = settings.artwork_source_roots()
+    if copies_media(cache, art):
+        path = local_media_path(art, set_info, roots, cache)
+    else:
+        path = resolve_artwork_path(art, set_info, roots)
+    if not path:
+        raise LookupError(f"file of media row {art['art_id']}")
+    return path
 
 
 def has_mame_set(software):
@@ -152,6 +257,14 @@ def _sid_entry(ctx, art):
     return {'name': name, 'id': f"{ENTRY_SID}::{art['art_id']}", 'year': '', 'maker': ''}
 
 
+def _sorted_titles(names, titles):
+    """Return ``(title, name)`` of ``names`` sorted by title; a set without title shows its name."""
+
+    titles = titles or {}
+    return sorted(((titles.get(name) or name, name) for name in names),
+                  key=lambda entry: entry[0].lower())
+
+
 def _add_media_files(ctx, video, manual, music, extras):
     """Append the media rows of every shown set to their groups.
 
@@ -201,30 +314,28 @@ def _exodos_youtube_entry(ctx):
             'year': '', 'maker': ''}
 
 
+def _heading(string_id, group):
+    """Return the heading row of a media group: ``group::<group>``."""
+
+    return {'name': tr(string_id), 'id': f"{ENTRY_GROUP}::{group}", 'year': '', 'maker': ''}
+
+
 def choose_media(ctx):
     """Dialog to choose media for playing."""
 
     media_list = []
-    video = [{'name': tr(S.MEDIA_VIDEOS), 'id': '0', 'year': '', 'maker': ''}]
-    manual = [{'name': tr(S.MEDIA_MANUALS), 'id': '0', 'year': '', 'maker': ''}]
-    music = [{'name': tr(S.MEDIA_MUSIC), 'id': '0', 'year': '', 'maker': ''}]
-    extras = [{'name': tr(S.MEDIA_EXTRAS), 'id': '0', 'year': '', 'maker': ''}]
+    video = [_heading(S.MEDIA_VIDEOS, GROUP_VIDEO)]
+    manual = [_heading(S.MEDIA_MANUALS, GROUP_MANUAL)]
+    music = [_heading(S.MEDIA_MUSIC, GROUP_MUSIC)]
+    extras = [_heading(S.MEDIA_EXTRAS, GROUP_EXTRA)]
 
     xbmc.log(f"UMSA gui: choose media - {ctx.software.vgms}", xbmc.LOGDEBUG)
     if ctx.software.vgms:
         # show the title, keep the short set name as id for playback
-        vgm_titles = ctx.software.vgm_titles or {}
-        titled = sorted(
-            ((vgm_titles.get(vgmitem) or vgmitem, vgmitem) for vgmitem in ctx.software.vgms),
-            key=lambda entry: entry[0].lower())
-        for title, vgmitem in titled:
+        for title, vgmitem in _sorted_titles(ctx.software.vgms, ctx.software.vgm_titles):
             music.append({'name': title, 'id': "vgm::" + vgmitem, 'year': '', 'maker': ''})
     if ctx.software.spcs and optional_plugins.spc_playable(ctx.settings):
-        spc_titles = ctx.software.spc_titles or {}
-        titled = sorted(
-            ((spc_titles.get(spcitem) or spcitem, spcitem) for spcitem in ctx.software.spcs),
-            key=lambda entry: entry[0].lower())
-        for title, spcitem in titled:
+        for title, spcitem in _sorted_titles(ctx.software.spcs, ctx.software.spc_titles):
             music.append({'name': tr(S.SPC_ENTRY, title), 'id': f"{ENTRY_SPC}::{spcitem}",
                         'year': '', 'maker': ''})
     xbmc.log(f"UMSA gui: choose media - vgmlist {music}", xbmc.LOGDEBUG)
@@ -312,6 +423,25 @@ def vgm_archive(emulation, set_name):
     return archive
 
 
+def vgm_track_labels(ctx, set_name, tracks):
+    """Return the list labels of ``tracks`` (``(member, lengths)``) of the set ``set_name``.
+
+    Favourite tracks are red.
+
+    Raises:
+        sqlite3.Error: status.db could not be read.
+    """
+
+    set_id = ctx.software.vgm_ids.get(set_name)
+    favorites = set()
+    if set_id is not None:
+        favorites = favorite_tracks(
+            [member for member, _lengths in tracks],
+            ctx.services.ggdb.status.get_vgm_favorite_members(set_id))
+    return [vgm_track_label(member, lengths, number in favorites)
+            for number, (member, lengths) in enumerate(tracks, start=1)]
+
+
 def show_vgm_tracks(ctx, set_name, pos=0):
     """Show the tracks of the vgmplay set ``set_name`` in the game list.
 
@@ -325,16 +455,9 @@ def show_vgm_tracks(ctx, set_name, pos=0):
     """
 
     tracks = vgm_track_lengths(vgm_archive(ctx.services.emulation, set_name))
-    set_id = ctx.software.vgm_ids.get(set_name)
-    favorites = set()
-    if set_id is not None:
-        favorites = favorite_tracks(
-            [member for member, _lengths in tracks],
-            ctx.services.ggdb.status.get_vgm_favorite_members(set_id))
-    rows = [{'id': f"{ENTRY_VGM_TRACK}::{number}",
-             'name': vgm_track_label(member, lengths, number in favorites),
-             'year': '', 'maker': ''}
-            for number, (member, lengths) in enumerate(tracks, start=1)]
+    labels = vgm_track_labels(ctx, set_name, tracks)
+    rows = [{'id': f"{ENTRY_VGM_TRACK}::{number}", 'name': label, 'year': '', 'maker': ''}
+            for number, label in enumerate(labels, start=1)]
     rows.append({'id': f"{ENTRY_ALBUM}::1", 'name': tr(S.LIST_PLAY_ALBUM), 'year': '', 'maker': ''})
     ctx.gamelist.listing.vgm_set = set_name
     title = ctx.software.vgm_titles.get(set_name) or set_name
@@ -342,8 +465,10 @@ def show_vgm_tracks(ctx, set_name, pos=0):
         ctx.gamelist, rows, tr(S.LIST_VGM_TRACKS, title), pos=pos, kind=KIND_VGM_TRACKS)
 
 
-def toggle_vgm_track_favorite(ctx, track):
-    """Ask the music service to toggle the favourite of track ``track`` of the shown VGM set.
+def toggle_vgm_track_favorite(ctx, track, set_name=None):
+    """Ask the music service to toggle the favourite of track ``track`` of a VGM set.
+
+    The set is ``set_name``, by default the shown one.
 
     The service answers with ``UMSA.Music.Event.favorite_changed``; the
     window then shows the list again with the new colour.
@@ -354,7 +479,8 @@ def toggle_vgm_track_favorite(ctx, track):
         BadZipFile, OSError: The zip of the set cannot be read.
     """
 
-    set_name = ctx.gamelist.listing.vgm_set
+    if set_name is None:
+        set_name = ctx.gamelist.listing.vgm_set
     set_id = ctx.software.vgm_ids.get(set_name)
     if set_id is None:
         xbmc.log(f"UMSA gui: no set id for VGM set {set_name}", xbmc.LOGWARNING)
@@ -362,6 +488,185 @@ def toggle_vgm_track_favorite(ctx, track):
     member = track_member(vgm_archive(ctx.services.emulation, set_name), track)
     music_client.toggle_favorite(
         KIND_VGM, set_id, member=member, title=os.path.splitext(member)[0])
+
+
+def music_sets(ctx):
+    """Return the music sets of the shown software in the order of the music group.
+
+    VGM sets and SPC sets by title, then the SIDs in the order of the sets;
+    an SPC set or SID only when a player for it is available.
+    """
+
+    software = ctx.software
+    sets = []
+    if software.vgms:
+        for title, name in _sorted_titles(software.vgms, software.vgm_titles):
+            sets.append(MusicSet(KIND_VGM, name, title))
+    if software.spcs and optional_plugins.spc_playable(ctx.settings):
+        for title, name in _sorted_titles(software.spcs, software.spc_titles):
+            sets.append(MusicSet(KIND_SPC, name, title))
+    if optional_plugins.sid_playable(ctx.settings):
+        for machine in software.info:
+            for set_info in machine:
+                for art in set_info.get('media', ()):
+                    if is_sid(art_file_name(art)):
+                        stem = os.path.splitext(os.path.basename(sid_playback.relative_sid_path(art)))[0]
+                        sets.append(MusicSet(KIND_SID, str(art['art_id']), stem, art, set_info))
+    return sets
+
+
+def _read_music_files(ctx, music_set):
+    """Read the files of a music set (worker thread: no database, no dialog).
+
+    Returns the track list of a VGM set, the ``SpcSet`` of an SPC set or the
+    local path of a SID file.
+
+    Raises:
+        Exception: The set cannot be read; the caller skips it.
+    """
+
+    if music_set.kind == KIND_VGM:
+        return vgm_track_lengths(vgm_archive(ctx.services.emulation, music_set.key))
+    if music_set.kind == KIND_SPC:
+        return spc_playback.read_spc_set(
+            ctx.services, ctx.settings, ctx.software, music_set.key)
+    return sid_local_path(
+        ctx.settings, ctx.services.archive_cache, music_set.art, music_set.set_info)
+
+
+def _read_music_sets(ctx, sets):
+    """Return ``[(music set, files or None)]``; a set that cannot be read is logged and gives ``None``."""
+
+    result = []
+    for music_set in sets:
+        try:
+            result.append((music_set, _read_music_files(ctx, music_set)))
+        except Exception as error:  # noqa: BLE001 - one broken set must not hide the others
+            xbmc.log(f"UMSA gui: music set {music_set.kind}:{music_set.key} skipped: {error}",
+                     xbmc.LOGWARNING)
+            result.append((music_set, None))
+    return result
+
+
+def _loaded_set(ctx, music_set, files):
+    """Return the ``LoadedSet`` of ``music_set`` from what ``_read_music_files`` read, or ``None``.
+
+    Runs in the window thread (it reads the databases).
+    """
+
+    if music_set.kind == KIND_VGM:
+        return LoadedSet(KIND_VGM, music_set.key, music_set.title, files)
+    if music_set.kind == KIND_SPC:
+        return LoadedSet(KIND_SPC, music_set.key, files.gamename, files)
+    loaded = sid_playback.load_sid(
+        ctx.services, music_set.art, music_set.set_info, files, notify=False)
+    if loaded is None:
+        return None
+    tune, start = loaded
+    return LoadedSet(KIND_SID, music_set.key, f"{tune.name} - {tune.gamename}", tune, start)
+
+
+def _loaded_sets(ctx, read):
+    """Return the ``LoadedSet`` of every set of ``read`` that could be read; the others are logged."""
+
+    loaded = []
+    for music_set, files in read:
+        if files is None:
+            continue
+        try:
+            entry = _loaded_set(ctx, music_set, files)
+        except Exception as error:  # noqa: BLE001 - one broken set must not hide the others
+            xbmc.log(f"UMSA gui: music set {music_set.kind}:{music_set.key} skipped: {error}",
+                     xbmc.LOGWARNING)
+            continue
+        if entry is not None:
+            loaded.append(entry)
+    return loaded
+
+
+def load_music_set(ctx, music_set):
+    """Read the tracks of one music set behind the progress dialog.
+
+    Returns its ``LoadedSet``, or ``None`` when it cannot be read (reported
+    with one notification) or the user cancelled.
+    """
+
+    try:
+        ((_set, files),) = progress_call.call_with_progress(
+            ctx.services, S.MEDIA_MUSIC, S.LOADING,
+            lambda: _read_music_sets(ctx, [music_set]))
+        if files is None:
+            error_notify.notify_error(
+                ctx.services.dialog, S.VGM_FAILED, reason_id=S.REASON_FILE_MISSING)
+            return None
+        return _loaded_set(ctx, music_set, files)
+    except CallCancelled:
+        xbmc.log("UMSA gui: music set loading cancelled", xbmc.LOGDEBUG)
+    except ShutdownRequested:
+        xbmc.log("UMSA gui: music set loading stopped by Kodi shutdown", xbmc.LOGINFO)
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        xbmc.log(f"UMSA gui: music set {music_set.key} failed: {error}\n"
+                 f"{traceback.format_exc()}", xbmc.LOGERROR)
+        error_notify.notify_error(ctx.services.dialog, S.VGM_FAILED, error=error)
+    return None
+
+
+def _track_labels(ctx, loaded):
+    """Return the labels of the tracks of a ``LoadedSet``, favourites in red."""
+
+    if loaded.kind == KIND_VGM:
+        return vgm_track_labels(ctx, loaded.key, loaded.data)
+    if loaded.kind == KIND_SPC:
+        return spc_playback.track_labels(ctx.services, loaded.data)
+    return sid_playback.tune_labels(ctx.services, loaded.data, loaded.start)
+
+
+def show_loaded_tracks(ctx, pos=1):
+    """Show the remembered ``LoadedSet`` list: a title row per set, its tracks below.
+
+    Raises:
+        sqlite3.Error: status.db could not be read.
+    """
+
+    rows = []
+    for index, loaded in enumerate(ctx.gamelist.listing.all_tracks, start=1):
+        rows.append({'id': f"{ENTRY_ALL_TRACK_SET}::{index}",
+                     'name': f"[B]{loaded.title}[/B]", 'year': '', 'maker': ''})
+        for number, label in enumerate(_track_labels(ctx, loaded), start=1):
+            rows.append({'id': f"{ENTRY_ALL_TRACK}::{loaded.kind}|{loaded.key}|{number}",
+                         'name': label, 'year': '', 'maker': ''})
+    gamelist_workflows.popup_gamelist(
+        ctx.gamelist, rows, tr(S.LIST_ALL_TRACKS), pos=pos, kind=KIND_ALL_TRACKS)
+
+
+def show_all_tracks(ctx):
+    """Show the tracks of every music set of the software in one list.
+
+    The sets are read behind one progress dialog; a set that cannot be read is
+    logged and left out. When none can be read the user is told so; a cancel
+    and a Kodi shutdown stay silent.
+    """
+
+    sets = music_sets(ctx)
+    if not sets:
+        return
+    try:
+        read = progress_call.call_with_progress(
+            ctx.services, S.MEDIA_MUSIC, S.LOADING, lambda: _read_music_sets(ctx, sets))
+        loaded = _loaded_sets(ctx, read)
+        if not loaded:
+            error_notify.notify_error(
+                ctx.services.dialog, S.VGM_FAILED, reason_id=S.REASON_NOTHING_FOUND)
+            return
+        ctx.gamelist.listing.all_tracks = loaded
+        show_loaded_tracks(ctx)
+    except CallCancelled:
+        xbmc.log("UMSA gui: all tracks loading cancelled", xbmc.LOGDEBUG)
+    except ShutdownRequested:
+        xbmc.log("UMSA gui: all tracks loading stopped by Kodi shutdown", xbmc.LOGINFO)
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        xbmc.log(f"UMSA gui: all tracks failed: {error}\n{traceback.format_exc()}", xbmc.LOGERROR)
+        error_notify.notify_error(ctx.services.dialog, S.VGM_FAILED, error=error)
 
 
 def play_random_youtube(ctx):
