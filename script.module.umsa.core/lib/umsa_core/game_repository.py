@@ -564,6 +564,7 @@ class GameRepository:
                 "SELECT "
                 "   sets.id, sets.name, sets.gamename, sets.detail, sets.source, "
                 "   year.name as year, maker.name as maker, swl.name as swl, swl.system_abbr, swl.system_id, "
+                "   swl.description as swl_description, "
                 "   sets.display_type, sets.display_rotation, "
                 "   category.name as category, category.flag as category_flag, "
                 "   nplayers.name as nplayers, sets.cloneof_id "
@@ -580,6 +581,18 @@ class GameRepository:
                 (software_id,)
             )
             return cursor.fetchall()
+        finally:
+            cursor.close()
+
+    def get_swl_info(self, name) -> dict | None:
+        """Return ``name``, ``system_abbr`` and ``description`` of a software list, or ``None``."""
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                "SELECT name, system_abbr, description FROM swl WHERE name = ?",
+                (name,)
+            )
+            return _dict_or_none(cursor.fetchone())
         finally:
             cursor.close()
 

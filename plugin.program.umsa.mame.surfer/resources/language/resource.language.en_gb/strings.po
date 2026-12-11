@@ -70,7 +70,7 @@ msgid "Source ({0}: {1})"
 msgstr ""
 
 msgctxt "#32308"
-msgid "Softwarelist {0}"
+msgid "Software list {0}"
 msgstr ""
 
 msgctxt "#32309"
@@ -86,7 +86,7 @@ msgid "Show source"
 msgstr ""
 
 msgctxt "#32312"
-msgid "Show swl"
+msgid "Show software list"
 msgstr ""
 
 msgctxt "#32313"
@@ -142,7 +142,7 @@ msgid "Complete list ({0})"
 msgstr ""
 
 msgctxt "#32341"
-msgid "swl: {0} ({1})"
+msgid "{0} ({1})"
 msgstr ""
 
 msgctxt "#32342"
@@ -1723,4 +1723,60 @@ msgstr ""
 
 msgctxt "#32761"
 msgid "Snap compare ({0} systems)"
+msgstr ""
+
+msgctxt "#32762"
+msgid "Cartridge"
+msgstr ""
+
+msgctxt "#32763"
+msgid "Floppy"
+msgstr ""
+
+msgctxt "#32764"
+msgid "Cassette"
+msgstr ""
+
+msgctxt "#32765"
+msgid "CD"
+msgstr ""
+
+msgctxt "#32766"
+msgid "DVD"
+msgstr ""
+
+msgctxt "#32767"
+msgid "Hard disk"
+msgstr ""
+
+msgctxt "#32768"
+msgid "Card"
+msgstr ""
+
+msgctxt "#32769"
+msgid "Quickload"
+msgstr ""
+
+msgctxt "#32770"
+msgid "Snapshot"
+msgstr ""
+
+msgctxt "#32771"
+msgid "ROM"
+msgstr ""
+
+msgctxt "#32772"
+msgid "original"
+msgstr ""
+
+msgctxt "#32773"
+msgid "misc"
+msgstr ""
+
+msgctxt "#32774"
+msgid "cracked"
+msgstr ""
+
+msgctxt "#32775"
+msgid "5.25\""
 msgstr ""

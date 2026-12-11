@@ -37,6 +37,7 @@ from umsa_gui.constants import (
     OPTIONS_YEAR_SPAN,
 )
 from umsa_gui.strings import tr
+from umsa_gui.swl_labels import swl_label
 
 EARLY_RETURN = object()
 
@@ -67,7 +68,7 @@ def software_list(ctx):
         ctx.actset['swl_name'],
         ctx.actset['id'],
     )
-    gl_label = tr(S.LIST_SWL, ctx.actset['swl_name'], count)
+    gl_label = tr(S.LIST_SWL, swl_label(ctx.actset, with_system=True), count)
     gl_options = ("all swls", "get connected swls")
 
     return results, pos, gl_label, gl_options
@@ -153,7 +154,7 @@ def machine(ctx):
         )
         results.extend(temp_results)
         results.append({'id': 0, 'name': "----------", 'year': '', 'maker': ''})
-        gl_label = tr(S.LIST_MACHINES_FOR, ctx.actset['swl_name'], len(results))
+        gl_label = tr(S.LIST_MACHINES_FOR, swl_label(ctx.actset, with_system=True), len(results))
     for i in emus:
         results.append({'id': "emu_conn::{}".format(i['emu_conn_id']),
                         'name': i['name'], 'year': '', 'maker': ''})

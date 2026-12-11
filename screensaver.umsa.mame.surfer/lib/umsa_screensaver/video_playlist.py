@@ -2,8 +2,8 @@
 
 Metadata contract of a queued video: set id and software id travel as the
 unique ids ``umsa_set_id`` and ``umsa_software_id``; the machine picture as
-trailer, the left picture as first director and ``"<year>, <maker>"`` as first
-genre (Kodi has no free fields).
+trailer, the left picture as first director and ``"<year>, <maker>"`` (plus
+`` · <system>`` when known) as first genre (Kodi has no free fields).
 """
 
 import xbmc
@@ -117,7 +117,10 @@ def build_video_item(art, machine_pic, snapshot, gui):
     video_item = gui.ListItem(art['gamename'])
     video_tag = video_item.getVideoInfoTag()
     video_tag.setTitle(art['gamename'])
-    video_tag.setGenres([f"{art['year']}, {art['maker']}"])
+    genre = f"{art['year']}, {art['maker']}"
+    if art.get('system_abbr'):
+        genre = f"{genre} \u00b7 {art['system_abbr']}"
+    video_tag.setGenres([genre])
     video_tag.setTrailer(machine_pic or '')
     video_tag.setDirectors([snapshot] if snapshot else [])
     attach_set_id(video_item, art.get('id'))

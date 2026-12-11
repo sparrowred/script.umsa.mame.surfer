@@ -24,6 +24,7 @@ from .set_ranking import (
     set_rank,
 )
 from .status_repository import PLAY_STATUS_DEFAULT, PLAY_STATUS_ORDERS
+from .swl_medium import medium_of, variant_of
 
 # Sort orders of the favourites list.
 FAVORITE_ORDERS = ('name', 'year', 'publisher', 'swl', 'last_played')
@@ -571,6 +572,9 @@ class SoftwareDetails:
                     'publisher': machine['maker'],
                     'swl_name': machine['swl'],
                     'system_abbr': machine['system_abbr'] or machine['swl'],
+                    'swl_description': machine['swl_description'],
+                    'swl_medium': medium_of(machine['swl'], machine['swl_description']),
+                    'swl_variant': variant_of(machine['swl']),
                     'swl_machine_id': machine['system_id'],
                     'machine_name': machine_name,
                     'machine_label': machine_label,

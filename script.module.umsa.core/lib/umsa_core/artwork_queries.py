@@ -156,7 +156,7 @@ class ArtworkQueries:
         art_info = self._execute(
             "SELECT sets.name, swl.name as swl_name, gamename, \
                     year.name as year, maker.name as maker, softwarelink_id as s_id, \
-                    swl.system_id as swl_system_id, cat.name as category, cat.flag as is_machine \
+                    swl.system_id as swl_system_id, swl.system_abbr, cat.name as category, cat.flag as is_machine \
              FROM sets, swl, year, maker, category cat \
              WHERE sets.id = ? \
              AND sets.year_id = year.id AND sets.publisher_id = maker.id \

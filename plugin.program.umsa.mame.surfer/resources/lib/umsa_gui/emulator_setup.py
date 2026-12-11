@@ -20,6 +20,7 @@ from . import default_emulator, error_notify, progress_call
 from . import strings as S
 from .constants import TEXTLIST, TEXTLIST_KEY_EMU_OUTPUT, TEXTLIST_KEY_PROPERTY
 from .strings import tr
+from .swl_labels import swl_info_label
 
 
 @dataclass
@@ -153,11 +154,13 @@ def _delete_emulator(ctx, emu_info):
     return True
 
 
-def _connection_label(connection):
+def _connection_label(ctx, connection):
     """Label of a link to a software list or a MAME source."""
 
     if connection['swl']:
-        return f"{tr(S.STATUS_SOFTWARE_LIST_LINK)} {connection['swl']}"
+        info = ctx.services.ggdb.games.get_swl_info(connection['swl'])
+        swl = swl_info_label(info) if info else connection['swl']
+        return f"{tr(S.STATUS_SOFTWARE_LIST_LINK)} {swl}"
     return f"{tr(S.STATUS_SOURCE_LINK)} {connection['source']}"
 
 
@@ -178,7 +181,7 @@ def _edit_connections(ctx, emu_info):
                 xbmcgui.NOTIFICATION_INFO, 2500, False)
             return False
         selected = ctx.services.dialog.select(
-            tr(S.EMU_CONNECTIONS), [_connection_label(c) for c in connections],
+            tr(S.EMU_CONNECTIONS), [_connection_label(ctx, c) for c in connections],
             preselect=min(selected, len(connections) - 1))
         if selected == -1:
             return False
@@ -191,7 +194,7 @@ def _edit_connections(ctx, emu_info):
                 return True
         elif ctx.services.dialog.yesno(
                 tr(S.EMU_DELETE_TITLE),
-                tr(S.EMU_REMOVE_CONNECTION_CONFIRM, _connection_label(connection))):
+                tr(S.EMU_REMOVE_CONNECTION_CONFIRM, _connection_label(ctx, connection))):
             emulators.delete_emulator_connection(connection['id'])
 
 

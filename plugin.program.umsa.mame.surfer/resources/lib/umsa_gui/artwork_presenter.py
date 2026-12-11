@@ -45,6 +45,7 @@ from .constants import (
 )
 from .paths import SKIN_MEDIA_FOLDER
 from .strings import tr
+from .swl_labels import swl_label
 
 # layout slots of the rows that go into the media menu
 MEDIA_CATEGORIES = ('video', 'manual', 'audio', 'extra')
@@ -127,11 +128,11 @@ def create_gui_element_from_snap(set_info, image, art_type='unset'):
         art = art_type
 
     list_item = xbmcgui.ListItem(offscreen=True)
-    list_item.setLabel("{}: {} ({})".format(
-        art, set_info['detail'], set_info['swl_name']))
+    label = swl_label(set_info)
+    list_item.setLabel("{}: {} ({})".format(art, set_info['detail'], label))
     list_item.setArt({'icon': image})
     list_item.setProperty('detail', "{}: {} {}".format(
-        art, set_info['swl_name'], set_info['detail']))
+        art, label, set_info['detail']))
     aspect = check_image_aspect(set_info)
     for name in ('Vertical', 'Horizontal', 'NotScaled'):
         list_item.setProperty(name, '1' if aspect == name else '')
@@ -204,10 +205,11 @@ def create_artworklist(ctx):
                     snap_of_actset = set_info['id'] == actset_id
                 if art_category == 'right':
                     list_item = xbmcgui.ListItem(offscreen=True)
+                    label = swl_label(set_info)
                     list_item.setLabel("{}: {} ({})".format(
-                        art['type'], set_info['detail'], set_info['swl_name']))
+                        art['type'], set_info['detail'], label))
                     list_item.setProperty('detail', "{}: {} {}".format(
-                        art['type'], set_info['swl_name'], set_info['detail']))
+                        art['type'], label, set_info['detail']))
                     list_item.setArt({'icon': filename})
                     set_info['right_pics'].append(list_item)
                     set_info['right_art'].append((art['type'], filename))
@@ -398,7 +400,7 @@ def play_status_text(ctx):
     for set_info in played_sets:
         status = set_info['last_played']
         lines.append("- " + tr(
-            S.PLAY_STATUS_SET, f"{set_info['name']} ({set_info['swl_name']})",
+            S.PLAY_STATUS_SET, f"{set_info['name']} ({swl_label(set_info)})",
             status['play_count'], _hours(status['time_played2'] or 0),
             status['last_nice']))
     return '[CR]'.join(lines)

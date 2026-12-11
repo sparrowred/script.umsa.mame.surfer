@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32760) and must stay in step with the English
+the string ids (range 32300-32775) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -20,7 +20,7 @@ RECOMMENDED = 32304
 MENU_YEAR = 32305
 MENU_PLAYERS = 32306
 MENU_SOURCE = 32307  # Source ({0}: {1})
-MENU_SOFTWARELIST = 32308  # Softwarelist {0}
+MENU_SOFTWARELIST = 32308  # Software list {0}
 MENU_SAVER_SESSION = 32309
 MENU_PLAY_STATUS = 32310
 MENU_SHOW_SOURCE = 32311
@@ -40,7 +40,7 @@ MENU_FAVORITES = 32325
 
 # game list
 LIST_COMPLETE = 32340  # Complete list ({0})
-LIST_SWL = 32341  # swl: {0} ({1})
+LIST_SWL = 32341  # {0} ({1})
 LIST_CATEGORY = 32342  # Category: {0} ({1})
 LIST_YEAR = 32343  # Year: {0} ({1})
 LIST_YEAR_RANGE = 32383  # Year: {0}-{1} ({2})
@@ -300,6 +300,20 @@ ARTWORK_ALL_ENTRY = 32758
 ARTWORK_VIEW_FAILED = 32759
 HELP_MEDIA_ARTWORK = 32760
 ARTWORK_COMPARE_ENTRY = 32761
+SWL_MEDIUM_CARTRIDGE = 32762
+SWL_MEDIUM_FLOPPY = 32763
+SWL_MEDIUM_CASSETTE = 32764
+SWL_MEDIUM_CD = 32765
+SWL_MEDIUM_DVD = 32766
+SWL_MEDIUM_HDD = 32767
+SWL_MEDIUM_CARD = 32768
+SWL_MEDIUM_QUICKLOAD = 32769
+SWL_MEDIUM_SNAPSHOT = 32770
+SWL_MEDIUM_ROM = 32771
+SWL_VARIANT_ORIGINAL = 32772
+SWL_VARIANT_MISC = 32773
+SWL_VARIANT_CRACKED = 32774
+SWL_VARIANT_525 = 32775
 DEFAULT_EMU_TITLE = 32326
 DEFAULT_EMU_SET = 32327
 DEFAULT_EMU_SWL = 32328

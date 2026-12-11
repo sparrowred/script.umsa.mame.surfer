@@ -17,6 +17,7 @@ from umsa_core.emulator_choice import SCOPE_SET, SCOPE_SOURCE, SCOPE_SWL
 from . import error_notify
 from . import strings as S
 from .strings import tr
+from .swl_labels import swl_label
 
 
 @dataclass
@@ -116,7 +117,7 @@ def offer_default(ctx, emu_infos, seconds, ok):
     if emulator_choice.list_scope(actset) == SCOPE_SOURCE:
         list_label = tr(S.DEFAULT_EMU_SOURCE, actset['source'])
     else:
-        list_label = tr(S.DEFAULT_EMU_SWL, actset['swl_name'])
+        list_label = tr(S.DEFAULT_EMU_SWL, swl_label(actset, with_system=True))
     choice = ctx.services.dialog.select(
         tr(S.DEFAULT_EMU_TITLE, emu_infos['name']),
         [tr(S.DEFAULT_EMU_SET, actset['name']), list_label, tr(S.DEFAULT_EMU_NO)])
@@ -159,7 +160,7 @@ def status_line(ctx):
     if scope == SCOPE_SET:
         scope_text = tr(S.DEFAULT_EMU_SCOPE_SET)
     elif scope == SCOPE_SWL:
-        scope_text = tr(S.DEFAULT_EMU_SCOPE_SWL, actset['swl_name'])
+        scope_text = tr(S.DEFAULT_EMU_SCOPE_SWL, swl_label(actset, with_system=True))
     elif scope == SCOPE_SOURCE:
         scope_text = tr(S.DEFAULT_EMU_SCOPE_SOURCE, actset['source'])
     else:

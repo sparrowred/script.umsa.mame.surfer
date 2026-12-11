@@ -63,6 +63,7 @@ from .constants import (
 )
 from .music_control import next_current_music, stop_current_music
 from .strings import tr
+from .swl_labels import swl_label
 
 
 @dataclass
@@ -159,7 +160,7 @@ def build_sublist_menu(ctx, select):
             xbmc.log(f"UMSA gui: build_sublist_menu: only 1 source: {ctx.software.actset['source']}")
     else:
         list_items.append(_menu_item(
-            tr(S.MENU_SOFTWARELIST, ctx.software.actset['swl_name']), str(M_SWL)))
+            tr(S.MENU_SOFTWARELIST, swl_label(ctx.software.actset, with_system=True)), str(M_SWL)))
 
     list_items.append(_menu_item(tr(S.MENU_FAVORITES), str(M_FAVORITES)))
     list_items.append(_menu_item(tr(S.MENU_SAVER_SESSION), str(M_LSSAVER)))

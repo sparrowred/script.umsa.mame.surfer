@@ -56,6 +56,7 @@ from .constants import (
 )
 from .request_queue import REQUEST_PLAY_VIDEO
 from .strings import tr
+from .swl_labels import set_list_labels, swl_label
 
 # One background copy of an automatic video at a time: a copy that queued up
 # behind another one is dropped when a newer selection superseded it.
@@ -93,6 +94,7 @@ def fill_set_list(ctx, pos):
     control.reset()
     sets = ctx.software.info[pos]
     length = len(sets)
+    swl_labels = set_list_labels(sets)
     set_list_items = []
     for count, set_info in enumerate(sets, start=1):
         gamename, gamedetail = split_gamename(set_info['gamename'])
@@ -106,8 +108,8 @@ def fill_set_list(ctx, pos):
         elif gamedetail:
             label = gamedetail
 
-        if set_info['swl_name'] != 'mame':
-            label = f"{label} ({set_info['swl_name']})"
+        if swl_labels[count - 1]:
+            label = f"{label} ({swl_labels[count - 1]})"
 
         if length > 1:
             clone = '*' if set_info['clone'] else ''
@@ -392,7 +394,7 @@ def _auto_video(ctx, software_id):
     if not videos:
         return False
     set_info = choice(videos)
-    video = {'label': f"{set_info['gamename']} ({set_info['swl_name']})",
+    video = {'label': f"{set_info['gamename']} ({swl_label(set_info, with_system=True)})",
              'art': set_info['video_art'],
              'set_info': set_info}
     # only the chosen video is resolved; a copying cache mode serves it
