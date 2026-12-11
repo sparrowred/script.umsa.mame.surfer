@@ -1,8 +1,9 @@
 """YouTube search for the frontend.
 
-The YouTube plugin is asked first through JSON-RPC (``Files.GetDirectory`` on
-its search URL); when that gives no video, Core scrapes youtube.com through
-``youtube_scrape``. Neither path raises out of :func:`search`.
+The YouTube plugin is asked through JSON-RPC (``Files.GetDirectory`` on its
+search URL), youtube.com is scraped through Core's ``youtube_scrape``; the
+caller runs the two steps one after the other. Playing goes through the add-on
+or, without it, the web browser.
 """
 
 import json
@@ -10,8 +11,9 @@ import traceback
 from urllib.parse import parse_qs, quote, urlparse
 
 import xbmc
-from umsa_core import log, youtube_scrape
+from umsa_core import browser, log, youtube_scrape
 
+from . import optional_plugins
 from .optional_plugins import YOUTUBE_ADDON_ID
 
 
@@ -70,20 +72,32 @@ def _label(hit):
     return f"{hit.title} ({hit.length})" if hit.length else hit.title
 
 
-def search(title, system):
-    """Return ``[(video_id, label), ...]`` for a game on a system.
+def web_search(query):
+    """Return ``[(video_id, label), ...]`` scraped from youtube.com.
 
-    The query is ``"<title> <system>"`` for both paths. Plugin first, scraping
-    only when the plugin finds nothing. Never raises.
+    Blocking network call for a worker thread.
+
+    Raises:
+        OSError: Network errors.
     """
 
-    query = f"{title} {system}"
-    hits = plugin_search(query)
-    if hits:
-        return hits
-    try:
-        return [(hit.video_id, _label(hit)) for hit in youtube_scrape.search(query)]
-    except Exception as error:  # noqa: BLE001 - reported as "nothing found"
-        log(f"UMSA gui: youtube scraping failed: {error}\n{traceback.format_exc()}",
-            level="error")
-        return []
+    return [(hit.video_id, _label(hit)) for hit in youtube_scrape.search(query)]
+
+
+def play_or_open(services, video_id):
+    """Show a YouTube video: through the add-on in Kodi, else in the web browser.
+
+    Runs in the GUI thread. The add-on wins when both are there.
+
+    Returns:
+        ``False`` when the browser could not be started or neither is
+        available, else ``True``.
+    """
+
+    mode = optional_plugins.youtube_mode()
+    if mode == optional_plugins.YOUTUBE_PLUGIN:
+        services.player.play(optional_plugins.YOUTUBE_PLAY_URL.format(video_id), windowed=True)
+        return True
+    if mode == optional_plugins.YOUTUBE_BROWSER:
+        return browser.open_in_browser(optional_plugins.YOUTUBE_WATCH_URL.format(video_id))
+    return False

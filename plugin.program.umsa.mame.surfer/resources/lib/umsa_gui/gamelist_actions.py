@@ -25,7 +25,6 @@ from umsa_core.artwork import archive_location, copies_media, local_media_path, 
 from umsa_core.background_call import CallCancelled
 from umsa_core.emulation import format_vgm_title
 from umsa_core.emulator_choice import BUILTIN_EMULATORS
-from umsa_core.game_labels import split_gamename
 from umsa_core.marp_list import PAGE_SIZE, MarpList, append_page, dump_stored, next_window, parse_stored
 from umsa_core.media_files import art_file_name, media_kind, read_text
 from umsa_core.music.playlist import KIND_SID, KIND_SPC
@@ -45,7 +44,6 @@ from . import (
     software_selector,
     spc_playback,
     vgm_addon_playback,
-    youtube,
 )
 from . import gamelist as gamelist_workflows
 from . import strings as S
@@ -259,17 +257,7 @@ def gamelist_click(ctx):  # noqa: C901, PLR0912, PLR0915 - one branch per list k
             except Exception as error:  # noqa: BLE001 - reported to the user
                 _report(ctx, S.VGM_FAILED, f'VGM {list_id!r}', error)
         elif what == "yt":
-            if not optional_plugins.youtube_available():
-                error_notify.notify_error(
-                    ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED,
-                    reason_id=S.REASON_YOUTUBE_MISSING)
-                return
-            try:
-                ctx.services.player.play(
-                    optional_plugins.YOUTUBE_PLAY_URL.format(list_id), windowed=True)
-                ctx.software.already_playing = False
-            except Exception as error:  # noqa: BLE001 - reported to the user
-                _report(ctx, S.MEDIA_YOUTUBE_FAILED, f'youtube video {list_id!r}', error)
+            media_list.play_youtube_video(ctx.gamelist.media, list_id)
         elif what == ENTRY_SEARCH and list_id == SEARCH_YOUTUBE:
             _youtube_search_click(ctx)
         elif what == ENTRY_SEARCH and list_id in (SEARCH_MARP, SEARCH_MARP_MORE):
@@ -285,27 +273,13 @@ def gamelist_click(ctx):  # noqa: C901, PLR0912, PLR0915 - one branch per list k
 
 
 def _youtube_search_click(ctx):
-    """Search YouTube for the shown game behind the progress dialog, store the hits and reload the media list."""
+    """Search YouTube for the shown game, store the hits and reload the media list."""
 
-    if not optional_plugins.youtube_available():
-        error_notify.notify_error(
-            ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED,
-            reason_id=S.REASON_YOUTUBE_MISSING)
-        return
-    yt_title = split_gamename(ctx.software.actset['gamename'])[0]
-    yt_system = ctx.software.actset.get('system_abbr') or ctx.software.actset['swl_name']
     try:
-        yt_hits = progress_call.call_with_progress(
-            ctx.services, S.MEDIA_YOUTUBE, S.PROGRESS_SEARCHING,
-            lambda: youtube.search(yt_title, yt_system))
-    except CallCancelled:
-        log('UMSA gui: youtube search cancelled', level='debug')
-        return
+        yt_hits = media_list.search_youtube(ctx.gamelist.media)
     except ShutdownRequested:
-        log('UMSA gui: youtube search stopped by Kodi shutdown')
         return
-    except Exception as error:  # noqa: BLE001 - reported to the user
-        _report(ctx, S.MEDIA_YOUTUBE_FAILED, 'youtube search', error)
+    if yt_hits is None:
         return
     if not yt_hits:
         error_notify.notify_error(

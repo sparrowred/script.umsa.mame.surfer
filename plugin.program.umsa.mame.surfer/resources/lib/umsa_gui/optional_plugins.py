@@ -8,6 +8,7 @@ unpacking reaches through ``KodiRarReader``.
 """
 
 import xbmc
+from umsa_core import browser
 from umsa_core.settings import VGM_BACKEND_ADDON
 from umsa_core_kodi import rar_vfs_available as rar_vfs_available
 
@@ -16,6 +17,11 @@ SIDPLAY_ADDON_ID = "audiodecoder.sidplay"
 GME_ADDON_ID = "audiodecoder.gme"
 SNESAPU_ADDON_ID = "audiodecoder.snesapu"
 YOUTUBE_PLAY_URL = f"plugin://{YOUTUBE_ADDON_ID}/play/?video_id={{}}"
+YOUTUBE_WATCH_URL = "https://www.youtube.com/watch?v={}"
+
+YOUTUBE_PLUGIN = "plugin"
+YOUTUBE_BROWSER = "browser"
+YOUTUBE_NONE = None
 
 _missing_gme_logged = False
 
@@ -34,6 +40,20 @@ def youtube_available():
     """
 
     return _addon_enabled(YOUTUBE_ADDON_ID)
+
+
+def youtube_mode():
+    """Return how YouTube videos are shown: ``YOUTUBE_PLUGIN``, ``YOUTUBE_BROWSER`` or ``YOUTUBE_NONE``.
+
+    The add-on wins; without it a desktop browser opens the video. Checked at
+    call time, like :func:`youtube_available`.
+    """
+
+    if youtube_available():
+        return YOUTUBE_PLUGIN
+    if browser.browser_available():
+        return YOUTUBE_BROWSER
+    return YOUTUBE_NONE
 
 
 def sidplay_available():

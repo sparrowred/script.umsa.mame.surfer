@@ -1688,3 +1688,15 @@ msgstr ""
 msgctxt "#32752"
 msgid "Context menu on YouTube or Replays: delete the stored search results"
 msgstr ""
+
+msgctxt "#32753"
+msgid "YouTube add-on found nothing - searching the web"
+msgstr ""
+
+msgctxt "#32754"
+msgid "The web browser could not be started."
+msgstr ""
+
+msgctxt "#32755"
+msgid "YouTube"
+msgstr ""

@@ -17,6 +17,7 @@ from emulator_launcher import PLAYTIME_MIN_SECONDS, LaunchCtx, launch_emulator
 from retroplayer_cache import RetroplayerCtx, RetroplayerWatch, run_retroplayer
 from settings_adapter import FrontendSettings
 from umsa_core import ShutdownRequested, set_log
+from umsa_core.browser import browser_available
 from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.emulation import Emulation
@@ -344,7 +345,8 @@ class UMSA(xbmcgui.WindowXML):
                 self.ctx.software_selector, refresh_text=played)
 
         xbmc.log("UMSA gui: onInit: done")
-        xbmc.log(f"UMSA gui: YouTube add-on available: {youtube_available()}")
+        xbmc.log(f"UMSA gui: YouTube: add-on {youtube_available()}, "
+                 f"browser {browser_available()}")
 
     def _after_retroplayer_game(self):
         """Record the play time and ask for the default emulator once a RetroPlayer game has ended.
