@@ -178,6 +178,7 @@ def create_artworklist(ctx):
             set_info['right_pics'] = []
             set_info['right_art'] = []
             set_info['left_pics'] = []
+            set_info['left_art'] = []
             set_info['media'] = []
             set_info.pop('video_art', None)
             set_info.pop('manual', None)
@@ -211,6 +212,7 @@ def create_artworklist(ctx):
                     set_info['right_pics'].append(list_item)
                     set_info['right_art'].append((art['type'], filename))
                 elif art_category == 'left':
+                    set_info['left_art'].append((art['type'], filename))
                     set_info['left_pics'].append(
                         create_gui_element_from_snap(set_info, filename, art)
                     )

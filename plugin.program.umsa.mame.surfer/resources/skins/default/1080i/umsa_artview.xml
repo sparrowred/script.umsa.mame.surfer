@@ -1,5 +1,8 @@
 <?xml version='1.0' encoding='UTF-8' standalone='yes'?>
-<!-- Artwork viewer dialog (cover slideshow, all artwork): 1920x1080 coordinates. -->
+<!-- Artwork viewer dialog (slides, snap compare grid): 1920x1080 coordinates.
+     Window properties: grid = cell count of the shown panel (empty: slides),
+     zoom = a grid picture is shown big in the slides, title = grid caption.
+     allowhiddenfocus lets Python focus a control before its visibility is updated. -->
 <window>
   <defaultcontrol always="true">6000</defaultcontrol>
   <coordinates>
@@ -16,6 +19,7 @@
       <texture colordiffuse="D0FFFFFF">screensaver-black.png</texture>
     </control>
     <control type="fixedlist" id="6000">
+      <visible allowhiddenfocus="true">String.IsEmpty(Window.Property(grid)) | !String.IsEmpty(Window.Property(zoom))</visible>
       <description>Slides: one picture fills the screen, Left/Right page</description>
       <posx>0</posx>
       <posy>0</posy>
@@ -57,7 +61,257 @@
       <aligny>center</aligny>
       <font>font13</font>
       <textcolor>FFFFFFFF</textcolor>
+      <visible>String.IsEmpty(Window.Property(grid)) | !String.IsEmpty(Window.Property(zoom))</visible>
       <label>$INFO[Container(6000).ListItem.Label]   $INFO[Container(6000).CurrentItem] / $INFO[Container(6000).NumItems]</label>
+    </control>
+    <control type="panel" id="6102">
+      <description>Snap compare, 2 cells</description>
+      <visible allowhiddenfocus="true">String.IsEqual(Window.Property(grid),2) + String.IsEmpty(Window.Property(zoom))</visible>
+      <posx>0</posx>
+      <posy>0</posy>
+      <width>1920</width>
+      <height>1000</height>
+      <orientation>vertical</orientation>
+      <scrolltime>200</scrolltime>
+      <itemlayout width="960" height="1000">
+        <control type="image">
+          <posx>10</posx>
+          <posy>10</posy>
+          <width>940</width>
+          <height>930</height>
+          <aspectratio>keep</aspectratio>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+        </control>
+        <control type="label">
+          <posx>10</posx>
+          <posy>940</posy>
+          <width>940</width>
+          <height>50</height>
+          <align>center</align>
+          <aligny>center</aligny>
+          <font>font13</font>
+          <textcolor>FFFFFFFF</textcolor>
+          <label>$INFO[ListItem.Label]</label>
+        </control>
+      </itemlayout>
+      <focusedlayout width="960" height="1000">
+        <control type="image">
+          <posx>0</posx>
+          <posy>0</posy>
+          <width>960</width>
+          <height>1000</height>
+          <texture>focus.png</texture>
+        </control>
+        <control type="image">
+          <posx>10</posx>
+          <posy>10</posy>
+          <width>940</width>
+          <height>930</height>
+          <aspectratio>keep</aspectratio>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+        </control>
+        <control type="label">
+          <posx>10</posx>
+          <posy>940</posy>
+          <width>940</width>
+          <height>50</height>
+          <align>center</align>
+          <aligny>center</aligny>
+          <font>font13</font>
+          <textcolor>FFFFFFFF</textcolor>
+          <label>$INFO[ListItem.Label]</label>
+        </control>
+      </focusedlayout>
+    </control>
+    <control type="panel" id="6104">
+      <description>Snap compare, 4 cells</description>
+      <visible allowhiddenfocus="true">String.IsEqual(Window.Property(grid),4) + String.IsEmpty(Window.Property(zoom))</visible>
+      <posx>0</posx>
+      <posy>0</posy>
+      <width>1920</width>
+      <height>1000</height>
+      <orientation>vertical</orientation>
+      <scrolltime>200</scrolltime>
+      <itemlayout width="960" height="500">
+        <control type="image">
+          <posx>10</posx>
+          <posy>10</posy>
+          <width>940</width>
+          <height>430</height>
+          <aspectratio>keep</aspectratio>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+        </control>
+        <control type="label">
+          <posx>10</posx>
+          <posy>440</posy>
+          <width>940</width>
+          <height>50</height>
+          <align>center</align>
+          <aligny>center</aligny>
+          <font>font13</font>
+          <textcolor>FFFFFFFF</textcolor>
+          <label>$INFO[ListItem.Label]</label>
+        </control>
+      </itemlayout>
+      <focusedlayout width="960" height="500">
+        <control type="image">
+          <posx>0</posx>
+          <posy>0</posy>
+          <width>960</width>
+          <height>500</height>
+          <texture>focus.png</texture>
+        </control>
+        <control type="image">
+          <posx>10</posx>
+          <posy>10</posy>
+          <width>940</width>
+          <height>430</height>
+          <aspectratio>keep</aspectratio>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+        </control>
+        <control type="label">
+          <posx>10</posx>
+          <posy>440</posy>
+          <width>940</width>
+          <height>50</height>
+          <align>center</align>
+          <aligny>center</aligny>
+          <font>font13</font>
+          <textcolor>FFFFFFFF</textcolor>
+          <label>$INFO[ListItem.Label]</label>
+        </control>
+      </focusedlayout>
+    </control>
+    <control type="panel" id="6109">
+      <description>Snap compare, 9 cells</description>
+      <visible allowhiddenfocus="true">String.IsEqual(Window.Property(grid),9) + String.IsEmpty(Window.Property(zoom))</visible>
+      <posx>0</posx>
+      <posy>0</posy>
+      <width>1920</width>
+      <height>1000</height>
+      <orientation>vertical</orientation>
+      <scrolltime>200</scrolltime>
+      <itemlayout width="640" height="333">
+        <control type="image">
+          <posx>10</posx>
+          <posy>10</posy>
+          <width>620</width>
+          <height>263</height>
+          <aspectratio>keep</aspectratio>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+        </control>
+        <control type="label">
+          <posx>10</posx>
+          <posy>273</posy>
+          <width>620</width>
+          <height>50</height>
+          <align>center</align>
+          <aligny>center</aligny>
+          <font>font13</font>
+          <textcolor>FFFFFFFF</textcolor>
+          <label>$INFO[ListItem.Label]</label>
+        </control>
+      </itemlayout>
+      <focusedlayout width="640" height="333">
+        <control type="image">
+          <posx>0</posx>
+          <posy>0</posy>
+          <width>640</width>
+          <height>333</height>
+          <texture>focus.png</texture>
+        </control>
+        <control type="image">
+          <posx>10</posx>
+          <posy>10</posy>
+          <width>620</width>
+          <height>263</height>
+          <aspectratio>keep</aspectratio>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+        </control>
+        <control type="label">
+          <posx>10</posx>
+          <posy>273</posy>
+          <width>620</width>
+          <height>50</height>
+          <align>center</align>
+          <aligny>center</aligny>
+          <font>font13</font>
+          <textcolor>FFFFFFFF</textcolor>
+          <label>$INFO[ListItem.Label]</label>
+        </control>
+      </focusedlayout>
+    </control>
+    <control type="panel" id="6116">
+      <description>Snap compare, 16 cells</description>
+      <visible allowhiddenfocus="true">String.IsEqual(Window.Property(grid),16) + String.IsEmpty(Window.Property(zoom))</visible>
+      <posx>0</posx>
+      <posy>0</posy>
+      <width>1920</width>
+      <height>1000</height>
+      <orientation>vertical</orientation>
+      <scrolltime>200</scrolltime>
+      <itemlayout width="480" height="250">
+        <control type="image">
+          <posx>10</posx>
+          <posy>10</posy>
+          <width>460</width>
+          <height>180</height>
+          <aspectratio>keep</aspectratio>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+        </control>
+        <control type="label">
+          <posx>10</posx>
+          <posy>190</posy>
+          <width>460</width>
+          <height>50</height>
+          <align>center</align>
+          <aligny>center</aligny>
+          <font>font13</font>
+          <textcolor>FFFFFFFF</textcolor>
+          <label>$INFO[ListItem.Label]</label>
+        </control>
+      </itemlayout>
+      <focusedlayout width="480" height="250">
+        <control type="image">
+          <posx>0</posx>
+          <posy>0</posy>
+          <width>480</width>
+          <height>250</height>
+          <texture>focus.png</texture>
+        </control>
+        <control type="image">
+          <posx>10</posx>
+          <posy>10</posy>
+          <width>460</width>
+          <height>180</height>
+          <aspectratio>keep</aspectratio>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+        </control>
+        <control type="label">
+          <posx>10</posx>
+          <posy>190</posy>
+          <width>460</width>
+          <height>50</height>
+          <align>center</align>
+          <aligny>center</aligny>
+          <font>font13</font>
+          <textcolor>FFFFFFFF</textcolor>
+          <label>$INFO[ListItem.Label]</label>
+        </control>
+      </focusedlayout>
+    </control>
+    <control type="label" id="6002">
+      <description>Grid caption</description>
+      <visible>!String.IsEmpty(Window.Property(grid)) + String.IsEmpty(Window.Property(zoom))</visible>
+      <posx>40</posx>
+      <posy>1010</posy>
+      <width>1840</width>
+      <height>50</height>
+      <align>center</align>
+      <aligny>center</aligny>
+      <font>font13</font>
+      <textcolor>FFFFFFFF</textcolor>
+      <label>$INFO[Window.Property(title)]</label>
     </control>
   </controls>
 </window>

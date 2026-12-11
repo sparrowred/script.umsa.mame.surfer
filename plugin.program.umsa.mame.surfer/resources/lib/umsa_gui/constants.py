@@ -52,6 +52,12 @@ SOFTWARE_BUTTON = 4000
 # controls of the artwork viewer dialog (``umsa_artview.xml``)
 ARTVIEW_SLIDES = 6000
 ARTVIEW_LABEL = 6001
+ARTVIEW_TITLE = 6002
+# panels of 2, 4, 9 and 16 pictures
+ARTVIEW_GRID_2 = 6102
+ARTVIEW_GRID_4 = 6104
+ARTVIEW_GRID_9 = 6109
+ARTVIEW_GRID_16 = 6116
 ARTVIEW_XML = 'umsa_artview.xml'
 # ListItem properties of the SYSTEM_WRAPLIST tiles, the skin repeats the names
 # and values: 'game' marks the tiles of software with the same name (another
@@ -180,6 +186,7 @@ GROUP_ARTWORK = 'artwork'
 ENTRY_ARTWORK = 'artwork'
 ARTWORK_COVER = 'cover'
 ARTWORK_ALL = 'all'
+ARTWORK_COMPARE = 'compare'
 # track row of the all-tracks list: 'alltrack::<kind>|<set key>|<1-based track>'
 ENTRY_ALL_TRACK = 'alltrack'
 # set title row of the all-tracks list: 'alltrackset::<n>', no action

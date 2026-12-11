@@ -52,6 +52,7 @@ from . import gamelist as gamelist_workflows
 from . import strings as S
 from .constants import (
     ARTWORK_ALL,
+    ARTWORK_COMPARE,
     ARTWORK_COVER,
     ENTRY_ALBUM,
     ENTRY_ALL_TRACK,
@@ -329,7 +330,8 @@ def _heading(string_id, group):
 def _artwork_entries(software):
     """Return the artwork group: heading and the slideshow rows that have pictures.
 
-    "All artwork" is left out when it shows the same pictures as the covers.
+    "All artwork" is left out when it shows the same pictures as the covers;
+    "Snap compare" needs the snaps of at least two systems.
     """
 
     covers = len(artwork_viewer.cover_pictures(software))
@@ -337,6 +339,9 @@ def _artwork_entries(software):
     rows = []
     if covers:
         rows.append(_artwork_row(ARTWORK_COVER, tr(S.ARTWORK_COVER_ENTRY, covers)))
+    systems = len(artwork_viewer.snap_pictures(software))
+    if systems >= artwork_viewer.MIN_COMPARE_SYSTEMS:
+        rows.append(_artwork_row(ARTWORK_COMPARE, tr(S.ARTWORK_COMPARE_ENTRY, systems)))
     if everything != covers:
         rows.append(_artwork_row(ARTWORK_ALL, tr(S.ARTWORK_ALL_ENTRY, everything)))
     if not rows:

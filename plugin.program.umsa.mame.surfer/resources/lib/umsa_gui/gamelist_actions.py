@@ -59,6 +59,7 @@ from .constants import (
     ACTION_START_KODI,
     ACTION_START_MAME,
     ARTWORK_ALL,
+    ARTWORK_COMPARE,
     ARTWORK_COVER,
     ENTRY_ACTION,
     ENTRY_ALBUM,
@@ -784,13 +785,16 @@ def _play_random_track(ctx):
 
 
 def _artwork_click(ctx, which):
-    """Show the artwork slideshow ``which`` (``ARTWORK_COVER`` or ``ARTWORK_ALL``).
+    """Show the artwork view ``which`` (``ARTWORK_COVER``, ``_ALL`` or ``_COMPARE``).
 
     The viewer is modal over the window, so a playing video keeps playing.
     """
 
     try:
-        shown = artwork_viewer.show_slideshow(ctx.artwork_viewer, which)
+        if which == ARTWORK_COMPARE:
+            shown = artwork_viewer.show_snap_compare(ctx.artwork_viewer)
+        else:
+            shown = artwork_viewer.show_slideshow(ctx.artwork_viewer, which)
     except Exception as error:  # noqa: BLE001 - reported to the user
         _report(ctx, S.ARTWORK_VIEW_FAILED, f'artwork slideshow {which}', error)
         return

@@ -1,8 +1,9 @@
-"""Artwork slideshows of the media list: the cover slideshow and all artwork.
+"""Artwork views of the media list: cover slideshow, all artwork and snap compare.
 
 The pictures are the paths ``artwork_presenter.create_artworklist`` resolved
 already, so nothing is copied; a dialog of its own shows them because Kodi's
-``SlideShow`` needs a real folder.
+``SlideShow`` needs a real folder. Snap compare shows one snap per system in a
+grid, whose cells shrink with the number of systems.
 """
 
 from dataclasses import dataclass
@@ -10,23 +11,41 @@ from dataclasses import dataclass
 import xbmcgui
 from umsa_core.artwork import COVER_ART_TYPES
 
+from . import strings as S
 from .constants import (
     ACTION_CANCEL_DIALOG,
     ACTION_ENTER,
+    ARTVIEW_GRID_2,
+    ARTVIEW_GRID_4,
+    ARTVIEW_GRID_9,
+    ARTVIEW_GRID_16,
     ARTVIEW_SLIDES,
     ARTVIEW_XML,
     ARTWORK_COVER,
 )
 from .paths import ADDON_PATH
+from .strings import tr
+
+# the largest panel scrolls when there are more systems
+GRID_IDS = {
+    2: ARTVIEW_GRID_2, 4: ARTVIEW_GRID_4, 9: ARTVIEW_GRID_9, 16: ARTVIEW_GRID_16}
+# window properties of the dialog, the skin repeats the names
+PROPERTY_GRID = 'grid'
+PROPERTY_TITLE = 'title'
+PROPERTY_ZOOM = 'zoom'
+GRID_SIZES = {grid_id: size for size, grid_id in GRID_IDS.items()}
+# snap compare is offered from this many systems on
+MIN_COMPARE_SYSTEMS = 2
 
 
 @dataclass(frozen=True)
 class Picture:
-    """One picture of a slideshow: its path or URL, artwork type and caption."""
+    """One picture of a view: its path or URL, artwork type, caption and system."""
 
     path: str
     art_type: str
     label: str
+    system: str = ''
 
 
 @dataclass
@@ -66,16 +85,62 @@ def all_pictures(software):
     return _pictures(software)
 
 
+def grid_size(count):
+    """Return the cell count (2, 4, 9 or 16) of the panel that fits ``count`` pictures."""
+
+    for size in (2, 4, 9):
+        if count <= size:
+            return size
+    return 16
+
+
+def snap_pictures(software):
+    """Return the first snap of every system, in software order.
+
+    A set whose system has a picture already is skipped, and so is a set
+    without a scanned ``snap`` row; screenshots of the MAME snapshot folder
+    and title screens do not count.
+    """
+
+    pictures = []
+    seen = set()
+    for machine in software.info:
+        for set_info in machine:
+            system = set_info.get('system_abbr') or set_info['swl_name']
+            if system in seen:
+                continue
+            for art_type, path in set_info.get('left_art', ()):
+                if path and art_type == 'snap':
+                    seen.add(system)
+                    label = f"{art_type} - {set_info['gamename']} ({system})"
+                    pictures.append(Picture(path, art_type, label, system))
+                    break
+    return pictures
+
+
 class ArtworkViewer(xbmcgui.WindowXMLDialog):
-    """Full-screen dialog paging through pictures; Back and OK close it."""
+    """Full-screen dialog paging through pictures or showing them in a grid.
+
+    In the grid, OK opens the picture big in the slides view and Back returns
+    to the grid. Otherwise Back and OK close the dialog.
+    """
 
     _filled = False
     _pictures = ()
+    _grid_id = 0
+    _title = ''
+    _zoomed = False
 
     def set_pictures(self, pictures):
         """Set the pictures the next ``onInit`` shows."""
 
         self._pictures = pictures
+
+    def set_grid(self, title):
+        """Show the pictures in a grid with the caption ``title`` instead of slides."""
+
+        self._grid_id = GRID_IDS[grid_size(len(self._pictures))]
+        self._title = title
 
     def onInit(self):
         """Fill the slide list once; Kodi runs ``onInit`` again after a child window."""
@@ -83,30 +148,69 @@ class ArtworkViewer(xbmcgui.WindowXMLDialog):
         if self._filled:
             return
         self._filled = True
+        self.getControl(ARTVIEW_SLIDES).addItems(self._items(lambda picture: picture.label))
+        if self._grid_id:
+            self.getControl(self._grid_id).addItems(
+                self._items(lambda picture: picture.system or picture.label))
+            self.setProperty(PROPERTY_GRID, str(GRID_SIZES[self._grid_id]))
+            self.setProperty(PROPERTY_TITLE, self._title)
+            self.setFocusId(self._grid_id)
+
+    def _items(self, caption):
+        """Return a ListItem per picture, labelled with ``caption(picture)``."""
+
         items = []
         for picture in self._pictures:
-            item = xbmcgui.ListItem(picture.label, offscreen=True)
+            item = xbmcgui.ListItem(caption(picture), offscreen=True)
             item.setArt({'icon': picture.path})
             items.append(item)
-        self.getControl(ARTVIEW_SLIDES).addItems(items)
+        return items
 
     def onAction(self, action):
-        """Close on Back and OK; Left and Right page in the skin."""
+        """Go back from the big picture or close; Left and Right page in the skin.
 
-        if action.getId() in ACTION_CANCEL_DIALOG + ACTION_ENTER:
-            self.close()
+        OK is left to ``onClick`` in grid mode, where the focused control
+        reports it.
+        """
+
+        action_id = action.getId()
+        if action_id in ACTION_CANCEL_DIALOG or (action_id in ACTION_ENTER and not self._grid_id):
+            self._leave()
 
     def onClick(self, control_id):
-        """Close on a mouse click on a picture."""
+        """Open the clicked grid picture big; any other click goes back or closes."""
 
-        self.close()
+        if self._grid_id and control_id == self._grid_id:
+            position = self.getControl(self._grid_id).getSelectedPosition()
+            self.getControl(ARTVIEW_SLIDES).selectItem(position)
+            self._zoomed = True
+            self.setProperty(PROPERTY_ZOOM, '1')
+            self.setFocusId(ARTVIEW_SLIDES)
+        else:
+            self._leave()
+
+    def _leave(self):
+        """Return from the big picture to the grid, else close the dialog."""
+
+        if self._zoomed:
+            self._zoomed = False
+            self.setProperty(PROPERTY_ZOOM, '')
+            self.setFocusId(self._grid_id)
+        else:
+            self.close()
 
 
-def show_pictures(pictures):
-    """Show ``pictures`` in the viewer until the user closes it (GUI thread)."""
+def show_pictures(pictures, grid_title=None):
+    """Show ``pictures`` in the viewer until the user closes it (GUI thread).
+
+    With ``grid_title`` the pictures are shown as a grid under that caption,
+    else as slides.
+    """
 
     viewer = ArtworkViewer(ARTVIEW_XML, ADDON_PATH, 'default', '1080i')
     viewer.set_pictures(pictures)
+    if grid_title is not None:
+        viewer.set_grid(grid_title)
     viewer.doModal()
     del viewer
 
@@ -127,4 +231,18 @@ def show_slideshow(ctx, which):
     if not pictures:
         return False
     show_pictures(pictures)
+    return True
+
+
+def show_snap_compare(ctx):
+    """Show the first snap of every system side by side.
+
+    Returns:
+        ``False`` when the software has no snap, else ``True``.
+    """
+
+    pictures = snap_pictures(ctx.software)
+    if not pictures:
+        return False
+    show_pictures(pictures, tr(S.ARTWORK_COMPARE_ENTRY, len(pictures)))
     return True
