@@ -1,11 +1,10 @@
-"""MARP and YouTube search (network) and MARP downloads.
+"""MARP search and downloads.
 
 Idea: https://replay.marpirc.net/txt/scores3.htm lists all MAME arcade sets
 with replays, also scores and players (only the first 3).
 """
 
 import os
-from html import unescape
 from io import BytesIO
 from re import findall, fullmatch
 from urllib.parse import urlencode
@@ -14,7 +13,6 @@ from zipfile import ZipFile
 from .http_fetch import open_url
 
 MARP_URL = "https://replay.marpirc.net"
-YT_URL = "https://www.youtube.com"
 
 
 def marp_search(short_name='', long_name='', version='', first_rank=1, last_rank=999,
@@ -169,16 +167,3 @@ def marp_download(zip_url, path):
         if not extracted:
             raise ValueError(f"MARP recording {zip_url!r} has no .inp file")
     return inp_name
-
-def youtube_search(gamename, machine):
-    """Return ``[(video id, title), …]`` of a Youtube search for game and machine.
-
-    Scrapes the result page; if it breaks, compare the query string with a
-    browser search and look for the video id in the saved result page.
-    """
-
-    query_string = urlencode({"search_query": f"{gamename} {machine}"})
-    with open_url(f"{YT_URL}/results?{query_string}", timeout=30) as url_open:
-        html_content = unescape(url_open.read().decode('utf-8', errors='ignore'))
-    return findall(r'{"videoId":"(.{11})".*?"text":"(.*?)"', html_content)
-

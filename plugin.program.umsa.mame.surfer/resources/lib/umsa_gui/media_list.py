@@ -685,11 +685,12 @@ def play_random_youtube(ctx):
             reason_id=S.REASON_YOUTUBE_MISSING)
         return True
     title = split_gamename(ctx.software.actset['gamename'])[0]
-    machine = ctx.software.actset['machine_name']
+    actset = ctx.software.actset
+    system = actset.get('system_abbr') or actset['swl_name']
     try:
         hits = progress_call.call_with_progress(
             ctx.services, S.MEDIA_YOUTUBE, S.PROGRESS_SEARCHING,
-            lambda: youtube.search(title, machine))
+            lambda: youtube.search(title, system))
         if hits:
             ctx.services.player.play(
                 optional_plugins.YOUTUBE_PLAY_URL.format(choice(hits)[0]), windowed=True)

@@ -1,8 +1,8 @@
 """YouTube search for the frontend.
 
 The YouTube plugin is asked first through JSON-RPC (``Files.GetDirectory`` on
-its search URL); when that gives no video, Core scrapes youtube.com. Neither
-path raises out of :func:`search`.
+its search URL); when that gives no video, Core scrapes youtube.com through
+``youtube_scrape``. Neither path raises out of :func:`search`.
 """
 
 import json
@@ -10,8 +10,7 @@ import traceback
 from urllib.parse import parse_qs, quote, urlparse
 
 import xbmc
-from umsa_core import log
-from umsa_core.support import youtube_search
+from umsa_core import log, youtube_scrape
 
 from .optional_plugins import YOUTUBE_ADDON_ID
 
@@ -65,17 +64,25 @@ def plugin_search(query):
         return []
 
 
-def search(gamename, machine):
-    """Return ``[(video_id, title), ...]`` for a game on a machine.
+def _label(hit):
+    """Return the list label of a scraped hit: its title, plus the length when known."""
 
-    Plugin first, scraping only when the plugin finds nothing. Never raises.
+    return f"{hit.title} ({hit.length})" if hit.length else hit.title
+
+
+def search(title, system):
+    """Return ``[(video_id, label), ...]`` for a game on a system.
+
+    The query is ``"<title> <system>"`` for both paths. Plugin first, scraping
+    only when the plugin finds nothing. Never raises.
     """
 
-    hits = plugin_search(f"{gamename} {machine}")
+    query = f"{title} {system}"
+    hits = plugin_search(query)
     if hits:
         return hits
     try:
-        return youtube_search(gamename, machine)
+        return [(hit.video_id, _label(hit)) for hit in youtube_scrape.search(query)]
     except Exception as error:  # noqa: BLE001 - reported as "nothing found"
         log(f"UMSA gui: youtube scraping failed: {error}\n{traceback.format_exc()}",
             level="error")

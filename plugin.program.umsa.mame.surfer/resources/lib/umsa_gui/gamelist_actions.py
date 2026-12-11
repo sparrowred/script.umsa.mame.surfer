@@ -293,11 +293,11 @@ def _youtube_search_click(ctx):
             reason_id=S.REASON_YOUTUBE_MISSING)
         return
     yt_title = split_gamename(ctx.software.actset['gamename'])[0]
-    yt_machine = ctx.software.actset['machine_name']
+    yt_system = ctx.software.actset.get('system_abbr') or ctx.software.actset['swl_name']
     try:
         yt_hits = progress_call.call_with_progress(
             ctx.services, S.MEDIA_YOUTUBE, S.PROGRESS_SEARCHING,
-            lambda: youtube.search(yt_title, yt_machine))
+            lambda: youtube.search(yt_title, yt_system))
     except CallCancelled:
         log('UMSA gui: youtube search cancelled', level='debug')
         return

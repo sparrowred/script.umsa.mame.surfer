@@ -6,7 +6,7 @@ import socket
 import ssl
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit, urlunsplit
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from .logging import log
 
@@ -21,6 +21,12 @@ def _http_variant(url: str) -> str:
 
     parts = urlsplit(url)
     return urlunsplit(("http", *parts[1:]))
+
+
+def _target(url: str, headers: dict | None):
+    """Return what ``urlopen`` gets: ``url`` itself, or a ``Request`` carrying ``headers``."""
+
+    return Request(url, headers=headers) if headers else url
 
 
 def _fallback_kind(error: BaseException) -> str | None:
@@ -44,7 +50,8 @@ def _fallback_kind(error: BaseException) -> str | None:
     return None
 
 
-def open_url(url: str, data: bytes | None = None, timeout: float = 10):
+def open_url(url: str, data: bytes | None = None, timeout: float = 10,
+             headers: dict | None = None):
     """Open ``url`` over HTTPS and fall back to HTTP when HTTPS is not served.
 
     The certificate is always verified; a certificate error leads to the
@@ -55,6 +62,7 @@ def open_url(url: str, data: bytes | None = None, timeout: float = 10):
         url: An ``https://`` URL.
         data: Optional POST body.
         timeout: Seconds for each attempt.
+        headers: Optional request headers, sent with the HTTPS and the HTTP attempt.
 
     Returns:
         The response object of ``urlopen`` (a context manager).
@@ -69,9 +77,9 @@ def open_url(url: str, data: bytes | None = None, timeout: float = 10):
         raise ValueError(f"open_url needs an https:// URL, got {url!r}")
     host = urlsplit(url).netloc
     if host in _PLAIN_HTTP_HOSTS:
-        return urlopen(_http_variant(url), data=data, timeout=timeout)
+        return urlopen(_target(_http_variant(url), headers), data=data, timeout=timeout)
     try:
-        return urlopen(url, data=data, timeout=timeout)
+        return urlopen(_target(url, headers), data=data, timeout=timeout)
     except (HTTPError, URLError, ssl.SSLError) as error:
         kind = _fallback_kind(error)
         if kind is None:
@@ -82,6 +90,6 @@ def open_url(url: str, data: bytes | None = None, timeout: float = 10):
             _PLAIN_HTTP_HOSTS.add(host)
         https_error = error
     try:
-        return urlopen(_http_variant(url), data=data, timeout=timeout)
+        return urlopen(_target(_http_variant(url), headers), data=data, timeout=timeout)
     except Exception as http_error:
         raise http_error from https_error
