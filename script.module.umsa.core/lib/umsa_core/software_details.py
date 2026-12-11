@@ -389,22 +389,16 @@ class SoftwareDetails:
             last_nice = make_time_nice(status['last_played'], now=True)
 
             if order == "time_played":
-                last = '{}x, {}'.format(
-                    status["play_count"],
-                    last_nice,
-                )
+                last = f"{status['play_count']}x, {last_nice}"
                 first = time_played
             elif order == "play_count":
                 last = f'{time_played}, {last_nice}'
-                first = '{}x'.format(status['play_count'])
+                first = f"{status['play_count']}x"
             else:
-                last = '{}, {}x'.format(
-                    time_played,
-                    status["play_count"],
-                )
+                last = f"{time_played}, {status['play_count']}x"
                 first = last_nice
 
-            name = "{} ({}, {})".format(status['name'], status['year'], status['maker'],)
+            name = f"{status['name']} ({status['year']}, {status['maker']})"
             results.append({'id': software_id, 'name': name, 'year': first, 'maker': last,})
 
         return results, 0

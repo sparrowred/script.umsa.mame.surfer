@@ -146,8 +146,7 @@ def recommended_text(text) -> str:
         if line.startswith(_RECOMMENDED):
             inside = True
             if '(' in line:
-                parts.append("- {}:{}".format(
-                    line[line.find('(') + 1:line.find(')')], _CR))
+                parts.append(f"- {line[line.find('(') + 1:line.find(')')]}:{_CR}")
         elif inside and line:
             if _SECTION_END.match(line):
                 inside = False

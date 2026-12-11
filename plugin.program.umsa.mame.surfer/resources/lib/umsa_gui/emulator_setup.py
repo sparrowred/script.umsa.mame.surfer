@@ -361,8 +361,9 @@ def marp_replayer(ctx, dl_file=None, set_name=None, random=None):
         else:
             marp_list = []
             for i in all_marps:
-                marp_list.append("{}[CR] {}: {} ({}, {})".format(
-                    i['gamename'], i['player'], i['rank'], i['percentage'], i['points']))
+                marp_list.append(
+                    f"{i['gamename']}[CR] {i['player']}: {i['rank']} "
+                    f"({i['percentage']}, {i['points']})")
             ret = ctx.services.dialog.select(
                 tr(S.MARP_SELECT_REPLAY, rand_version), marp_list, useDetails=True)
             # A cancelled select() returns -1; index 0 is a valid choice.

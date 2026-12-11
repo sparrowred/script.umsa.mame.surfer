@@ -383,7 +383,7 @@ def _build_legacy_path(art: dict[str, Any], set_info: dict[str, Any],
     else:
         filename = os.path.join(
             path_root, art['type'], set_info['swl_name'],
-            "{}.{}".format(set_info['name'], art['extension'])
+            f"{set_info['name']}.{art['extension']}"
         )
     return filename
 

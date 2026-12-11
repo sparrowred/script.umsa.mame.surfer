@@ -463,7 +463,7 @@ class RenderSession:
                 render_left_picture(ctx, art, roots)
 
                 saver.overlay_control(INFO_LABEL).setLabel(f"{art['gamename']}")
-                detail = "{}, {}".format(art['year'], art['maker'])
+                detail = f"{art['year']}, {art['maker']}"
                 if art.get('system_abbr'):
                     detail = f"{detail} \u00b7 {art['system_abbr']}"
                 saver.overlay_control(INFO_DETAIL).setLabel(detail)

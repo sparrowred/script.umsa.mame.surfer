@@ -129,10 +129,9 @@ def create_gui_element_from_snap(set_info, image, art_type='unset'):
 
     list_item = xbmcgui.ListItem(offscreen=True)
     label = swl_label(set_info)
-    list_item.setLabel("{}: {} ({})".format(art, set_info['detail'], label))
+    list_item.setLabel(f"{art}: {set_info['detail']} ({label})")
     list_item.setArt({'icon': image})
-    list_item.setProperty('detail', "{}: {} {}".format(
-        art, label, set_info['detail']))
+    list_item.setProperty('detail', f"{art}: {label} {set_info['detail']}")
     aspect = check_image_aspect(set_info)
     for name in ('Vertical', 'Horizontal', 'NotScaled'):
         list_item.setProperty(name, '1' if aspect == name else '')
@@ -206,10 +205,8 @@ def create_artworklist(ctx):
                 if art_category == 'right':
                     list_item = xbmcgui.ListItem(offscreen=True)
                     label = swl_label(set_info)
-                    list_item.setLabel("{}: {} ({})".format(
-                        art['type'], set_info['detail'], label))
-                    list_item.setProperty('detail', "{}: {} {}".format(
-                        art['type'], label, set_info['detail']))
+                    list_item.setLabel(f"{art['type']}: {set_info['detail']} ({label})")
+                    list_item.setProperty('detail', f"{art['type']}: {label} {set_info['detail']}")
                     list_item.setArt({'icon': filename})
                     set_info['right_pics'].append(list_item)
                     set_info['right_art'].append((art['type'], filename))

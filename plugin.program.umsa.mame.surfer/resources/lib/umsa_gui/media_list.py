@@ -240,9 +240,8 @@ def _marp_entries(ctx, set_info):
     rows = [{'name': tr(S.MEDIA_REPLAYS), 'id': MARP_SEARCH_ID, 'year': '', 'maker': ''}]
     for replay in stored.replays:
         rows.append({
-            'name': "{} ({} - {})".format(
-                replay['player'], replay['percentage'], replay['points']),
-            'id': "{}::{}".format(replay['set_name'], replay['download']),
+            'name': f"{replay['player']} ({replay['percentage']} - {replay['points']})",
+            'id': f"{replay['set_name']}::{replay['download']}",
             'year': replay['rank'], 'maker': replay['version']})
     if stored.more:
         rows.append({'name': tr(S.MEDIA_REPLAYS_MORE), 'id': MARP_MORE_ID,

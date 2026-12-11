@@ -479,7 +479,7 @@ class GameRepository:
                 machines.append(
                     {
                         'id'       : db_result['id'],
-                        'name'     : "{}, {}".format(db_result['gamename'], db_result['maker']),
+                        'name'     : f"{db_result['gamename']}, {db_result['maker']}",
                         'label2'   : db_result['gamename'],
                         'setname'  : db_result['name'],
                         'detail'   : db_result['detail'],
@@ -488,7 +488,7 @@ class GameRepository:
                         'filter'   : db_result['filtr'],
                         'year'     : db_result['year'],
                         'source'   : db_result['source'],
-                        'maker'    : "{},{}".format(db_result['status'], db_result['filtr'])
+                        'maker'    : f"{db_result['status']},{db_result['filtr']}"
                     }
                 )
                 if machine == db_result['name']:

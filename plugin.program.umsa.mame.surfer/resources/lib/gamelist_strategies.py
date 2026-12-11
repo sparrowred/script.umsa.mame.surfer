@@ -156,7 +156,7 @@ def machine(ctx):
         results.append({'id': 0, 'name': "----------", 'year': '', 'maker': ''})
         gl_label = tr(S.LIST_MACHINES_FOR, swl_label(ctx.actset, with_system=True), len(results))
     for i in emus:
-        results.append({'id': "emu_conn::{}".format(i['emu_conn_id']),
+        results.append({'id': f"emu_conn::{i['emu_conn_id']}",
                         'name': i['name'], 'year': '', 'maker': ''})
     if ctx.actset['swl_name'] == 'exodos':
         results.append(_action_row(ACTION_START_EXODOS, tr(S.START_EXODOS)))
