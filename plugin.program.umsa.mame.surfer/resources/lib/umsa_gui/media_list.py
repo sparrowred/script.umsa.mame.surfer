@@ -19,6 +19,7 @@ from umsa_core.dat_parser import find_recommended
 from umsa_core.exodos_artwork import SOURCE as EXODOS_SOURCE
 from umsa_core.game_labels import split_gamename
 from umsa_core.game_repository import parse_recommended_games
+from umsa_core.marp_list import parse_stored
 from umsa_core.media_files import (
     MEDIA_KINDS,
     art_file_name,
@@ -44,6 +45,7 @@ from .constants import (
     KIND_MEDIA,
     KIND_VGM_TRACKS,
     SEARCH_MARP,
+    SEARCH_MARP_MORE,
     SEARCH_YOUTUBE,
 )
 from .strings import tr
@@ -51,6 +53,7 @@ from .strings import tr
 # heading rows that start an online search when clicked
 YOUTUBE_SEARCH_ID = f"{ENTRY_SEARCH}::{SEARCH_YOUTUBE}"
 MARP_SEARCH_ID = f"{ENTRY_SEARCH}::{SEARCH_MARP}"
+MARP_MORE_ID = f"{ENTRY_SEARCH}::{SEARCH_MARP_MORE}"
 
 
 @dataclass
@@ -90,6 +93,49 @@ def has_mame_set(software):
 
     return any(set_info.get('swl_name') == 'mame'
                for machine in software.info for set_info in machine)
+
+
+def marp_set(software):
+    """Return the set whose MARP replays are shown, or ``None``.
+
+    The active set when it is an arcade (MAME) set, else the first arcade set
+    of the software.
+    """
+
+    if software.actset.get('swl_name') == 'mame':
+        return software.actset
+    for machine in software.info:
+        for set_info in machine:
+            if set_info.get('swl_name') == 'mame':
+                return set_info
+    return None
+
+
+def _marp_entries(ctx, set_info):
+    """Return the replay rows of ``set_info``: heading, replays, "next 50" row.
+
+    Without a stored list the heading asks for the search.
+    """
+
+    media = ctx.services.ggdb.status.get_further_media(set_info['id'])
+    if not (media and media['marp']):
+        return [{'name': tr(S.MEDIA_REPLAYS_SEARCH), 'id': MARP_SEARCH_ID,
+                 'year': '', 'maker': ''}]
+    stored = parse_stored(media['marp'])
+    if not stored.valid:
+        xbmc.log(f"UMSA gui: stored replays of set {set_info['id']} are unreadable",
+                 xbmc.LOGWARNING)
+    rows = [{'name': tr(S.MEDIA_REPLAYS), 'id': MARP_SEARCH_ID, 'year': '', 'maker': ''}]
+    for replay in stored.replays:
+        rows.append({
+            'name': "{} ({} - {})".format(
+                replay['player'], replay['percentage'], replay['points']),
+            'id': "{}::{}".format(replay['set_name'], replay['download']),
+            'year': replay['rank'], 'maker': replay['version']})
+    if stored.more:
+        rows.append({'name': tr(S.MEDIA_REPLAYS_MORE), 'id': MARP_MORE_ID,
+                     'year': '', 'maker': ''})
+    return rows
 
 
 def _sid_entry(ctx, art):
@@ -195,17 +241,6 @@ def choose_media(ctx):
     else:
         yt_list = [{'name': tr(S.MEDIA_YOUTUBE_SEARCH),
                     'id': YOUTUBE_SEARCH_ID, 'year': '', 'maker': ''}]
-    if media and media['marp']:
-        marp_list = [{'name': tr(S.MEDIA_REPLAYS), 'id': MARP_SEARCH_ID,
-                      'year': '', 'maker': ''}]
-        for i in loads(media['marp']):
-            marp_list.append({
-                'name': "{} ({} - {})".format(i['player'], i['percentage'], i['points']),
-                'id': "{}::{}".format(i['set_name'], i['download']),
-                'year': i['rank'], 'maker': i['version']})
-    else:
-        marp_list = [{'name': tr(S.MEDIA_REPLAYS_SEARCH),
-                      'id': MARP_SEARCH_ID, 'year': '', 'maker': ''}]
 
     exodos_video = _exodos_youtube_entry(ctx)
     if exodos_video and yt_list:
@@ -221,7 +256,7 @@ def choose_media(ctx):
             pos = 1
     media_list.extend(yt_list)
     if has_mame_set(ctx.software):
-        media_list.extend(marp_list)
+        media_list.extend(_marp_entries(ctx, marp_set(ctx.software)))
 
     gamelist_workflows.popup_gamelist(ctx.gamelist, media_list, tr(S.CHOOSE_MEDIA), pos=pos, kind=KIND_MEDIA)
 

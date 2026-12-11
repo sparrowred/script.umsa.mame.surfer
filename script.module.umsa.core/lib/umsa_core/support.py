@@ -7,7 +7,7 @@ with replays, also scores and players (only the first 3).
 import os
 from html import unescape
 from io import BytesIO
-from re import findall
+from re import findall, fullmatch
 from urllib.parse import urlencode
 from zipfile import ZipFile
 
@@ -17,12 +17,19 @@ MARP_URL = "https://replay.marpirc.net"
 YT_URL = "https://www.youtube.com"
 
 
-def marp_search(short_name='', long_name='', version=''):
+def marp_search(short_name='', long_name='', version='', first_rank=1, last_rank=999,
+                exact=False):
     """Search the MARP site for MAME input recordings.
 
     Posts the search form of ``index.cgi`` twice: the table output gives the
     download links, the text output (``no_table``) the scores; the regexes
     depend on that page layout. Network errors propagate.
+
+    ``short`` is a regex substring on the site; ``exact`` sends
+    ``^<short_name>$`` so that only that set matches. ``highest_pos`` is the
+    first and ``per_game`` the last rank of the window (ranks 6 to 10 are
+    ``6`` and ``10``; a last rank below the first gives nothing). Rows come
+    back sorted by rank.
 
     Returns:
         One dict per recording with ``set_name``, ``gamename``, ``rank``,
@@ -31,7 +38,8 @@ def marp_search(short_name='', long_name='', version=''):
 
     Raises:
         ValueError: the table and the text output have a different number of
-            rows.
+            rows, or ``exact`` is set and ``short_name`` has characters other
+            than ``[a-z0-9_]``.
 
     Search URL and form, as sent by the MARP site::
 
@@ -72,12 +80,16 @@ def marp_search(short_name='', long_name='', version=''):
         onMouseOver="window.status='Download wolf195'; return true">get MAME</A></TD></TR>
     """
 
+    if exact:
+        if not fullmatch(r'[a-z0-9_]+', short_name):
+            raise ValueError(f"not a set name: {short_name!r}")
+        short_name = f"^{short_name}$"
     parg = {
         "short" : short_name,
         "long" : long_name,
         "version" : str(version),
-        "highest_pos" : "1",
-        "per_game" : "999",
+        "highest_pos" : str(first_rank),
+        "per_game" : str(last_rank),
         "per_table" : "999",
         "maxlines" : "999",
         "pic_mode" : "0",

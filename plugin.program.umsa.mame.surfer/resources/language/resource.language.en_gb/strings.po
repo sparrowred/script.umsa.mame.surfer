@@ -1640,3 +1640,15 @@ msgstr ""
 msgctxt "#32740"
 msgid "Play album"
 msgstr ""
+
+msgctxt "#32741"
+msgid "- next 50 replays -"
+msgstr ""
+
+msgctxt "#32742"
+msgid "No further replays"
+msgstr ""
+
+msgctxt "#32743"
+msgid "Could not delete the list"
+msgstr ""

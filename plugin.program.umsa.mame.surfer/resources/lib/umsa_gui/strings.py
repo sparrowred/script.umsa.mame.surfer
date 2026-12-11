@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32740) and must stay in step with the English
+the string ids (range 32300-32743) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -279,6 +279,9 @@ SPC_TRACK = 32387  # Track {0}
 SPC_FAILED = 32388
 REASON_SPC_NO_ARCHIVER = 32389
 LIST_PLAY_ALBUM = 32740
+MEDIA_REPLAYS_MORE = 32741
+MARP_NO_MORE = 32742
+MARP_DELETE_FAILED = 32743
 DEFAULT_EMU_TITLE = 32326
 DEFAULT_EMU_SET = 32327
 DEFAULT_EMU_SWL = 32328

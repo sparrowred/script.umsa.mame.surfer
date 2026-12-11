@@ -317,6 +317,21 @@ class StatusRepository:
                     (set_id, marp or None, youtube or None),
                 )
 
+    def clear_further_media(
+        self, set_id, marp: bool = False, youtube: bool = False
+    ) -> None:
+        """Set the chosen further-media columns of ``set_id`` to ``NULL``.
+
+        Both columns go in one savepoint; a missing row is a no-op.
+        """
+
+        columns = [name for name, chosen in (("marp", marp), ("youtube", youtube)) if chosen]
+        if not columns:
+            return
+        assignments = ", ".join(f"{name} = NULL" for name in columns)
+        with write_savepoint(self._conn, "umsa_status_write") as cursor:
+            cursor.execute(f"UPDATE sets SET {assignments} WHERE id = ?", (set_id,))
+
     def get_favorite(self, set_ids: Iterable) -> int | None:
         """Return the favourite set id among ``set_ids``, or ``None``."""
 

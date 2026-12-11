@@ -24,6 +24,7 @@ from umsa_core.background_call import CallCancelled
 from umsa_core.emulation import format_vgm_title
 from umsa_core.emulator_choice import BUILTIN_EMULATORS
 from umsa_core.game_labels import split_gamename
+from umsa_core.marp_list import PAGE_SIZE, MarpList, append_page, dump_stored, next_window, parse_stored
 from umsa_core.media_files import art_file_name, media_kind, read_text
 from umsa_core.pdf_pages import extract_page_images
 from umsa_core.support import marp_search
@@ -82,6 +83,7 @@ from .constants import (
     M_SWL,
     M_YEAR,
     SEARCH_MARP,
+    SEARCH_MARP_MORE,
     SEARCH_YOUTUBE,
     SET_LIST,
     SYSTEM_WRAPLIST,
@@ -284,25 +286,8 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
                 return
             gamelist_workflows.update_gamelist(ctx.gamelist, M_MEDIA)
 
-        elif what == ENTRY_SEARCH and list_id == SEARCH_MARP:
-            if ctx.software.actset['swl_name'] == "mame":
-                short_name = ctx.software.actset['name']
-                try:
-                    marp_hits = progress_call.call_with_progress(
-                        ctx.services, S.MARP, S.PROGRESS_SEARCHING,
-                        lambda: marp_search(short_name=short_name))
-                    ctx.services.ggdb.status.save_further_media(
-                        ctx.software.actset['id'], marp=dumps(marp_hits))
-                except CallCancelled:
-                    log('UMSA gui: MARP search cancelled', level='debug')
-                    return
-                except ShutdownRequested:
-                    log('UMSA gui: MARP search stopped by Kodi shutdown')
-                    return
-                except Exception as error:  # noqa: BLE001 - reported to the user
-                    _report(ctx, S.MARP_FAILED, 'MARP search', error)
-                    return
-            gamelist_workflows.update_gamelist(ctx.gamelist, M_MEDIA)
+        elif what == ENTRY_SEARCH and list_id in (SEARCH_MARP, SEARCH_MARP_MORE):
+            _marp_page(ctx, more=list_id == SEARCH_MARP_MORE)
     else:
         xbmc.log(f"UMSA gui: gamelist_click: software id={list_id}")
         software_id = int(list_id)
@@ -311,6 +296,58 @@ def gamelist_click(ctx):  # noqa: C901, PLR0911, PLR0912, PLR0915 - one branch p
                 ctx.selector, software_id, set_id=int(set_id))
         else:
             software_selector.remember_and_select(ctx.selector, software_id)
+
+
+def _marp_fetch(ctx, set_info, stored: MarpList, ranks):
+    """Fetch the replays of ranks ``ranks`` for ``set_info`` and return ``stored`` with them added.
+
+    Raises:
+        CallCancelled: The user cancelled the search.
+        ShutdownRequested: Kodi shuts down during the search.
+        Exception: Network or database errors; the caller reports them.
+    """
+
+    first_rank, last_rank = ranks
+    hits = progress_call.call_with_progress(
+        ctx.services, S.MARP, S.PROGRESS_SEARCHING,
+        lambda: marp_search(short_name=set_info['name'], first_rank=first_rank,
+                            last_rank=last_rank, exact=True))
+    return append_page(stored, hits)
+
+
+def _marp_page(ctx, more):
+    """Fetch a page of MARP replays of the shown software, store it and reload the media list.
+
+    Without ``more`` the first page is fetched unless a list is stored
+    already; with ``more`` the page after the stored replays is appended. A
+    cancelled search or a Kodi shutdown stays silent; a failure is reported.
+    """
+
+    set_info = media_list.marp_set(ctx.software)
+    if set_info is None:
+        gamelist_workflows.update_gamelist(ctx.gamelist, M_MEDIA)
+        return
+    status = ctx.services.ggdb.status
+    try:
+        media = status.get_further_media(set_info['id'])
+        stored = parse_stored(media['marp'] if media else None)
+        if more or not (media and media['marp']):
+            ranks = next_window(stored) if more else (1, PAGE_SIZE)
+            page = _marp_fetch(ctx, set_info, stored, ranks)
+            status.save_further_media(set_info['id'], marp=dump_stored(page))
+            if more and len(page.replays) == len(stored.replays):
+                ctx.services.dialog.notification(
+                    tr(S.MARP), tr(S.MARP_NO_MORE), xbmcgui.NOTIFICATION_INFO)
+    except CallCancelled:
+        log('UMSA gui: MARP search cancelled', level='debug')
+        return
+    except ShutdownRequested:
+        log('UMSA gui: MARP search stopped by Kodi shutdown')
+        return
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        _report(ctx, S.MARP_FAILED, 'MARP search', error)
+        return
+    gamelist_workflows.update_gamelist(ctx.gamelist, M_MEDIA)
 
 
 def _report(ctx, title_id, what, error):
@@ -664,8 +701,38 @@ def gamelist_context(ctx):
                 gamelist_workflows.update_gamelist(ctx.gamelist, M_MACHINE)
     elif ctx.listing.listmode_shown == M_FAVORITES and set_id:
         delete_favorite(ctx, int(set_id), label)
+    elif ctx.listing.gamelist_kind == KIND_MEDIA:
+        # the filter does not apply to the media list; only stored lists react
+        _delete_stored_list(ctx, what, list_id)
     else:
         gamelist_workflows.gamelist_switch_filter(ctx.gamelist)
+
+
+def _delete_stored_list(ctx, what, list_id):
+    """Delete the stored replays or YouTube hits a media row belongs to and reload the list.
+
+    The replay heading, a replay row and the "next 50" row clear the replays
+    of the MARP set; the YouTube heading and a YouTube row clear the hits of
+    the active set. No confirmation: the list is rebuilt by a click.
+
+    Any other media row is left alone.
+    """
+
+    is_marp = (what == ENTRY_SEARCH and list_id in (SEARCH_MARP, SEARCH_MARP_MORE)) or (
+        os.path.splitext(list_id)[1].lower() == '.zip')
+    is_youtube = what == 'yt' or (what == ENTRY_SEARCH and list_id == SEARCH_YOUTUBE)
+    if not (is_marp or is_youtube):
+        return
+    set_info = media_list.marp_set(ctx.software) if is_marp else ctx.software.actset
+    if set_info is None:
+        return
+    try:
+        ctx.services.ggdb.status.clear_further_media(
+            set_info['id'], marp=is_marp, youtube=is_youtube)
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        _report(ctx, S.MARP_DELETE_FAILED, 'delete stored media list', error)
+        return
+    gamelist_workflows.update_gamelist(ctx.gamelist, M_MEDIA)
 
 
 def delete_favorite(ctx, set_id, label):

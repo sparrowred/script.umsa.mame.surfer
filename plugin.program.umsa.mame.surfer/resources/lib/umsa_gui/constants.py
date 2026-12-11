@@ -172,6 +172,8 @@ ACTION_START_EXODOS_ALT = 'exodos_alt'
 ACTION_CHOOSE_EMULATOR = 'choose_emulator'
 SEARCH_YOUTUBE = 'youtube'
 SEARCH_MARP = 'marp'
+# row after a full page of replays: 'search::marpmore'
+SEARCH_MARP_MORE = 'marpmore'
 
 # keys of the GAME_LIST_OPTIONS / FILTER_OPTIONS entries (label2)
 OPTION_NEW_SEARCH = 'new search'
