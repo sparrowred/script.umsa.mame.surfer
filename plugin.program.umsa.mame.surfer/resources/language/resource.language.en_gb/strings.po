@@ -93,10 +93,6 @@ msgctxt "#32313"
 msgid "Media"
 msgstr ""
 
-msgctxt "#32314"
-msgid "Media ({0},{1})"
-msgstr ""
-
 msgctxt "#32315"
 msgid "Emulator (MAME: {0})"
 msgstr ""

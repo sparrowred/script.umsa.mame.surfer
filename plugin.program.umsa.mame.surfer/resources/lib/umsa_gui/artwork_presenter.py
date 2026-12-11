@@ -22,7 +22,7 @@ from umsa_core.dat_parser import DAT_HISTORY, INFO_WIP_LABELS, split_info_text
 from umsa_core.media_files import MEDIA_KINDS, art_file_name, is_sid, media_kind
 from umsa_core.rom_finder import NONMAME
 
-from . import error_notify, media_list, menu, optional_plugins
+from . import error_notify, menu, optional_plugins
 from . import strings as S
 from .constants import (
     ACTION_CONTEXT,
@@ -166,9 +166,7 @@ def search_snaps(ctx, set_info):
 def create_artworklist(ctx):
     """Fill the left and right artwork lists; also sum up play count and time played."""
 
-    vid = 0
-    man = 0
-    other = 0
+    has_media = False
     sidplay = optional_plugins.sid_playable(ctx.settings)
     ctx.software.panel_snap = None
     snap_of_actset = False
@@ -222,21 +220,11 @@ def create_artworklist(ctx):
                         # the automatic video on selection plays the first one;
                         # it is resolved only when it is chosen
                         set_info.setdefault('video_art', art)
-                        vid += shown
-                    elif art_category == 'manual':
-                        man += shown
-                    else:
-                        other += shown
+                    has_media = has_media or bool(shown)
                 else:
                     xbmc.log(f"UMSA gui: create_artworklist: cant identify artwork type = {art}")
 
-    ctx.software.vidman = (vid, man)
-    # the media list shows the LaunchBox video only through the YouTube plugin
-    actset = ctx.software.actset or {}
-    if (actset.get('swl_name') == 'exodos' and optional_plugins.youtube_available()
-            and media_list.exodos_youtube_id(ctx.services, actset)):
-        other += 1
-    ctx.software.media_other = other
+    ctx.software.has_media = has_media
     sum_played(ctx)
 
 

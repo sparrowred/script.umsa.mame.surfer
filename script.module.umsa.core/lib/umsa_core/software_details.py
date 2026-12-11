@@ -570,6 +570,7 @@ class SoftwareDetails:
                     'year': machine['year'],
                     'publisher': machine['maker'],
                     'swl_name': machine['swl'],
+                    'system_abbr': machine['system_abbr'] or machine['swl'],
                     'swl_machine_id': machine['system_id'],
                     'machine_name': machine_name,
                     'machine_label': machine_label,

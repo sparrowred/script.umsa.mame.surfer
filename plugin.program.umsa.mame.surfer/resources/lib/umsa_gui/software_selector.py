@@ -195,7 +195,8 @@ def select_software(ctx, software_id, set_id=None):
     _remember_music_sets(ctx.software, all_info)
 
     artwork_presenter.show_artwork(ctx.artwork)
-    # the main menu counts the media of the artwork list
+    # the menu follows the new software (series, number of machines); the
+    # text of a repeated selection of the same set leaves it as it is
     if text_shown:
         menu.build_main_menu(ctx.menu)
     _show_labels(ctx, software_id, len(info))
@@ -338,7 +339,7 @@ def _show_labels(ctx, software_id, machines):
 
     software = ctx.software
     ctx.view.getControl(MEDIA_LABEL).setVisible(
-        software.vidman != (0, 0) or bool(software.media_other))
+        software.has_media)
     # 1 = is a compilation, 2 = is on one
     ctx.view.getControl(COMPILATION_LABEL).setVisible(
         ctx.services.ggdb.games.check_compilation(software_id) in (1, 2))

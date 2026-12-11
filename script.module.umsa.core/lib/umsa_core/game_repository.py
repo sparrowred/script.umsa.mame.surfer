@@ -563,7 +563,7 @@ class GameRepository:
             cursor.execute(
                 "SELECT "
                 "   sets.id, sets.name, sets.gamename, sets.detail, sets.source, "
-                "   year.name as year, maker.name as maker, swl.name as swl, swl.system_id, "
+                "   year.name as year, maker.name as maker, swl.name as swl, swl.system_abbr, swl.system_id, "
                 "   sets.display_type, sets.display_rotation, "
                 "   category.name as category, category.flag as category_flag, "
                 "   nplayers.name as nplayers, sets.cloneof_id "

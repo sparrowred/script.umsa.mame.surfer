@@ -190,11 +190,7 @@ def build_main_menu(ctx, select=None):
         list_items.append(_menu_item(tr(S.MENU_SHOW_ALL), str(M_ALL)))
     if select == M_MACHINE:
         position = 2
-    if ctx.software.vidman == (0, 0):
-        list_items.append(_menu_item(tr(S.MENU_MEDIA), str(M_MEDIA)))
-    else:
-        list_items.append(_menu_item(
-            tr(S.MENU_MEDIA_COUNT, ctx.software.vidman[0], ctx.software.vidman[1]), str(M_MEDIA)))
+    list_items.append(_menu_item(tr(S.MENU_MEDIA), str(M_MEDIA)))
     count_machines = 0
     if ctx.software.actset['swl_name'] != 'mame':
         count_machines = ctx.services.ggdb.games.count_machines_for_swl(ctx.software.actset['swl_name'])

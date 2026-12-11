@@ -64,9 +64,7 @@ class SoftwareState:
         info: All sets of the software, one list per machine.
         actset: The selected set.
         oldset: ``(swl, set)`` the text list was built for.
-        vidman: Number of ``(videos, manuals)`` the media list shows.
-        media_other: Number of further entries the media list shows (soundtracks,
-            extras, the eXoDOS YouTube video).
+        has_media: The media list has at least one file entry.
         panel_snap: ``(software_id, url)`` of the snap the artwork panel shows
             first (a set of the selected set preferred), ``None`` without one.
         vgms: The vgmplay sets of the software; ``vgm_titles`` holds their titles,
@@ -90,8 +88,7 @@ class SoftwareState:
     all_art: object = None
     all_dat: object = None
     played: object = None
-    vidman: object = None
-    media_other: int = 0
+    has_media: bool = False
     panel_snap: object = None
     vgms: object = None
     vgm_titles: dict = field(default_factory=dict)

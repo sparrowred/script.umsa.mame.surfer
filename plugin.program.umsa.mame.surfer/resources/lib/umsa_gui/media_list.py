@@ -67,17 +67,29 @@ class MediaCtx:
     settings: object = None
 
 
-def _file_label(set_info, art):
-    """Return the list label of a media row.
+def _file_label(set_info, art, group):
+    """Return the list label of a media row: ``name (system)``.
 
-    eXoDOS rows have many files per set, so they show the file name and its
-    type; other sources show the game and its software list.
+    eXoDOS rows have many files per set, so ``name`` is the file name without
+    its extension; other sources show the game name. The extras group adds the
+    file type unless the file is a PDF.
     """
 
-    if art.get('source') == EXODOS_SOURCE:
-        name = os.path.basename(art_file_name(art))
-        return f"{os.path.splitext(name)[0]} ({os.path.splitext(name)[1][1:].upper()})"
-    return f"{set_info['gamename']} ({set_info['swl_name']})"
+    system = set_info.get('system_abbr') or set_info['swl_name']
+    file_name = os.path.basename(art_file_name(art))
+    stem, extension = os.path.splitext(file_name)
+    name = stem if art.get('source') == EXODOS_SOURCE else set_info['gamename']
+    extension = extension[1:].upper()
+    if group == 'extra' and extension and extension != 'PDF':
+        return f"{name} ({system}, {extension})"
+    return f"{name} ({system})"
+
+
+def has_mame_set(software):
+    """Return whether any set of the shown software is an arcade (MAME) set."""
+
+    return any(set_info.get('swl_name') == 'mame'
+               for machine in software.info for set_info in machine)
 
 
 def _sid_entry(ctx, art):
@@ -112,8 +124,9 @@ def _add_media_files(ctx, video, manual, music, extras):
                     continue
                 if media_kind(art_file_name(art)) not in MEDIA_KINDS:
                     continue
-                groups[categorize_art_type(art['type'])].append(
-                    {'name': _file_label(set_info, art),
+                group = categorize_art_type(art['type'])
+                groups[group].append(
+                    {'name': _file_label(set_info, art, group),
                      'id': f"{ENTRY_MEDIA_FILE}::{art['art_id']}",
                      'year': '', 'maker': ''})
 
@@ -148,7 +161,7 @@ def choose_media(ctx):
     media_list = []
     video = [{'name': tr(S.MEDIA_VIDEOS), 'id': '0', 'year': '', 'maker': ''}]
     manual = [{'name': tr(S.MEDIA_MANUALS), 'id': '0', 'year': '', 'maker': ''}]
-    vgm = [{'name': tr(S.MEDIA_MUSIC), 'id': '0', 'year': '', 'maker': ''}]
+    music = [{'name': tr(S.MEDIA_MUSIC), 'id': '0', 'year': '', 'maker': ''}]
     extras = [{'name': tr(S.MEDIA_EXTRAS), 'id': '0', 'year': '', 'maker': ''}]
 
     xbmc.log(f"UMSA gui: choose media - {ctx.software.vgms}", xbmc.LOGDEBUG)
@@ -159,17 +172,17 @@ def choose_media(ctx):
             ((vgm_titles.get(vgmitem) or vgmitem, vgmitem) for vgmitem in ctx.software.vgms),
             key=lambda entry: entry[0].lower())
         for title, vgmitem in titled:
-            vgm.append({'name': title, 'id': "vgm::" + vgmitem, 'year': '', 'maker': ''})
+            music.append({'name': title, 'id': "vgm::" + vgmitem, 'year': '', 'maker': ''})
     if ctx.software.spcs and optional_plugins.spc_playable(ctx.settings):
         spc_titles = ctx.software.spc_titles or {}
         titled = sorted(
             ((spc_titles.get(spcitem) or spcitem, spcitem) for spcitem in ctx.software.spcs),
             key=lambda entry: entry[0].lower())
         for title, spcitem in titled:
-            vgm.append({'name': tr(S.SPC_ENTRY, title), 'id': f"{ENTRY_SPC}::{spcitem}",
+            music.append({'name': tr(S.SPC_ENTRY, title), 'id': f"{ENTRY_SPC}::{spcitem}",
                         'year': '', 'maker': ''})
-    xbmc.log(f"UMSA gui: choose media - vgmlist {vgm}", xbmc.LOGDEBUG)
-    _add_media_files(ctx, video, manual, vgm, extras)
+    xbmc.log(f"UMSA gui: choose media - vgmlist {music}", xbmc.LOGDEBUG)
+    _add_media_files(ctx, video, manual, music, extras)
     media = ctx.services.ggdb.status.get_further_media(ctx.software.actset['id'])
     if not optional_plugins.youtube_available():
         yt_list = []
@@ -198,21 +211,17 @@ def choose_media(ctx):
     if exodos_video and yt_list:
         yt_list.insert(1, exodos_video)
 
+    # the artwork group (empty for now) leads; the order of the groups lives here
+    artwork = []
+    groups = (artwork, music, manual, extras, video)
     pos = 0
-    if len(video) > 1:
-        media_list.extend(video)
-        pos = 1
-    if len(manual) > 1:
-        media_list.extend(manual)
-        pos = 1
-    if len(vgm) > 1:
-        media_list.extend(vgm)
-        pos = 1
-    if len(extras) > 1:
-        media_list.extend(extras)
-        pos = 1
+    for group in groups:
+        if len(group) > 1:
+            media_list.extend(group)
+            pos = 1
     media_list.extend(yt_list)
-    media_list.extend(marp_list)
+    if has_mame_set(ctx.software):
+        media_list.extend(marp_list)
 
     gamelist_workflows.popup_gamelist(ctx.gamelist, media_list, tr(S.CHOOSE_MEDIA), pos=pos, kind=KIND_MEDIA)
 
