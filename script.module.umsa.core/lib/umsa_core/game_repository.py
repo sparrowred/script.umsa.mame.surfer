@@ -61,10 +61,18 @@ class GameRepository:
         """
         require_row_connection(connection, "GameRepository")
         self._conn = connection
+        self._has_emulation_status: bool | None = None
 
     @property
     def connection(self) -> sqlite3.Connection:
         return self._conn
+
+    def _emulation_status_column(self, table_alias: str) -> str:
+        """Return ``<alias>.emulation_status``, or ``NULL`` on a umsa.db without the column."""
+        if self._has_emulation_status is None:
+            columns = {row[1] for row in self._conn.execute('PRAGMA table_info("sets")')}
+            self._has_emulation_status = 'emulation_status' in columns
+        return f"{table_alias}.emulation_status" if self._has_emulation_status else "NULL"
 
     @staticmethod
     def _as_dicts(rows) -> list:
@@ -556,7 +564,9 @@ class GameRepository:
         """Return every set of a software with its joined display columns.
 
         Returns ``sqlite3.Row`` (Core only), ordered by year, clone parent and
-        gamename.
+        gamename. ``emulation_status`` is the set's own status,
+        ``system_emulation_status`` the one of the software list's system
+        (``swl.system_id``); both ``None`` on a umsa.db without the column.
         """
         cursor = self._conn.cursor()
         try:
@@ -567,13 +577,16 @@ class GameRepository:
                 "   swl.description as swl_description, "
                 "   sets.display_type, sets.display_rotation, "
                 "   category.name as category, category.flag as category_flag, "
-                "   nplayers.name as nplayers, sets.cloneof_id "
+                "   nplayers.name as nplayers, sets.cloneof_id, "
+                f"   {self._emulation_status_column('sets')} as emulation_status, "
+                f"   {self._emulation_status_column('system_set')} as system_emulation_status "
                 "FROM sets "
                 "JOIN year ON sets.year_id = year.id "
                 "JOIN maker ON sets.publisher_id = maker.id "
                 "JOIN swl ON sets.swllink_id = swl.id "
                 "JOIN category ON sets.classification_id = category.id "
                 "JOIN nplayers ON sets.nplayers_id = nplayers.id "
+                "LEFT JOIN sets AS system_set ON system_set.id = swl.system_id "
                 "WHERE "
                 "   sets.softwarelink_id = ? "
                 "ORDER BY "

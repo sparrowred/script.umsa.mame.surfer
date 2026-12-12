@@ -63,13 +63,22 @@
       <texture>arrowg.png</texture>
     </control>
     <control type="image">
+      <description>Focus marker coloured by the emulation status of the selected set</description>
+      <posx>9</posx>
+      <posy>18</posy>
+      <width>30</width>
+      <height>45</height>
+      <texture>$INFO[Container(4003).ListItem.Property(emulation),arrow_,.png]</texture>
+      <visible>Control.HasFocus(4000) + !String.IsEmpty(Container(4003).ListItem.Property(emulation))</visible>
+    </control>
+    <control type="image">
       <description>Title focus marker</description>
       <posx>9</posx>
       <posy>18</posy>
       <width>30</width>
       <height>45</height>
       <texture>arrow.png</texture>
-      <visible>Control.HasFocus(4000)</visible>
+      <visible>Control.HasFocus(4000) + String.IsEmpty(Container(4003).ListItem.Property(emulation))</visible>
     </control>
     <control type="image" id="4201">
       <description>System list focus marker</description>
@@ -80,12 +89,21 @@
       <texture>arrowg.png</texture>
     </control>
     <control type="image">
+      <description>Focus marker coloured by the emulation status of the selected set</description>
+      <posx>9</posx>
+      <posy>180</posy>
+      <width>30</width>
+      <height>45</height>
+      <texture>$INFO[Container(4003).ListItem.Property(emulation),arrow_,.png]</texture>
+      <visible>Control.HasFocus(4005) + !String.IsEmpty(Container(4003).ListItem.Property(emulation))</visible>
+    </control>
+    <control type="image">
       <posx>9</posx>
       <posy>180</posy>
       <width>30</width>
       <height>45</height>
       <texture>arrow.png</texture>
-      <visible>Control.HasFocus(4005)</visible>
+      <visible>Control.HasFocus(4005) + String.IsEmpty(Container(4003).ListItem.Property(emulation))</visible>
     </control>
     <control type="image" id="4202">
       <description>Set list focus marker</description>
@@ -96,12 +114,21 @@
       <texture>arrowg.png</texture>
     </control>
     <control type="image">
+      <description>Focus marker coloured by the emulation status of the selected set</description>
+      <posx>9</posx>
+      <posy>288</posy>
+      <width>30</width>
+      <height>45</height>
+      <texture>$INFO[Container(4003).ListItem.Property(emulation),arrow_,.png]</texture>
+      <visible>Control.HasFocus(4003) + !String.IsEmpty(Container(4003).ListItem.Property(emulation))</visible>
+    </control>
+    <control type="image">
       <posx>9</posx>
       <posy>288</posy>
       <width>30</width>
       <height>45</height>
       <texture>arrow.png</texture>
-      <visible>Control.HasFocus(4003)</visible>
+      <visible>Control.HasFocus(4003) + String.IsEmpty(Container(4003).ListItem.Property(emulation))</visible>
     </control>
     <control type="image" id="4203">
       <description>DAT row shadow / idle arrow</description>
@@ -112,12 +139,21 @@
       <texture>arrowg.png</texture>
     </control>
     <control type="image">
+      <description>Focus marker coloured by the emulation status of the selected set</description>
+      <posx>9</posx>
+      <posy>690</posy>
+      <width>30</width>
+      <height>45</height>
+      <texture>$INFO[Container(4003).ListItem.Property(emulation),arrow_,.png]</texture>
+      <visible>Control.HasFocus(4033) + !String.IsEmpty(Container(4003).ListItem.Property(emulation))</visible>
+    </control>
+    <control type="image">
       <posx>9</posx>
       <posy>690</posy>
       <width>30</width>
       <height>45</height>
       <texture>arrow.png</texture>
-      <visible>Control.HasFocus(4033)</visible>
+      <visible>Control.HasFocus(4033) + String.IsEmpty(Container(4003).ListItem.Property(emulation))</visible>
       <description>DAT row focused arrow overlay</description>
     </control>
     <control type="button" id="4000">
