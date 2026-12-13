@@ -184,6 +184,13 @@ def copy_to_cache(src, dst, dialog=None, wait=None):
     return dst
 
 
+def find_in_rompath(rel, rom_paths):
+    """Return the first existing ``<folder>/<rel>`` of ``rom_paths``, ``None`` when there is none."""
+
+    return next((path for path in (os.path.join(folder, rel) for folder in rom_paths)
+                 if os.path.isfile(path)), None)
+
+
 def cache_archives(emurun, layout, dialog=None, wait=None, index=None, rom_paths=()):
     """Copy the found ROM zip and CHDs into the cache and start from there.
 
@@ -226,8 +233,7 @@ def _cache_required_zips(index, emurun, set_zip, layout, rom_paths, dialog, wait
 
     folders = [os.path.dirname(set_zip), *rom_paths]
     for name in required_zips(index, emurun.set_name)[1:]:
-        original = next((path for path in (os.path.join(folder, f'{name}.zip')
-                                           for folder in folders) if os.path.isfile(path)), None)
+        original = find_in_rompath(f'{name}.zip', folders)
         if original is None:
             log(f'UMSA cache: {name}.zip needed by {emurun.set_name} not found',
                 level='debug')
@@ -299,8 +305,7 @@ def cache_mame_roms(index, machine, software, layout, mame_ini,
 
     roots = []
     for rel, swl, name, chd, driver in wanted:
-        original = next((path for path in (os.path.join(base, rel) for base in rom_paths)
-                         if os.path.isfile(path)), None)
+        original = find_in_rompath(rel, rom_paths)
         if original is None:
             continue
         copy = copy_to_cache(

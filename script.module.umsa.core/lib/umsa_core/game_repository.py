@@ -344,6 +344,33 @@ class GameRepository:
         finally:
             cursor.close()
 
+    def find_series(self) -> list:
+        """Return ``id`` and ``name`` of every series, ordered by name."""
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute("SELECT id, name FROM series ORDER BY name")
+            return [dict(row) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
+    def get_swl_sets_for_software(self, software_id, swl_name) -> list:
+        """Return ``id``, ``name``, ``source`` and ``cloneof_id`` of a software's sets in one list.
+
+        Only the sets of the software list ``swl_name``; parents first, then
+        by name.
+        """
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                "SELECT sets.id, sets.name, sets.source, sets.cloneof_id "
+                "FROM sets JOIN swl ON swl.id = sets.swllink_id "
+                "WHERE sets.softwarelink_id = ? AND swl.name = ? "
+                "ORDER BY sets.cloneof_id IS NOT NULL, sets.name",
+                (software_id, swl_name))
+            return [dict(row) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
     def has_software(self) -> bool:
         """Return whether umsa.db holds any software with a set.
 

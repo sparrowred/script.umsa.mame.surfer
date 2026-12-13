@@ -100,7 +100,7 @@ namco2x6:namco/namcops2.cpp
 naomi:sega/naomi.cpp
 naomi2:sega/naomi.cpp
 nds:
-neogeo:neogeo.xml
+neogeo:neogeo.xml,snk/neogeo.cpp
 neogeocd:neocd.xml
 nes:nes.xml
 ngp:ngp.xml

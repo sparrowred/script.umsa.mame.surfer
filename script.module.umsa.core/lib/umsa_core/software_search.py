@@ -38,7 +38,7 @@ class SearchResult:
 
     Attributes:
         rows: At most ``MAX_RESULTS`` dicts, best first; the best set of each
-            software.
+            software. ``rank`` is the :func:`_rank` value of that set.
         count: Number of all matching software.
         fuzzy: Nothing matched; similar words were used.
     """
@@ -117,12 +117,14 @@ class SoftwareSearch:
         self._vocabulary_connection = None
 
     def search(self, term, filter_join=(), filter_where=(),
-               filter_where_params=()) -> SearchResult:
+               filter_where_params=(), fuzzy_in_filter=False) -> SearchResult:
         """Search software whose set names contain every word of ``term``.
 
         ``filter_*`` are the trusted clauses of the active filter (empty: no
         filter). Candidates are grouped by software and cut to
-        ``MAX_RESULTS``.
+        ``MAX_RESULTS``. When every hit is outside the filter the result is
+        empty, unless ``fuzzy_in_filter`` lets the fuzzy search run inside
+        the filter.
         """
 
         words = tokenize(term)
@@ -142,7 +144,8 @@ class SoftwareSearch:
                 connection, squashed, filter_sql, filter_params))
         fuzzy = False
         if not candidates:
-            if filter_sql and self._word_scan(connection, variants, "", []):
+            if (filter_sql and not fuzzy_in_filter
+                    and self._word_scan(connection, variants, "", [])):
                 log("UMSA search: the filter hides every hit", level='debug')
                 return SearchResult([], 0)
             fuzzy_variants = self._fuzzy_variants(connection, words, variants)
@@ -249,7 +252,7 @@ class SoftwareSearch:
         ordered = sorted(best.items(), key=lambda item: item[1][0])[:MAX_RESULTS]
         details, series = self._details(connection, [sid for sid, _ in ordered])
         rows = []
-        for software_id, (_key, candidate) in ordered:
+        for software_id, (key, candidate) in ordered:
             detail = details.get(software_id)
             if detail is None:
                 log(f"UMSA search: software {software_id} missing, dropped",
@@ -263,6 +266,7 @@ class SoftwareSearch:
                 'maker': detail['maker'] or '',
                 'set_id': candidate['id'],
                 'set_name': candidate['gamename'],
+                'rank': key[0],
                 'series_id': series_id,
                 'series_name': series_name,
             })
