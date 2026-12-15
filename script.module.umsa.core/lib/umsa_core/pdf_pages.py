@@ -66,10 +66,11 @@ class _ImageObject:
 
 def extract_page_images(
         pdf_path: str, target_dir: str, min_bytes: int = MIN_IMAGE_BYTES) -> ManualPages:
-    """Write the page images of ``pdf_path`` to ``target_dir`` as ``page_0001.jpg``, ...
+    """Write the page images of ``pdf_path`` to ``target_dir`` as ``page_<tag>_0001.jpg``, ...
 
-    Page files of an earlier call in ``target_dir`` are removed first; other
-    files stay. JPEG images smaller than ``min_bytes`` and bitmaps smaller
+    ``<tag>`` stands for the PDF (path, size, modification time), so another
+    manual gets other file names. Page files of an earlier call in
+    ``target_dir`` are removed first; other files stay. JPEG images smaller than ``min_bytes`` and bitmaps smaller
     than ``MIN_BITMAP_PIXELS`` are skipped, as are masks. Without Pillow only
     the JPEG images are written. The PDF is mapped, not read, so large
     manuals need little memory.
@@ -84,8 +85,13 @@ def extract_page_images(
     os.makedirs(target_dir, exist_ok=True)
     for old in glob.glob(os.path.join(target_dir, f'{PAGE_PREFIX}*.jpg')):
         os.remove(old)
-    if os.path.getsize(pdf_path) == 0:
+    stat = os.stat(pdf_path)
+    if stat.st_size == 0:
         return ManualPages([])
+    # viewers that cache pictures by path (Kodi's texture cache) would show
+    # the pages of the previous manual under reused names
+    key = f'{os.path.abspath(pdf_path)}|{stat.st_size}|{stat.st_mtime_ns}'
+    prefix = f'{PAGE_PREFIX}{zlib.crc32(key.encode()):08x}_'
     pages: list[str] = []
     with open(pdf_path, 'rb') as handle, \
             mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
@@ -94,7 +100,7 @@ def extract_page_images(
         for image in images:
             if str(image.number).encode() in masks or re.search(rb'/ImageMask\s+true', image.info):
                 continue
-            path = os.path.join(target_dir, f'{PAGE_PREFIX}{len(pages) + 1:04d}.jpg')
+            path = os.path.join(target_dir, f'{prefix}{len(pages) + 1:04d}.jpg')
             if _write_page(data, offsets, image, path, min_bytes):
                 pages.append(path)
     return ManualPages(pages, page_count)

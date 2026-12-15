@@ -1,4 +1,4 @@
-"""Artwork views of the media list: cover slideshow, all artwork and snap compare.
+"""Picture views of the media list: cover slideshow, all artwork, snap compare, manual pages.
 
 The pictures are the paths ``artwork_presenter.create_artworklist`` resolved
 already, so nothing is copied; a dialog of its own shows them because Kodi's
@@ -155,6 +155,10 @@ class ArtworkViewer(xbmcgui.WindowXMLDialog):
             self.setProperty(PROPERTY_GRID, str(GRID_SIZES[self._grid_id]))
             self.setProperty(PROPERTY_TITLE, self._title)
             self.setFocusId(self._grid_id)
+        else:
+            # Kodi focuses the default control before the list has items; an
+            # empty list takes no focus, so the first Right would only focus it
+            self.setFocusId(ARTVIEW_SLIDES)
 
     def _items(self, caption):
         """Return a ListItem per picture, labelled with ``caption(picture)``."""

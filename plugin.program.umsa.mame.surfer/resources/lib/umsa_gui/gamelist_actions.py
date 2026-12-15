@@ -579,11 +579,12 @@ def open_sid_file(ctx, art_id):
 def open_manual(ctx, path):
     """Open a PDF manual; the window stays open.
 
-    The built-in reader shows the scanned pages of the PDF in a paused Kodi
-    slideshow. The external viewer of the settings opens the manual instead
-    when it is preferred or when the PDF has no readable page; for a PDF with
-    only some readable pages the user chooses. Without the viewer the user
-    is told what is missing. A cancelled extraction stays silent.
+    The built-in reader shows the scanned pages of the PDF in the picture
+    viewer of the artwork views until the user closes it. The external viewer
+    of the settings opens the manual instead when it is preferred or when the
+    PDF has no readable page; for a PDF with only some readable pages the user
+    chooses. Without the viewer the user is told what is missing. A cancelled
+    extraction stays silent.
     """
 
     viewer = ctx.settings.pdfviewer
@@ -617,8 +618,9 @@ def open_manual(ctx, path):
                 tr(S.MANUAL_TITLE), tr(S.MANUAL_PARTIAL, shown, total),
                 xbmcgui.NOTIFICATION_INFO, 5000)
     if shown:
-        # without "pause" the slideshow turns the pages on its own
-        xbmc.executebuiltin(f'SlideShow({pages_dir},notrandom,pause)')
+        caption = os.path.basename(path)
+        artwork_viewer.show_pictures(
+            [artwork_viewer.Picture(page, 'manual', caption) for page in manual.pages])
         return
     log(f'UMSA gui: manual {path!r} has no readable pages')
     if viewer:
