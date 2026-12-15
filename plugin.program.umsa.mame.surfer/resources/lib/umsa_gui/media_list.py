@@ -231,13 +231,13 @@ def _marp_entries(ctx, set_info):
 
     media = ctx.services.ggdb.status.get_further_media(set_info['id'])
     if not (media and media['marp']):
-        return [{'name': tr(S.MEDIA_REPLAYS_SEARCH), 'id': MARP_SEARCH_ID,
+        return [{'name': _heading_label(S.MEDIA_REPLAYS_SEARCH), 'id': MARP_SEARCH_ID,
                  'year': '', 'maker': ''}]
     stored = parse_stored(media['marp'])
     if not stored.valid:
         xbmc.log(f"UMSA gui: stored replays of set {set_info['id']} are unreadable",
                  xbmc.LOGWARNING)
-    rows = [{'name': tr(S.MEDIA_REPLAYS), 'id': MARP_SEARCH_ID, 'year': '', 'maker': ''}]
+    rows = [{'name': _heading_label(S.MEDIA_REPLAYS), 'id': MARP_SEARCH_ID, 'year': '', 'maker': ''}]
     for replay in stored.replays:
         rows.append({
             'name': f"{replay['player']} ({replay['percentage']} - {replay['points']})",
@@ -320,10 +320,17 @@ def _exodos_youtube_entry(ctx):
             'year': '', 'maker': ''}
 
 
+def _heading_label(string_id):
+    """Return the bold label of a heading row of the media list."""
+
+    return f"[B]{tr(string_id)}[/B]"
+
+
 def _heading(string_id, group):
     """Return the heading row of a media group: ``group::<group>``."""
 
-    return {'name': tr(string_id), 'id': f"{ENTRY_GROUP}::{group}", 'year': '', 'maker': ''}
+    return {'name': _heading_label(string_id), 'id': f"{ENTRY_GROUP}::{group}",
+            'year': '', 'maker': ''}
 
 
 def _artwork_entries(software):
@@ -378,13 +385,13 @@ def choose_media(ctx):
     if optional_plugins.youtube_mode() is optional_plugins.YOUTUBE_NONE:
         yt_list = []
     elif media and media['youtube']:
-        yt_list = [{'name': tr(S.MEDIA_YOUTUBE), 'id': YOUTUBE_SEARCH_ID,
+        yt_list = [{'name': _heading_label(S.MEDIA_YOUTUBE), 'id': YOUTUBE_SEARCH_ID,
                     'year': '', 'maker': ''}]
         for i in loads(media['youtube']):
             yt_list.append(
                 {'name': i[1], 'id': f"yt::{i[0]}", 'year': '', 'maker': ''})
     else:
-        yt_list = [{'name': tr(S.MEDIA_YOUTUBE_SEARCH),
+        yt_list = [{'name': _heading_label(S.MEDIA_YOUTUBE_SEARCH),
                     'id': YOUTUBE_SEARCH_ID, 'year': '', 'maker': ''}]
 
     exodos_video = _exodos_youtube_entry(ctx)

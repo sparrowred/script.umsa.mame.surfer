@@ -621,6 +621,7 @@ def open_manual(ctx, path):
         caption = os.path.basename(path)
         artwork_viewer.show_pictures(
             [artwork_viewer.Picture(page, 'manual', caption) for page in manual.pages])
+        _back_to_media_list(ctx)
         return
     log(f'UMSA gui: manual {path!r} has no readable pages')
     if viewer:
@@ -803,6 +804,18 @@ def _artwork_click(ctx, which):
     if not shown:
         error_notify.notify_error(
             ctx.services.dialog, S.ARTWORK_VIEW_FAILED, reason_id=S.REASON_NOTHING_FOUND)
+        return
+    _back_to_media_list(ctx)
+
+
+def _back_to_media_list(ctx):
+    """Focus the media list again after a picture viewer opened from it closed.
+
+    The click moved the focus out of the game list before the viewer opened.
+    """
+
+    if ctx.listing.gamelist_kind == KIND_MEDIA:
+        ctx.view.setFocus(ctx.view.getControl(GAME_LIST))
 
 
 def _heading_click(ctx, what, list_id):
