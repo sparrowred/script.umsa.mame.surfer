@@ -17,7 +17,7 @@
     </control>
     <control type="wraplist" id="2233">
       <description>Caption for the large artwork carousel (hidden timing driver)</description>
-      <posx>893</posx>
+      <posx>900</posx>
       <posy>1023</posy>
       <width>1013</width>
       <height>27</height>
@@ -72,6 +72,15 @@
       <visible>Control.HasFocus(4000) + !String.IsEmpty(Container(4003).ListItem.Property(emulation))</visible>
     </control>
     <control type="image">
+      <description>Lower half of the focus marker: status of the system when it differs from the set's</description>
+      <posx>9</posx>
+      <posy>18</posy>
+      <width>30</width>
+      <height>45</height>
+      <texture>$INFO[Container(4003).ListItem.Property(emulation_system),arrow_lower_,.png]</texture>
+      <visible>Control.HasFocus(4000) + !String.IsEmpty(Container(4003).ListItem.Property(emulation_system))</visible>
+    </control>
+    <control type="image">
       <description>Title focus marker</description>
       <posx>9</posx>
       <posy>18</posy>
@@ -96,6 +105,15 @@
       <height>45</height>
       <texture>$INFO[Container(4003).ListItem.Property(emulation),arrow_,.png]</texture>
       <visible>Control.HasFocus(4005) + !String.IsEmpty(Container(4003).ListItem.Property(emulation))</visible>
+    </control>
+    <control type="image">
+      <description>Lower half of the focus marker: status of the system when it differs from the set's</description>
+      <posx>9</posx>
+      <posy>180</posy>
+      <width>30</width>
+      <height>45</height>
+      <texture>$INFO[Container(4003).ListItem.Property(emulation_system),arrow_lower_,.png]</texture>
+      <visible>Control.HasFocus(4005) + !String.IsEmpty(Container(4003).ListItem.Property(emulation_system))</visible>
     </control>
     <control type="image">
       <posx>9</posx>
@@ -123,6 +141,15 @@
       <visible>Control.HasFocus(4003) + !String.IsEmpty(Container(4003).ListItem.Property(emulation))</visible>
     </control>
     <control type="image">
+      <description>Lower half of the focus marker: status of the system when it differs from the set's</description>
+      <posx>9</posx>
+      <posy>288</posy>
+      <width>30</width>
+      <height>45</height>
+      <texture>$INFO[Container(4003).ListItem.Property(emulation_system),arrow_lower_,.png]</texture>
+      <visible>Control.HasFocus(4003) + !String.IsEmpty(Container(4003).ListItem.Property(emulation_system))</visible>
+    </control>
+    <control type="image">
       <posx>9</posx>
       <posy>288</posy>
       <width>30</width>
@@ -148,6 +175,15 @@
       <visible>Control.HasFocus(4033) + !String.IsEmpty(Container(4003).ListItem.Property(emulation))</visible>
     </control>
     <control type="image">
+      <description>Lower half of the focus marker: status of the system when it differs from the set's</description>
+      <posx>9</posx>
+      <posy>690</posy>
+      <width>30</width>
+      <height>45</height>
+      <texture>$INFO[Container(4003).ListItem.Property(emulation_system),arrow_lower_,.png]</texture>
+      <visible>Control.HasFocus(4033) + !String.IsEmpty(Container(4003).ListItem.Property(emulation_system))</visible>
+    </control>
+    <control type="image">
       <posx>9</posx>
       <posy>690</posy>
       <width>30</width>
@@ -169,31 +205,31 @@
       <focusedcolor>FF35F04E</focusedcolor>
       <texturefocus>-</texturefocus>
       <texturenofocus>-</texturenofocus>
+      <textoffsetx>0</textoffsetx>
       <font>font37</font>
     </control>
     <control type="image">
-      <description>Blue underline for selected software title</description>
+      <description>Blue underline for the software title (always shown)</description>
       <posx>60</posx>
       <posy>107</posy>
       <width>810</width>
       <height>3</height>
       <texture>focus_h.png</texture>
       <colordiffuse>FF4A90E2</colordiffuse>
-      <visible>Control.HasFocus(4000)</visible>
     </control>
     <control type="label" id="4001">
-      <posx>68</posx>
+      <posx>60</posx>
       <posy>68</posy>
-      <width>780</width>
+      <width>810</width>
       <height>38</height>
       <label>$INFO[Container(4003).ListItem.Property(Year)]  •  $INFO[Container(4003).ListItem.Property(Maker)]</label>
       <font>font13</font>
       <textcolor>FF91C98A</textcolor>
     </control>
     <control type="label" id="4002">
-      <posx>68</posx>
+      <posx>60</posx>
       <posy>110</posy>
-      <width>780</width>
+      <width>810</width>
       <height>33</height>
       <label>$INFO[Container(4003).ListItem.Property(Machine)]</label>
       <font>font13</font>
@@ -203,15 +239,15 @@
       <description>Available software sets</description>
       <onup>4005</onup>
       <ondown>4033</ondown>
-      <posx>53</posx>
+      <posx>60</posx>
       <posy>285</posy>
-      <width>825</width>
+      <width>810</width>
       <height>45</height>
       <visible>true</visible>
       <orientation>horizontal</orientation>
-      <itemlayout width="825" height="45">
+      <itemlayout width="810" height="45">
         <control type="label">
-          <posx>6</posx>
+          <posx>0</posx>
           <posy>0</posy>
           <width>810</width>
           <height>45</height>
@@ -222,9 +258,9 @@
           <info>ListItem.Label</info>
         </control>
       </itemlayout>
-      <focusedlayout width="825" height="45">
+      <focusedlayout width="810" height="45">
         <control type="label">
-          <posx>6</posx>
+          <posx>0</posx>
           <posy>0</posy>
           <width>810</width>
           <height>45</height>
@@ -393,7 +429,7 @@
     </control>
     <control type="label" id="2302">
       <posx>42</posx>
-      <posy>381</posy>
+      <posy>382</posy>
       <width>30</width>
       <height>27</height>
       <label>C</label>
@@ -402,7 +438,7 @@
     </control>
     <control type="label" id="2303">
       <posx>42</posx>
-      <posy>407</posy>
+      <posy>408</posy>
       <width>30</width>
       <height>27</height>
       <label>M</label>
@@ -504,10 +540,11 @@
     </control>
     <control type="textbox" id="2003">
       <description>History and DAT description</description>
-      <posx>38</posx>
+      <posx>60</posx>
       <posy>750</posy>
-      <width>833</width>
-      <height>278</height>
+      <width>810</width>
+      <!-- whole lines only: font13 line height 41 px (NotoSans 30 x 1.362), 7 lines -->
+      <height>287</height>
       <font>font13</font>
       <textcolor>FF83C97A</textcolor>
       <visible>true</visible>
@@ -753,7 +790,8 @@
         <posx>630</posx>
         <posy>795</posy>
         <width>900</width>
-        <height>195</height>
+        <!-- whole lines only: 5 x 41 px (font13) -->
+        <height>205</height>
         <font>font13</font>
         <textcolor>FF83C97A</textcolor>
         <visible>ControlGroup(407).HasFocus</visible>
@@ -793,7 +831,7 @@
           <control type="label">
             <posx>15</posx>
             <posy>0</posy>
-            <width>405</width>
+            <width>300</width>
             <height>45</height>
             <font>font13</font>
             <textcolor>FF91C98A</textcolor>
@@ -805,7 +843,7 @@
           <control type="label">
             <posx>15</posx>
             <posy>0</posy>
-            <width>405</width>
+            <width>300</width>
             <height>45</height>
             <font>font13</font>
             <textcolor>FF35F04E</textcolor>
@@ -1134,11 +1172,11 @@
     <control type="label" id="4100">
       <posx>60</posx>
       <posy>1050</posy>
-      <width>900</width>
+      <width>1463</width>
       <height>27</height>
       <label>$INFO[MusicPlayer.Artist] - $INFO[MusicPlayer.Title] (-$INFO[MusicPlayer.TimeRemaining])</label>
       <font>font10</font>
-      <textcolor>FF91C98A</textcolor>
+      <textcolor>FF4A90E2</textcolor>
       <scroll>true</scroll>
       <visible>Player.HasAudio + !String.IsEqual(Window(10000).Property(UMSA.Music.Active),true)</visible>
       <shadowcolor>FF000000</shadowcolor>
@@ -1146,21 +1184,22 @@
     <control type="label" id="4102">
       <posx>60</posx>
       <posy>1050</posy>
-      <width>900</width>
+      <width>1463</width>
       <height>27</height>
       <label>$INFO[Window(10000).Property(UMSA.VGM.Info)]</label>
       <font>font10</font>
-      <textcolor>FF91C98A</textcolor>
+      <textcolor>FF4A90E2</textcolor>
       <scroll>true</scroll>
       <visible>String.IsEqual(Window(10000).Property(UMSA.Music.Active),true)</visible>
       <shadowcolor>FF000000</shadowcolor>
     </control>
     <control type="label" id="4101">
-      <posx>1463</posx>
-      <posy>1035</posy>
-      <width>450</width>
-      <height>30</height>
-      <font>font13</font>
+      <description>Status line, right end of the bottom row shared with the music info</description>
+      <posx>1553</posx>
+      <posy>1050</posy>
+      <width>360</width>
+      <height>27</height>
+      <font>font10</font>
       <textcolor>FF91C98A</textcolor>
       <align>right</align>
       <shadowcolor>80000000</shadowcolor>

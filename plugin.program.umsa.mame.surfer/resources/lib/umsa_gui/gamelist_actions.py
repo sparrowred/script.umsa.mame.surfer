@@ -1044,6 +1044,19 @@ def delete_favorite(ctx, set_id, label):
     artwork_presenter.refresh_machine_favorites(ctx.artwork)
 
 
+def back_from_track_list(ctx):
+    """Show the media list again when the game list shows a track list.
+
+    Returns:
+        ``False`` when the game list shows any other list; nothing changed then.
+    """
+
+    if ctx.listing.gamelist_kind not in TRACK_LIST_KINDS:
+        return False
+    media_list.choose_media(ctx.gamelist.media)
+    return True
+
+
 def on_gamelist_action(ctx, action_id):
     """Handle a key on the game list.
 
@@ -1056,9 +1069,7 @@ def on_gamelist_action(ctx, action_id):
     if action_id in ACTION_ENTER:
         gamelist_click(ctx)
     elif action_id in ACTION_MOVEMENT_LEFT:
-        if ctx.listing.gamelist_kind in TRACK_LIST_KINDS:
-            media_list.choose_media(ctx.gamelist.media)
-        else:
+        if not back_from_track_list(ctx):
             ctx.view.setFocus(ctx.view.getControl(LISTMODE_MENU))
     elif action_id in ACTION_CONTEXT:
         gamelist_context(ctx)

@@ -32,3 +32,17 @@ def combined_status(set_status, system_status=None) -> int | None:
 def status_name(status) -> str:
     """Return ``'good'``, ``'imperfect'`` or ``'preliminary'``, ``''`` when unknown."""
     return EMULATION_STATUS_NAMES.get(status, '')
+
+
+def marker_names(set_status, system_status=None) -> tuple[str, str]:
+    """Return the status names of the upper and lower half of the focus marker.
+
+    Both halves differ only when the set's and the system's status are known
+    and not equal: the set's name above, the system's below. Otherwise the
+    upper name is the one of :func:`combined_status` and the lower one ``''``.
+    """
+
+    if (set_status in EMULATION_STATUS_NAMES and system_status in EMULATION_STATUS_NAMES
+            and set_status != system_status):
+        return status_name(set_status), status_name(system_status)
+    return status_name(combined_status(set_status, system_status)), ''

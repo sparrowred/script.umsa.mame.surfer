@@ -83,6 +83,16 @@ def textlist_sort_key(category):
     return rank, category
 
 
+def textlist_label(category):
+    """Return the TEXTLIST heading of a DAT label: first letter upper case.
+
+    Only an all lower-case file name is changed; a name with its own case
+    (``eXoDOS``, ``GameBase64``, ``WIP Mame``) is shown as it is.
+    """
+
+    return category[:1].upper() + category[1:] if category.islower() else category
+
+
 def kodi_text(text):
     """Return a Core text with its line breaks as Kodi label markup ``[CR]``."""
 
@@ -341,7 +351,7 @@ def show_text(ctx):
                 moretext = stattext
 
             list_item = xbmcgui.ListItem(offscreen=True)
-            list_item.setLabel(k)
+            list_item.setLabel(textlist_label(k))
             list_item.setProperty('text', moretext + kodi_text(set_dat[k]))
             list_items.append(list_item)
 

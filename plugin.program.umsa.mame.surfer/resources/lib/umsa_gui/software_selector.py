@@ -21,7 +21,7 @@ from umsa_core.artwork import (
     machine_set_name,
     resolve_artwork_path,
 )
-from umsa_core.emulation_status import status_name
+from umsa_core.emulation_status import marker_names
 from umsa_core.game_labels import split_gamename
 from umsa_core.music_lists import MUSIC_LISTS, SPCSETS_LIST, VGMPLAY_LIST
 from umsa_core_kodi import is_emulator_running, is_screensaver_running
@@ -49,6 +49,7 @@ from .constants import (
     MAIN_MENU,
     MEDIA_LABEL,
     SET_EMULATION_PROPERTY,
+    SET_EMULATION_SYSTEM_PROPERTY,
     SET_LIST,
     SHADOW_DAT,
     SOFTWARE_BUTTON,
@@ -124,8 +125,10 @@ def fill_set_list(ctx, pos):
         list_item.setProperty('Year', set_info['year'])
         list_item.setProperty('Maker', set_info['publisher'])
         list_item.setProperty('Machine', set_info['machine_label'])
-        list_item.setProperty(SET_EMULATION_PROPERTY,
-                              status_name(set_info.get('emulation_status')))
+        upper, lower = marker_names(set_info.get('emulation_status'),
+                                    set_info.get('system_emulation_status'))
+        list_item.setProperty(SET_EMULATION_PROPERTY, upper)
+        list_item.setProperty(SET_EMULATION_SYSTEM_PROPERTY, lower)
         set_list_items.append(list_item)
 
     control.addItems(set_list_items)

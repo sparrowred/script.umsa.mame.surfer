@@ -66,10 +66,14 @@ MACHINE_GAME_PROPERTY = 'game'
 MACHINE_GAME_OTHER = 'other'
 MACHINE_FAVORITE_PROPERTY = 'favorite'
 MACHINE_FAVORITE_YES = 'true'
-# ListItem property of the SET_LIST items: emulation status of the set
-# ('good', 'imperfect', 'preliminary' or empty); the skin repeats the name and
-# builds the texture of the focus arrow from the value (arrow_<value>.png)
+# ListItem properties of the SET_LIST items: emulation status of the set
+# ('good', 'imperfect', 'preliminary' or empty); the skin repeats the names and
+# builds the texture of the focus arrow from the value (arrow_<value>.png).
+# 'emulation_system' is set only when the system of a software-list set has
+# another status than the set: the skin then colours the lower half of the
+# arrow with it (arrow_lower_<value>.png) and 'emulation' holds the set's own
 SET_EMULATION_PROPERTY = 'emulation'
+SET_EMULATION_SYSTEM_PROPERTY = 'emulation_system'
 MAIN_MENU = 4901
 GROUP_GAME_LIST = 407
 GROUP_FILTER = 408

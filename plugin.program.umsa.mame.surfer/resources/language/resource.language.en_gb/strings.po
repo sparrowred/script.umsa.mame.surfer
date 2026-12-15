@@ -438,7 +438,7 @@ msgid "Playing {0}"
 msgstr ""
 
 msgctxt "#32432"
-msgid "no info"
+msgid "No info"
 msgstr ""
 
 msgctxt "#32433"

@@ -12,7 +12,6 @@ import time
 from typing import Any
 
 from .dat_parser import DRIVER_WIP, driver_lookup_keys
-from .emulation_status import combined_status
 from .game_labels import make_time_nice
 from .logging import log
 from .music_lists import MUSIC_LISTS
@@ -443,9 +442,9 @@ class SoftwareDetails:
         ordered by the first release of its clean sets, older system first on
         a tie; the sets of a machine ranked by :func:`umsa_core.set_ranking.set_rank`)
         of set dicts with play status, favourite flag, software id, the
-        machine to start on and ``emulation_status`` (the worse of the set's
-        status and the status of its software list's system, see
-        :func:`umsa_core.emulation_status.combined_status`); ``all_dat`` and ``all_art``
+        machine to start on, ``emulation_status`` (the set's own status) and
+        ``system_emulation_status`` (the status of its software list's system,
+        ``None`` for MAME sets; see :mod:`umsa_core.emulation_status`); ``all_dat`` and ``all_art``
         map set ids to DAT texts and artwork. ``pos_machine``/``pos_set``
         point to ``set_id`` when it is one of the sets (search result), else
         to the latest played set, else to the best set of the first machine
@@ -582,8 +581,8 @@ class SoftwareDetails:
                     'clone': machine['cloneof_id'],
                     'is_machine': machine['category_flag'],
                     'last_played': last_played,
-                    'emulation_status': combined_status(
-                        machine['emulation_status'],
+                    'emulation_status': machine['emulation_status'],
+                    'system_emulation_status': (
                         None if machine['swl'] == 'mame' else machine['system_emulation_status']),
                 })
 

@@ -648,7 +648,10 @@ class UMSA(xbmcgui.WindowXML):
                 return
             control = self.selected_control_id
             if control in (GAME_LIST, GAME_LIST_OPTIONS, GAME_LIST_SORT, LISTMODE_MENU, MAIN_MENU):
-                self.setFocus(self.getControl(self.listing.main_focus))
+                # a track list goes back to the media list like Left
+                if not (control == GAME_LIST and gamelist_actions.back_from_track_list(
+                        self.ctx.gamelist_actions)):
+                    self.setFocus(self.getControl(self.listing.main_focus))
             elif control in (FILTER_CATEGORY_LIST, FILTER_CONTENT_LIST_ACTIVE,
                              FILTER_CONTENT_LIST_INACTIVE, FILTER_OPTIONS):
                 filter_ui.close_filterlist(self.ctx.filter_ui)
