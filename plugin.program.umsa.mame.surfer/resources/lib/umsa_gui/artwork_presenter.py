@@ -18,14 +18,17 @@ from umsa_core import (
     get_machine_artwork_path,
     resolve_artwork_path,
 )
-from umsa_core.dat_parser import DAT_HISTORY, INFO_WIP_LABELS, split_info_text
+from umsa_core.dat_parser import DRIVER_WIP, INFO_WIP_LABELS, split_info_text
+from umsa_core.game_labels import split_gamename
 from umsa_core.media_files import MEDIA_KINDS, art_file_name, is_sid, media_kind
 from umsa_core.rom_finder import NONMAME
 
-from . import error_notify, menu, optional_plugins
+from . import dat_layout, error_notify, menu, optional_plugins
 from . import strings as S
 from .constants import (
     ACTION_CONTEXT,
+    DAT_EXODOS,
+    DAT_GB64,
     IMAGE_BIG_LIST,
     IMAGE_LIST,
     MACHINE_FAVORITE_PROPERTY,
@@ -39,18 +42,24 @@ from .constants import (
     TEXTLIST_KEY_NO_INFO,
     TEXTLIST_KEY_PROPERTY,
     TEXTLIST_KEY_STATUS,
+    TEXTLIST_KEY_WIP_DRIVER,
+    TEXTLIST_KEY_WIP_INFO,
     TEXTLIST_KEY_XML_INFO,
     TEXTLIST_ORDER,
     TEXTLIST_OTHER_CATEGORIES,
+    TEXTLIST_PLAYED_TARGETS,
 )
 from .paths import SKIN_MEDIA_FOLDER
 from .strings import tr
-from .swl_labels import swl_label
+from .swl_labels import MAME_LIST, swl_label
 
 # layout slots of the rows that go into the media menu
 MEDIA_CATEGORIES = ('video', 'manual', 'audio', 'extra')
 
 _TEXTLIST_RANK = {name: rank for rank, name in enumerate(TEXTLIST_ORDER)}
+_WIP_INFO_LABELS = frozenset(INFO_WIP_LABELS.values())
+_CR = '[CR]'
+_STAT_SEPARATOR = ' · '
 
 
 @dataclass
@@ -60,6 +69,10 @@ class ArtworkCtx:
     Attributes:
         menu: Context of the main menu, rebuilt after the artwork changed.
         default_emulator_line: Returns the default-emulator line of the status entry.
+        open_driver_list: Shows the game list of the driver of the shown set
+            (context key on a WIP Mame/Mess entry).
+        open_software: ``open_software(software_id, set_id)`` shows another
+            software and keeps the history (context key on WIP Driver).
     """
 
     view: object = None
@@ -69,6 +82,8 @@ class ArtworkCtx:
     settings: object = None
     menu: object = None
     default_emulator_line: Callable[[], str] = lambda: ''
+    open_driver_list: Callable[[], object] = lambda: None
+    open_software: Callable[..., object] = lambda software_id, set_id=None: None
 
 
 def textlist_sort_key(category):
@@ -322,6 +337,61 @@ def show_artwork(ctx, howmuch='all'):
     xbmc.log("UMSA gui: show_artwork: pics, dats done")
 
 
+def played_line(ctx):
+    """Return the play statistics line of the shown software, ``''`` when none was played.
+
+    ``Played <n> ago`` is the selected set, total time and starts are the
+    whole software.
+    """
+
+    played = ctx.software.played
+    if played['count'] <= 0:
+        return ''
+    last = ctx.software.actset['last_played']
+    first = tr(S.STAT_PLAYED_AGO, last['last_nice']) if last else tr(S.STAT_SET_NOT_PLAYED)
+    return _STAT_SEPARATOR.join(
+        (first, tr(S.STAT_TOTAL, played['played']), tr(S.STAT_STARTS, played['count'])))
+
+
+def _driver_system(actset):
+    """Return the system of the driver of a set: machine of a list set, else the list's system."""
+
+    if actset['swl_name'] != MAME_LIST and actset.get('machine_label'):
+        return actset['machine_label']
+    return actset.get('system_abbr') or actset['swl_name']
+
+
+def entry_text(actset, label, text):
+    """Return the TEXTLIST text of the DAT text ``text`` with the label ``label``.
+
+    eXoDOS and GameBase64 are laid out like a History entry, the WIP texts
+    of the info files start with their driver, the driver WIP with driver
+    and system in front of its version line.
+    """
+
+    if label == DAT_EXODOS:
+        return dat_layout.exodos_text(text, actset)
+    if label == DAT_GB64:
+        return dat_layout.gb64_text(text, actset)
+    text = kodi_text(text)
+    if label in _WIP_INFO_LABELS and actset.get('source'):
+        return f"{tr(S.WIP_DRIVER_LINE, actset['source'])}{_CR}{_CR}{text}"
+    driver = actset.get('driver') or actset.get('source')
+    if label == DRIVER_WIP and driver:
+        return f"{driver} · {_driver_system(actset)}: {text}"
+    return text
+
+
+def _text_key(label):
+    """Return the TEXTLIST key of a DAT label, ``''`` for a plain text."""
+
+    if label in _WIP_INFO_LABELS:
+        return TEXTLIST_KEY_WIP_INFO
+    if label == DRIVER_WIP:
+        return TEXTLIST_KEY_WIP_DRIVER
+    return ''
+
+
 def show_text(ctx):
     """Fill the text list of the current set unless it shows that set already.
 
@@ -329,30 +399,25 @@ def show_text(ctx):
     text before the pictures. Returns ``True`` when the list was filled.
     """
 
-    if ctx.software.oldset == (ctx.software.actset['swl_name'], ctx.software.actset['name']):
+    actset = ctx.software.actset
+    if ctx.software.oldset == (actset['swl_name'], actset['name']):
         return False
-    stattext = ''
-    if ctx.software.played['count'] > 0:
-        if ctx.software.actset['last_played']:
-            played_text = tr(S.PLAYED_AGO, ctx.software.actset['last_played']['last_nice'])
-        else:
-            played_text = tr(S.PLAYED_NEVER)
-        stattext = (
-            f"{played_text}, {ctx.software.played['played']}h, "
-            f"{ctx.software.played['count']}x[CR]"
-        )
+    stattext = played_line(ctx)
 
     list_items = []
-    if ctx.software.actset['id'] in ctx.software.all_dat:
-        set_dat = displayed_dat(ctx.software.all_dat[ctx.software.actset['id']])
+    if actset['id'] in ctx.software.all_dat:
+        set_dat = displayed_dat(ctx.software.all_dat[actset['id']])
+        target = next((label for label in TEXTLIST_PLAYED_TARGETS if label in set_dat), None)
         for k in sorted(set_dat, key=textlist_sort_key):
-            moretext = ''
-            if k == DAT_HISTORY:
-                moretext = stattext
+            text = entry_text(actset, k, set_dat[k])
+            if k == target and stattext:
+                text = f"{stattext}{_CR}{_CR}{text}"
 
             list_item = xbmcgui.ListItem(offscreen=True)
             list_item.setLabel(textlist_label(k))
-            list_item.setProperty('text', moretext + kodi_text(set_dat[k]))
+            if _text_key(k):
+                list_item.setProperty(TEXTLIST_KEY_PROPERTY, _text_key(k))
+            list_item.setProperty('text', text)
             list_items.append(list_item)
 
     if len(list_items) == 0:
@@ -362,7 +427,7 @@ def show_text(ctx):
         list_item.setProperty('text', stattext)
         list_items.append(list_item)
 
-    if ctx.software.actset['swl_name'] not in NONMAME:
+    if actset['swl_name'] not in NONMAME:
         list_item = xbmcgui.ListItem(offscreen=True)
         list_item.setLabel(tr(S.TEXTLIST_XML_INFO))
         list_item.setProperty(TEXTLIST_KEY_PROPERTY, TEXTLIST_KEY_XML_INFO)
@@ -381,8 +446,25 @@ def show_text(ctx):
     # the status entry makes it always more than one entry
     ctx.view.getControl(SHADOW_DAT).setVisible(True)
 
-    ctx.software.oldset = (ctx.software.actset['swl_name'], ctx.software.actset['name'])
+    ctx.software.oldset = (actset['swl_name'], actset['name'])
     return True
+
+
+def _bold_line(label, value):
+    return f"[B]{label}:[/B] {value}"
+
+
+def _played_set_label(set_info):
+    """Return the label of a played set: ``C64 (Floppy, original)``, ``Arcade (<set detail>)``.
+
+    An arcade set without a detail in its name shows its set name.
+    """
+
+    if set_info['swl_name'] == MAME_LIST:
+        detail = split_gamename(set_info.get('gamename') or '')[1] or set_info['name']
+        return f"{swl_label(set_info)} ({detail})"
+    system = set_info.get('system_abbr') or set_info['swl_name']
+    return f"{system} ({swl_label(set_info)})"
 
 
 def play_status_text(ctx):
@@ -394,30 +476,28 @@ def play_status_text(ctx):
     played_sets = [
         set_info for machine in ctx.software.info or [] for set_info in machine
         if set_info.get('last_played')]
-    lines = [f"[B]{tr(S.PLAY_STATUS)}[/B]"]
     if not played_sets:
-        lines.append(tr(S.PLAY_STATUS_NONE))
-        return '[CR]'.join(lines)
+        return _bold_line(tr(S.PLAY_STATUS), tr(S.PLAY_STATUS_NONE))
     played_sets.sort(key=lambda set_info: set_info['last_played']['last_played'] or '',
                      reverse=True)
     total = sum(set_info['last_played']['time_played2'] or 0 for set_info in played_sets)
     count = sum(set_info['last_played']['play_count'] or 0 for set_info in played_sets)
-    lines.append(tr(S.PLAY_STATUS_TOTAL, count, _hours(total),
-                    played_sets[0]['last_played']['last_nice']))
+    lines = [_bold_line(tr(S.PLAY_STATUS), tr(
+        S.PLAY_STATUS_TOTAL, count, _hours(total), played_sets[0]['last_played']['last_nice']))]
     for set_info in played_sets:
         status = set_info['last_played']
         lines.append("- " + tr(
-            S.PLAY_STATUS_SET, f"{set_info['name']} ({swl_label(set_info)})",
+            S.PLAY_STATUS_SET, _played_set_label(set_info),
             status['play_count'], _hours(status['time_played2'] or 0),
             status['last_nice']))
-    return '[CR]'.join(lines)
+    return _CR.join(lines)
 
 
 def status_text(ctx):
     """Return the text of the TEXTLIST status entry.
 
-    Favourite set, default emulator and the play status of the software; a
-    part that cannot be built is left out (logged).
+    Favourite set, default emulator and the play status of the software, each
+    with a bold label; a part that cannot be built is left out (logged).
     """
 
     try:
@@ -425,7 +505,8 @@ def status_text(ctx):
     except Exception as error:  # noqa: BLE001 - the text list must still be shown
         xbmc.log(f"UMSA gui: favourite could not be read: {error}", xbmc.LOGWARNING)
         favorite = None
-    text = tr(S.FAVORITE_NONE) if favorite is None else tr(S.FAVORITE_SET, favorite['name'])
+    text = _bold_line(tr(S.FAVORITE_SET),
+                      tr(S.FAVORITE_NONE) if favorite is None else favorite['name'])
     try:
         line = ctx.default_emulator_line()
     except Exception as error:  # noqa: BLE001 - the favourite text must still be shown
@@ -433,13 +514,13 @@ def status_text(ctx):
                  xbmc.LOGWARNING)
         line = ''
     if line:
-        text = f"{text}[CR]{line}"
+        text = f"{text}{_CR}{line}"
     try:
         play_status = play_status_text(ctx)
     except Exception as error:  # noqa: BLE001 - the favourite text must still be shown
         xbmc.log(f"UMSA gui: play status could not be built: {error}", xbmc.LOGWARNING)
         return text
-    return f"{text}[CR][CR]{play_status}"
+    return f"{text}{_CR}{_CR}{play_status}"
 
 
 def save_favorite(ctx, list_item):
@@ -505,9 +586,53 @@ def refresh_status_text(ctx):
             return
 
 
+def open_driver_system(ctx):
+    """Show the system of the driver of the shown set (context key on WIP Driver).
+
+    The system is a parent machine of the driver in the MAME list; with
+    several the user chooses one. No system or a failed query is reported.
+    """
+
+    driver = ctx.software.actset.get('driver') or ctx.software.actset.get('source')
+    if not driver:
+        return
+    try:
+        parents = ctx.services.ggdb.games.get_driver_parents(driver)
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        xbmc.log(f"UMSA gui: systems of driver {driver} not read: {error}\n"
+                 f"{traceback.format_exc()}", xbmc.LOGERROR)
+        error_notify.notify_error(ctx.services.dialog, S.WIP_DRIVER_NO_SYSTEM, error=error)
+        return
+    if not parents:
+        xbmc.log(f"UMSA gui: no parent machine for driver {driver}", xbmc.LOGINFO)
+        ctx.services.dialog.notification(
+            tr(S.WIP_DRIVER_NO_SYSTEM), driver, xbmcgui.NOTIFICATION_INFO, 4000, False)
+        return
+    choice = 0
+    if len(parents) > 1:
+        choice = ctx.services.dialog.select(
+            tr(S.WIP_DRIVER_SELECT_SYSTEM, driver), [row['gamename'] for row in parents])
+        if choice < 0:
+            return
+    ctx.open_software(parents[choice]['software_id'], parents[choice]['id'])
+
+
 def on_textlist_action(ctx, action_id):
-    """Handle a key on the text list: the context key opens the main menu."""
+    """Handle a key on the text list.
+
+    The context key lists the software of the driver on a WIP Mame/Mess
+    entry, switches to the driver's system on WIP Driver and opens the main
+    menu on any other entry.
+    """
 
     ctx.listing.main_focus = TEXTLIST
-    if action_id in ACTION_CONTEXT:
+    if action_id not in ACTION_CONTEXT:
+        return
+    selected = ctx.view.getControl(TEXTLIST).getSelectedItem()
+    key = selected.getProperty(TEXTLIST_KEY_PROPERTY) if selected is not None else ''
+    if key == TEXTLIST_KEY_WIP_INFO and ctx.software.actset.get('source'):
+        ctx.open_driver_list()
+    elif key == TEXTLIST_KEY_WIP_DRIVER:
+        open_driver_system(ctx)
+    else:
         ctx.view.setFocus(ctx.view.getControl(MAIN_MENU))

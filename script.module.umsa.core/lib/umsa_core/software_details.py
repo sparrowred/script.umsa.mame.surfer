@@ -564,6 +564,7 @@ class SoftwareDetails:
                     'gamename': machine['gamename'],
                     'detail': machine['detail'],
                     'source': machine['source'],
+                    'driver': set_drivers[machine['id']],
                     'year': machine['year'],
                     'publisher': machine['maker'],
                     'swl_name': machine['swl'],

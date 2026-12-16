@@ -139,6 +139,21 @@ class GameRepository:
         finally:
             cursor.close()
 
+    def get_driver_parents(self, source) -> list:
+        """Return the parent machines of a MAME driver source, ordered by name.
+
+        Sets of the ``mame`` list with ``sets.source = source`` that are no
+        clone, as dicts with ``id``, ``software_id`` and ``gamename``.
+        """
+        return self._fetch_dicts(
+            "SELECT sets.id AS id, sets.softwarelink_id AS software_id, "
+            "sets.gamename AS gamename FROM sets "
+            "JOIN swl ON swl.id = sets.swllink_id "
+            "WHERE swl.name = 'mame' AND sets.source = ? AND sets.cloneof_id IS NULL "
+            "ORDER BY sets.gamename COLLATE NOCASE",
+            (source,),
+        )
+
     def get_machine_name(self, machine_id) -> tuple | None:
         """Return the ``(name, gamename)`` tuple of a set id, ``None`` when no set has it.
 

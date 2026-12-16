@@ -10,9 +10,11 @@ from dataclasses import dataclass
 
 from umsa_core.database import DBMod
 
-from . import artwork_presenter, default_emulator
+from . import artwork_presenter, default_emulator, software_selector
+from . import gamelist as gamelist_workflows
 from .artwork_presenter import ArtworkCtx
 from .artwork_viewer import ArtworkViewerCtx
+from .constants import M_SOURCE
 from .default_emulator import DefaultEmulatorCtx
 from .emulator_setup import EmulatorSetupCtx
 from .filter_ui import FilterCtx
@@ -94,6 +96,10 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     media = MediaCtx(
         services=services, software=software, gamelist=gamelist, settings=settings)
     gamelist.media = media
+    # the WIP entries of the text list open the driver list or another software
+    artwork.open_driver_list = functools.partial(
+        gamelist_workflows.update_gamelist, gamelist, M_SOURCE)
+    artwork.open_software = functools.partial(software_selector.remember_and_select, selector)
     screensaver = ScreensaverCtx(
         view=view, services=services, settings=settings, software=software,
         emulator=emulator)

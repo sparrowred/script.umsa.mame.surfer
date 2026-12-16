@@ -153,7 +153,7 @@ def _emulator_label(emu_infos):
 
 
 def status_line(ctx):
-    """Return the status text of the default emulator of the shown set."""
+    """Return the status line of the default emulator of the shown set, its label bold."""
 
     emu_infos, scope = current_default(ctx)
     actset = ctx.software.actset
@@ -165,4 +165,5 @@ def status_line(ctx):
         scope_text = tr(S.DEFAULT_EMU_SCOPE_SOURCE, actset['source'])
     else:
         scope_text = tr(S.DEFAULT_EMU_SCOPE_AUTO)
-    return tr(S.DEFAULT_EMU_LINE, _emulator_label(emu_infos), scope_text)
+    return (f"[B]{tr(S.DEFAULT_EMU_LABEL)}:[/B] "
+            f"{tr(S.DEFAULT_EMU_LINE, _emulator_label(emu_infos), scope_text)}")

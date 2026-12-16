@@ -68,7 +68,13 @@ class Part:
 
 @dataclass(frozen=True)
 class Software:
-    """One ``software`` entry with its metadata and parts."""
+    """One ``software`` entry with its metadata and parts.
+
+    Attributes:
+        supported: The ``supported`` attribute (``yes``, ``partial``, ``no``);
+            ``""`` when the entry has none (MAME then means ``yes``).
+        notes: The text of ``<notes>``, ``""`` without one.
+    """
 
     name: str
     cloneof: str | None
@@ -78,6 +84,8 @@ class Software:
     info: dict
     sharedfeat: dict
     parts: tuple
+    supported: str = ''
+    notes: str = ''
 
 
 _memo: dict = {}
@@ -164,6 +172,8 @@ def _software(element):
         info=_name_values(element, 'info'),
         sharedfeat=_name_values(element, 'sharedfeat'),
         parts=tuple(_part(part) for part in element.findall('part')),
+        supported=element.get('supported', ''),
+        notes=(element.findtext('notes') or '').strip(),
     )
 
 

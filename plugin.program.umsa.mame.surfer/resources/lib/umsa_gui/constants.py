@@ -90,6 +90,14 @@ TEXTLIST_KEY_STATUS = 'status'
 # a click has read it; 'filled' marks that the text is there
 TEXTLIST_KEY_XML_INFO = 'xml_info'
 TEXTLIST_FILLED_PROPERTY = 'filled'
+# the WIP entries: the context key on 'wip_info' (WIP Mame/Mess) lists the
+# software of the driver, on 'wip_driver' it switches to the driver's system
+TEXTLIST_KEY_WIP_INFO = 'wip_info'
+TEXTLIST_KEY_WIP_DRIVER = 'wip_driver'
+# DAT texts that get the play statistics line, the first one present wins
+TEXTLIST_PLAYED_TARGETS = (_dat.DAT_HISTORY, _DAT_EXODOS, _DAT_GB64)
+DAT_EXODOS = _DAT_EXODOS
+DAT_GB64 = _DAT_GB64
 # placeholder in TEXTLIST_ORDER for DAT labels not listed by name (support
 # files with another name); they sort alphabetically
 TEXTLIST_OTHER_CATEGORIES = None

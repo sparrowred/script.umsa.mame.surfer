@@ -445,24 +445,16 @@ msgctxt "#32433"
 msgid "Emulator output"
 msgstr ""
 
-msgctxt "#32434"
-msgid "{0} ago"
-msgstr ""
-
-msgctxt "#32435"
-msgid "never"
-msgstr ""
-
 msgctxt "#32436"
 msgid "Status"
 msgstr ""
 
 msgctxt "#32437"
-msgid "Favourite set: {0}"
+msgid "Favourite set"
 msgstr ""
 
 msgctxt "#32438"
-msgid "No favourite set for this software"
+msgid "none"
 msgstr ""
 
 msgctxt "#32439"
@@ -1018,7 +1010,7 @@ msgid "No"
 msgstr ""
 
 msgctxt "#32331"
-msgid "Default emulator: {0} ({1})"
+msgid "{0} ({1})"
 msgstr ""
 
 msgctxt "#32332"
@@ -1123,18 +1115,6 @@ msgstr ""
 
 msgctxt "#32669"
 msgid "Reading the XML data..."
-msgstr ""
-
-msgctxt "#32670"
-msgid "Year"
-msgstr ""
-
-msgctxt "#32671"
-msgid "Publisher"
-msgstr ""
-
-msgctxt "#32672"
-msgid "Manufacturer"
 msgstr ""
 
 msgctxt "#32673"
@@ -1779,4 +1759,140 @@ msgstr ""
 
 msgctxt "#32775"
 msgid "5.25\""
+msgstr ""
+
+msgctxt "#32776"
+msgid "Played {0} ago"
+msgstr ""
+
+msgctxt "#32777"
+msgid "This set not played yet"
+msgstr ""
+
+msgctxt "#32778"
+msgid "{0}h total"
+msgstr ""
+
+msgctxt "#32779"
+msgid "{0} starts"
+msgstr ""
+
+msgctxt "#32780"
+msgid "{0} game published {1} years ago:"
+msgstr ""
+
+msgctxt "#32781"
+msgid "{0} game:"
+msgstr ""
+
+msgctxt "#32782"
+msgid "{0} (c) {1}"
+msgstr ""
+
+msgctxt "#32783"
+msgid "TECHNICAL"
+msgstr ""
+
+msgctxt "#32784"
+msgid "TRIVIA"
+msgstr ""
+
+msgctxt "#32785"
+msgid "CREDITS"
+msgstr ""
+
+msgctxt "#32786"
+msgid "LINKS"
+msgstr ""
+
+msgctxt "#32787"
+msgid "GB64 ID"
+msgstr ""
+
+msgctxt "#32788"
+msgid "Driver: {0}"
+msgstr ""
+
+msgctxt "#32789"
+msgid "Systems of driver {0}"
+msgstr ""
+
+msgctxt "#32790"
+msgid "No system found for this driver"
+msgstr ""
+
+msgctxt "#32791"
+msgid "Default emulator"
+msgstr ""
+
+msgctxt "#32792"
+msgid "RAM options"
+msgstr ""
+
+msgctxt "#32793"
+msgid "{0} (default)"
+msgstr ""
+
+msgctxt "#32794"
+msgid "BIOS sets"
+msgstr ""
+
+msgctxt "#32795"
+msgid "{0}: {1}"
+msgstr ""
+
+msgctxt "#32796"
+msgid "Configurations"
+msgstr ""
+
+msgctxt "#32797"
+msgid "Adjusters"
+msgstr ""
+
+msgctxt "#32798"
+msgid "Emulation features"
+msgstr ""
+
+msgctxt "#32799"
+msgid "Samples"
+msgstr ""
+
+msgctxt "#32800"
+msgid "Samples of"
+msgstr ""
+
+msgctxt "#32801"
+msgid "Type"
+msgstr ""
+
+msgctxt "#32802"
+msgid "BIOS"
+msgstr ""
+
+msgctxt "#32803"
+msgid "device"
+msgstr ""
+
+msgctxt "#32804"
+msgid "mechanical"
+msgstr ""
+
+msgctxt "#32805"
+msgid "not runnable"
+msgstr ""
+
+msgctxt "#32806"
+msgid "Supported"
+msgstr ""
+
+msgctxt "#32807"
+msgid "Notes"
+msgstr ""
+
+msgctxt "#32808"
+msgid ", files {0}"
+msgstr ""
+
+msgctxt "#32809"
+msgid ", filter {0}"
 msgstr ""
