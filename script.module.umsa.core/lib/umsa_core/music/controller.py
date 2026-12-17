@@ -315,9 +315,12 @@ class MusicController:
         self._vgm.stop_vgm(timeout=timeout)
         for backend in self._process_backends.values():
             try:
+                # on Kodi's abort the ticker may end the session first and leave the
+                # process running; gme-pulse has no play length and would play on
+                backend.stop()
                 backend.reap(self._wait)
             except Exception as error:  # noqa: BLE001 - shutdown must go on with the others
-                log(f"UMSA music: could not reap a music player: {error}", level='warning')
+                log(f"UMSA music: could not stop a music player: {error}", level='warning')
         self._hide_info()
 
     # -- state ------------------------------------------------------------
