@@ -27,6 +27,8 @@ from .constants import (
     GAME_LIST_LABEL_ID,
     GAME_LIST_OPTIONS,
     GAME_LIST_SORT,
+    GAMELIST_PICTURE_CABINET,
+    GAMELIST_PICTURE_PROPERTY,
     GAMELIST_SETTLE_DELAY,
     KIND_MACHINES,
     KIND_SELECT,
@@ -490,6 +492,7 @@ def _machine_move(ctx, pos, force):
     if cabinet:
         gamelist_item.setArt({'icon': cabinet})
         gamelist_item.setProperty('snap', cabinet)
+        gamelist_item.setProperty(GAMELIST_PICTURE_PROPERTY, GAMELIST_PICTURE_CABINET)
 
 
 def gamelist_move(ctx, pos=None, force=False):

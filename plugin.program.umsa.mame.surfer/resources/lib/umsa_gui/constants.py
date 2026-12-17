@@ -69,6 +69,10 @@ MACHINE_FAVORITE_PROPERTY = 'favorite'
 MACHINE_FAVORITE_YES = 'true'
 MACHINE_CABINET_PROPERTY = 'cabinet'
 MACHINE_CABINET_STAND_IN = 'standin'
+# ListItem property of a GAME_LIST entry whose preview is a machine cabinet;
+# the skin repeats name and value and shows it with its aspect ratio kept
+GAMELIST_PICTURE_PROPERTY = 'picture'
+GAMELIST_PICTURE_CABINET = 'cabinet'
 # ListItem properties of the SET_LIST items: emulation status of the set
 # ('good', 'imperfect', 'preliminary' or empty); the skin repeats the names and
 # builds the texture of the focus arrow from the value (arrow_<value>.png).
