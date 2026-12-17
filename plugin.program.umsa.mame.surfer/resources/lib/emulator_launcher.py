@@ -46,6 +46,9 @@ class LaunchCtx:
             the text list after a recorded run.
         offer_default: Called once after a finished run with the emulator, the
             run time in seconds and whether the run succeeded.
+        offer_rom_download: Called when no file of the set was found, with the
+            MAME machine of a software-list start with MAME (else ``None``);
+            ``True`` when a download runs and the launch ends here.
     """
 
     actset: dict = None
@@ -74,6 +77,7 @@ class LaunchCtx:
     on_shutdown: Callable[[], None] = lambda: None
     detached: bool = False
     offer_default: Callable[[dict, int, bool], None] = lambda emu, seconds, ok: None
+    offer_rom_download: Callable[[Any], bool] = lambda machine: False
 
 
 def _close_emu_dialog(ctx: LaunchCtx, reason: str) -> None:
@@ -180,6 +184,46 @@ def _choose_extracted_file(ctx: LaunchCtx, exe: str, launch_id, emu_infos) -> bo
         emurun.args = os.path.join(emurun.folder, choices[which_file])
     except (KeyError, IndexError, TypeError) as error:
         log(f'UMSA gui: could not select extracted file: {error}', level='warning')
+    return True
+
+
+def _mame_machine(actset: dict) -> Any:
+    """Return the MAME machine of a software-list set, ``None`` for an arcade or GB64 set."""
+
+    swl_name = actset.get('swl_name') or ''
+    if swl_name == 'mame' or swl_name.startswith('gb64_'):
+        return None
+    return actset.get('machine_name')
+
+
+def _rom_download_started(ctx: LaunchCtx, launch_id, machine) -> bool:
+    """Offer the download when no file of the set was found; True ends the launch.
+
+    MAME starts without its set as before when nothing can be downloaded.
+    """
+
+    emurun = ctx.emulation.emurun
+    if emurun.zips or emurun.chds:
+        return False
+    if not ctx.offer_rom_download(machine):
+        return False
+    log(f'UMSA gui: launch={launch_id} no ROM of {emurun.swl_name!r}/{emurun.set_name!r}, '
+        f'download started', level='info')
+    ctx.stop_screensaver()
+    _close_emu_dialog(ctx, 'ROM download')
+    return True
+
+
+def _mame_ready(ctx: LaunchCtx, launch_id) -> bool:
+    """Offer the download of a missing set, then the save states; False ends the launch."""
+
+    if _rom_download_started(ctx, launch_id, _mame_machine(ctx.actset)):
+        return False
+    if not _choose_savestate(ctx):
+        log(f'UMSA gui: launch={launch_id} save state selection cancelled', level='debug')
+        ctx.stop_screensaver()
+        _close_emu_dialog(ctx, 'save state selection')
+        return False
     return True
 
 
@@ -341,24 +385,20 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
         return
 
     if exe == "mame":
-        if not _choose_savestate(ctx):
-            log(
-                f'UMSA gui: launch={launch_id} save state selection cancelled',
-                level='debug')
-            ctx.stop_screensaver()
-            _close_emu_dialog(ctx, 'save state selection')
+        if not _mame_ready(ctx, launch_id):
             return
     elif 'exodos' not in exe and exe != "marp":
         if not ready:
-            log(
-                f'UMSA gui: launch={launch_id} emulator preparation stopped: '
-                f'ROM/CHD not found for {ctx.actset.get("swl_name")!r}/'
-                f'{ctx.actset.get("name")!r}',
-                level='warning')
-            _end_failed_launch(ctx)
-            error_notify.notify_error(
-                ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''),
-                reason_id=S.RUN_ROM_NOT_FOUND)
+            if not _rom_download_started(ctx, launch_id, None):
+                log(
+                    f'UMSA gui: launch={launch_id} emulator preparation stopped: '
+                    f'ROM/CHD not found for {ctx.actset.get("swl_name")!r}/'
+                    f'{ctx.actset.get("name")!r}',
+                    level='warning')
+                _end_failed_launch(ctx)
+                error_notify.notify_error(
+                    ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''),
+                    reason_id=S.RUN_ROM_NOT_FOUND)
             return
         if not _choose_extracted_file(ctx, exe, launch_id, emu_infos):
             return

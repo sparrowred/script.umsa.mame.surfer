@@ -54,6 +54,11 @@ class CoreDataPaths:
         return self.data_dir / "artwork.db"
 
     @property
+    def romlinks_file(self) -> Path:
+        """Return the path of ``romlinks.txt``, the download sources of missing ROMs."""
+        return self.data_dir / "romlinks.txt"
+
+    @property
     def filters_dir(self) -> Path:
         """Return the folder of the old ``filter_<name>.txt`` files."""
         return self.data_dir

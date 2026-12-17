@@ -51,6 +51,7 @@ from umsa_gui import (
     gamelist_actions,
     menu,
     music_client,
+    rom_download,
     scan_orchestrator,
     screensaver_vgm,
     software_selector,
@@ -752,6 +753,8 @@ class UMSA(xbmcgui.WindowXML):
                 stop_screensaver=screensaver_vgm.stop_screensaver,
                 exit=self.exit,
                 on_started=self.retroplayer_watch.arm,
+                offer_rom_download=functools.partial(
+                    rom_download.offer, self.ctx.rom_download),
             )
             run_retroplayer(rp_ctx)
             return
@@ -787,6 +790,8 @@ class UMSA(xbmcgui.WindowXML):
             on_shutdown=self.exit,
             offer_default=functools.partial(
                 default_emulator.offer_default, self.ctx.default_emulator),
+            offer_rom_download=functools.partial(
+                rom_download.offer, self.ctx.rom_download),
         )
         launch_emulator(ctx)
 
@@ -884,6 +889,7 @@ class UMSA(xbmcgui.WindowXML):
             except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
                 xbmc.log(f"UMSA gui: exit: could not save the history position: {exc}",
                          xbmc.LOGERROR)
+            rom_download.stop(self.ctx.rom_download)
 
         try:
             if self.services.scans is not None:

@@ -1928,3 +1928,23 @@ msgstr ""
 msgctxt "#32825"
 msgid "{0} machines (MAME {1}), scanned {2}"
 msgstr ""
+
+msgctxt "#32826"
+msgid "ROM download: {0}"
+msgstr ""
+
+msgctxt "#32827"
+msgid "Downloading {0} file(s) into the ROM cache"
+msgstr ""
+
+msgctxt "#32828"
+msgid "The download is still running"
+msgstr ""
+
+msgctxt "#32829"
+msgid "Download finished - start the game again"
+msgstr ""
+
+msgctxt "#32830"
+msgid "{0}: ROM download failed"
+msgstr ""

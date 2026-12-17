@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32775) and must stay in step with the English
+the string ids (range 32300-32830) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -401,6 +401,13 @@ STATUS_COL_UPDATED = 32822
 STATUS_COL_SCAN = 32823
 STATUS_COL_LOG = 32824
 STATUS_MACHINE_INDEX_DETAIL = 32825  # {0} machines (MAME {1}), scanned {2}
+
+# ROM download (romlinks.txt)
+ROM_DOWNLOAD_TITLE = 32826  # ROM download: {0}
+ROM_DOWNLOAD_STARTED = 32827  # Downloading {0} file(s) into the ROM cache
+ROM_DOWNLOAD_RUNNING = 32828
+ROM_DOWNLOAD_DONE = 32829
+ROM_DOWNLOAD_FAILED = 32830  # {0}: ROM download failed
 TEXTLIST_XML_INFO = 32665
 XML_INFO_CLICK_TO_FILL = 32666
 XML_INFO_NONE = 32667

@@ -40,6 +40,7 @@ from umsa_core.rom_finder import (
     NONMAME,  # noqa: F401
     find_nonmame_roms,
     find_roms,
+    use_cached_archive,
 )
 from umsa_core.vgm_header import format_vgm_title  # noqa: F401  (re-exported for the GUI)
 
@@ -330,14 +331,16 @@ class Emulation:
             self.process.kill()
 
     def find_nonmame_roms(self, exodos_shell=''):
+        """Find the archive of a non-MAME set; a downloaded one in the ROM cache counts too."""
         find_nonmame_roms(self.emurun, self.nonmame, exodos_shell)
+        use_cached_archive(self.emurun, self.launch_preparer.cache_layout)
 
     def find_roms(self, swl_name=None, set_name=None):
         """Find the ROM zip and CHD files in the MAME rompath.
 
         With ``swl_name`` and ``set_name`` (VGM) the result is returned and
-        ``emurun`` keeps its names; otherwise ``emurun`` is filled and
-        ``None`` returned.
+        ``emurun`` keeps its names; otherwise ``emurun`` is filled (a
+        downloaded archive in the ROM cache counts too) and ``None`` returned.
         """
         if swl_name and set_name:
             old_swl = self.emurun.swl_name
@@ -350,7 +353,12 @@ class Emulation:
             return result
         else:
             find_roms(self.emurun, self.rom_paths)
+            use_cached_archive(self.emurun, self.launch_preparer.cache_layout)
             return None
+
+    def download_plan(self, links, machine=None):
+        """Return the downloads of the missing files of ``emurun`` (:meth:`LaunchPreparer.download_plan`)."""
+        return self.launch_preparer.download_plan(self.emurun, links, machine)
 
     def extract_chd(self, sleep=None, dialog=None, wait=None):
         return extract_chd(self.emurun, self.chdman_exe, sleep, dialog, wait)

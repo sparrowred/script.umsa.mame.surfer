@@ -196,6 +196,82 @@ def gb64_archive(root, set_name, zip_path=''):
     return os.path.join(root, 'Games', set_name + '.zip')
 
 
+def whdload_name(emurun):
+    """Return the archive of a WHDLoad set below the WHDLoad root, ``''`` without a description.
+
+    ``<games|demos>/<first character>/<name>.lha``; the name comes from
+    ``description`` (demos add ``_<publisher>``), a leading digit goes to
+    the folder ``0``.
+    """
+
+    swl_name = emurun.swl_name or ''
+    filename = (emurun.description or '').replace(', ', '_')
+    filename = filename.replace('(', '_').replace(')', '').replace(' ', '')
+    if not filename:
+        return ''
+    filename = filename[0] + '/' + filename
+    if filename[0].isnumeric():
+        filename = '0' + filename[1:]
+    if 'demo' in swl_name:
+        filename = filename + '_' + (emurun.publisher or '')
+    return swl_name.split('_')[-1] + '/' + filename + '.lha'
+
+
+def relative_name(emurun):
+    """Return the archive of the set below the root of its collection, ``''`` when unknown.
+
+    A ``/``-separated path: ``<set>.zip`` (MAME), ``<swl>/<set>.zip``
+    (software list), the GB64 archive below ``Games``, the eXoDOS archive
+    stored by the scan, the WHDLoad ``.lha`` (:func:`whdload_name`).
+    """
+
+    swl_name = emurun.swl_name or ''
+    set_name = emurun.set_name or ''
+    if not swl_name or not set_name:
+        return ''
+    if swl_name == 'exodos':
+        return emurun.exodos_zip_name or ''
+    if swl_name.startswith('gb64_'):
+        stored = (emurun.gb64_zip_path or '').replace('\\', '/')
+        if stored.startswith('Games/'):
+            return stored[len('Games/'):]
+        return stored or set_name + '.zip'
+    if 'whdload' in swl_name:
+        return whdload_name(emurun)
+    if swl_name == 'mame':
+        return set_name + '.zip'
+    return f'{swl_name}/{set_name}.zip'
+
+
+def cached_archive(emurun, layout):
+    """Return the archive of the set in the ROM cache ``layout``, ``None`` when it is not there.
+
+    A downloaded archive (:mod:`umsa_core.rom_download`) lies where the ROM
+    cache puts its copy (``CacheLayout.archive_path``).
+    """
+
+    relative = relative_name(emurun)
+    if not relative:
+        return None
+    path = layout.archive_path(
+        emurun.swl_name, emurun.set_name, posixpath.basename(relative), emurun.source)
+    return path if os.path.isfile(path) else None
+
+
+def use_cached_archive(emurun, layout):
+    """Take the archive from the ROM cache when the search found no file; return whether it did."""
+
+    if emurun.zips or emurun.chds:
+        return False
+    cached = cached_archive(emurun, layout)
+    if cached is None:
+        return False
+    log(f'UMSA rom_finder: {emurun.swl_name}/{emurun.set_name} found in the ROM cache: '
+        f'{cached}', level='debug')
+    emurun.zips = [cached]
+    return True
+
+
 def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
     """Set ``emurun.zips`` (and for eXoDOS ``emu_exe``) for a non-MAME set.
 
@@ -225,18 +301,9 @@ def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
     elif 'gb64_' in swl_name:
         filename = gb64_archive(nonmame_paths.get('gb64', ''), set_name, emurun.gb64_zip_path)
     elif 'whdload' in swl_name:
-        description = emurun.description or ''
-        publisher = emurun.publisher or ''
-        filename = description.replace(', ', '_')
-        filename = filename.replace('(', '_').replace(')', '').replace(' ', '')
-        if filename:
-            filename = filename[0] + '/' + filename
-            if filename[0].isnumeric():
-                filename = '0' + filename[1:]
-            if 'demo' in swl_name:
-                filename = filename + '_' + publisher
-            whdpath = swl_name.split('_')[-1] + '/'
-            filename = os.path.join(nonmame_paths.get('whdload', ''), whdpath, filename + '.lha')
+        relative = whdload_name(emurun)
+        if relative:
+            filename = os.path.join(nonmame_paths.get('whdload', ''), relative)
 
     if os.path.isfile(filename):
         zips.append(filename)

@@ -222,10 +222,10 @@ def get_archive_cache(settings: Optional[SharedSettings] = None) -> ArchiveCache
     return ArchiveCache(
         xbmcvfs.translatePath(MEDIA_CACHE_DIR), settings.media_cache_mb * 2**20,
         kodi_reads_zip64=kodi_major_version() >= FIRST_KODI_WITH_ZIP64,
-        mode=settings.media_cache_mode, publish=_publish_through_kodi)
+        mode=settings.media_cache_mode, publish=publish_through_kodi)
 
 
-def _publish_through_kodi(part: str, target: str) -> None:
+def publish_through_kodi(part: str, target: str) -> None:
     """Move a finished cache file to ``target`` through Kodi's VFS, else with ``os.replace``.
 
     Raises:

@@ -35,6 +35,10 @@ class SelectionCancelled(Exception):
     """Raised when the user closes the file selection."""
 
 
+class RomDownloadStarted(Exception):
+    """Raised when no file of the set was found and its download runs instead."""
+
+
 @dataclass
 class RetroplayerCtx:
     """What a RetroPlayer start needs from the window.
@@ -47,6 +51,8 @@ class RetroplayerCtx:
             lets Kodi ask.
         on_started: Called once with the emulator entry and the play file
             after RetroPlayer was started.
+        offer_rom_download: Called with ``None`` when no file of the set was
+            found; ``True`` when a download runs and the start ends here.
     """
 
     actset: dict = None
@@ -64,6 +70,7 @@ class RetroplayerCtx:
     stop_screensaver: Callable[[], None] = lambda: None
     exit: Callable[[], None] = lambda: None
     on_started: Callable[[dict, str], None] = lambda emu_infos, playfile: None
+    offer_rom_download: Callable[[Any], bool] = lambda machine: False
 
 
 class RetroplayerWatch(xbmc.Player):
@@ -158,8 +165,9 @@ def prepare_playfile(ctx):
     """Return the file RetroPlayer plays, or None when there is none.
 
     Fills ``ctx.emulation.emurun`` with the found ROMs; raises
-    ``CacheCopyCancelled`` / ``ShutdownRequested`` from a copy into the cache
-    and ``SelectionCancelled`` when the user closes the file selection.
+    ``CacheCopyCancelled`` / ``ShutdownRequested`` from a copy into the cache,
+    ``SelectionCancelled`` when the user closes the file selection and
+    ``RomDownloadStarted`` when no file was found and a download runs instead.
     """
 
     emurun = ctx.emulation.emurun
@@ -174,6 +182,8 @@ def prepare_playfile(ctx):
     chds = emurun.chds or []
     xbmc.log(f"UMSA gui: retroplayer: zips={zips!r} chds={chds!r}", xbmc.LOGDEBUG)
     if not zips and not chds:
+        if ctx.offer_rom_download(None):
+            raise RomDownloadStarted(emurun.set_name)
         return None
 
     if (zips and os.path.splitext(zips[0])[1].lower() == '.zip'
@@ -228,6 +238,10 @@ def run_retroplayer(ctx):
         return
     except SelectionCancelled:
         xbmc.log("UMSA gui: retroplayer: file selection cancelled", xbmc.LOGDEBUG)
+        _close(ctx)
+        return
+    except RomDownloadStarted:
+        xbmc.log("UMSA gui: retroplayer: no ROM found, download started", xbmc.LOGINFO)
         _close(ctx)
         return
     except OSError as error:

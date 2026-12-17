@@ -233,7 +233,9 @@ def _cache_required_zips(index, emurun, set_zip, layout, rom_paths, dialog, wait
 
     folders = [os.path.dirname(set_zip), *rom_paths]
     for name in required_zips(index, emurun.set_name)[1:]:
-        original = find_in_rompath(f'{name}.zip', folders)
+        # a downloaded set lies in the cache folder of its own name
+        downloaded = os.path.dirname(layout.archive_path('mame', name, f'{name}.zip'))
+        original = find_in_rompath(f'{name}.zip', [*folders, downloaded])
         if original is None:
             log(f'UMSA cache: {name}.zip needed by {emurun.set_name} not found',
                 level='debug')
@@ -243,7 +245,7 @@ def _cache_required_zips(index, emurun, set_zip, layout, rom_paths, dialog, wait
                       dialog, wait)
 
 
-def _software_chain(hash_paths, swl_name, set_name):
+def software_chain(hash_paths, swl_name, set_name):
     """Return ``(swl, set, Software or None)`` of a software set, its parents and required sets.
 
     Follows ``cloneof`` and the ``requirement`` shared feature (``name`` of
@@ -269,29 +271,26 @@ def _software_chain(hash_paths, swl_name, set_name):
     return chain
 
 
-def cache_mame_roms(index, machine, software, layout, mame_ini,
-                    dialog=None, wait=None, source=None):
-    """Copy the ROM sets and CHDs a MAME start needs; return the folders to put in ``-rompath``.
+def _mame_wanted(index, machine, software, hash_paths, source, clone=None):
+    """Return ``(rel, swl, set, chd, driver)`` of every file a MAME start of ``machine`` can use.
 
-    The sets are the machine closure of the machine index
-    (:func:`umsa_core.mame_xml.required_zips`) and, for a software-list start
-    ``software=(list, set)``, the software ZIP, its parent and required
-    software. Only files found in the ``rompath`` of ``mame_ini`` (the
-    ``hashpath`` gives the software lists) are copied; MAME finds the rest in
-    the original rompath. Only the CHDs of the started machine and software
-    are copied. ``source`` is the driver source of ``machine``
-    (Batocera layout). Raises like :func:`copy_to_cache`.
+    ``index`` ``None`` (no machine index) gives the zips of the machine and
+    its parent ``clone`` only.
     """
 
-    rom_paths = mame_ini.get('rompath', [])
     wanted = []
-    for name in required_zips(index, machine):
+    if index is not None:
+        names = required_zips(index, machine)
+    else:
+        names = [machine] + ([clone] if clone and clone != machine else [])
+    for name in names:
         wanted.append((f'{name}.zip', 'mame', name, False,
                        source if name == machine else None))
-    for name, disk in required_disks(index, machine):
-        wanted.append((os.path.join(name, f'{disk}.chd'), 'mame', name, True,
-                       source if name == machine else None))
-    chain = _software_chain(mame_ini.get('hashpath', []), *software) if software else ()
+    if index is not None:
+        for name, disk in required_disks(index, machine):
+            wanted.append((os.path.join(name, f'{disk}.chd'), 'mame', name, True,
+                           source if name == machine else None))
+    chain = software_chain(hash_paths, *software) if software else ()
     for position, (swl, name, entry) in enumerate(chain):
         wanted.append((os.path.join(swl, f'{name}.zip'), swl, name, False, None))
         # only the started software's discs: a clone does not need the parent's
@@ -302,18 +301,70 @@ def cache_mame_roms(index, machine, software, layout, mame_ini,
                 for disk in area.disks:
                     wanted.append((os.path.join(swl, name, f'{disk.name}.chd'),
                                    swl, name, True, None))
+    return wanted
 
+
+def _rompath_root(path, rel):
+    """Return the rompath folder of ``path``: ``path`` without the components of ``rel``."""
+
+    root = path
+    for _ in range(rel.count(os.sep) + 1):
+        root = os.path.dirname(root)
+    return root
+
+
+def cache_mame_roms(index, machine, software, layout, mame_ini,
+                    dialog=None, wait=None, source=None):
+    """Copy the ROM sets and CHDs a MAME start needs; return the folders to put in ``-rompath``.
+
+    The sets are the machine closure of the machine index
+    (:func:`umsa_core.mame_xml.required_zips`) and, for a software-list start
+    ``software=(list, set)``, the software ZIP, its parent and required
+    software. Only files found in the ``rompath`` of ``mame_ini`` (the
+    ``hashpath`` gives the software lists) are copied; MAME finds the rest in
+    the original rompath. A file missing there that is already in the cache
+    (a download) adds its folder as well. Only the CHDs of the started
+    machine and software are copied. ``source`` is the driver source of
+    ``machine`` (Batocera layout). Raises like :func:`copy_to_cache`.
+    """
+
+    rom_paths = mame_ini.get('rompath', [])
     roots = []
-    for rel, swl, name, chd, driver in wanted:
+    for rel, swl, name, chd, driver in _mame_wanted(
+            index, machine, software, mame_ini.get('hashpath', []), source):
+        target = layout.archive_path(swl, name, rel, driver, chd=chd)
         original = find_in_rompath(rel, rom_paths)
-        if original is None:
+        if original is not None:
+            copy = copy_to_cache(original, target, dialog, wait)
+        elif os.path.isfile(target):
+            copy = target
+        else:
             continue
-        copy = copy_to_cache(
-            original, layout.archive_path(swl, name, rel, driver, chd=chd), dialog, wait)
-        # The rompath folder is the copy without the components of ``rel``.
-        root = copy
-        for _ in range(rel.count(os.sep) + 1):
-            root = os.path.dirname(root)
+        root = _rompath_root(copy, rel)
         if root not in roots:
             roots.append(root)
+    return roots
+
+
+def downloaded_mame_roots(index, machine, software, layout, mame_ini, source=None,
+                          clone=None):
+    """Return the cache folders that hold downloaded files of a MAME start, for ``-rompath``.
+
+    Without the ROM cache setting MAME reads the rompath only; a file of the
+    start (see :func:`cache_mame_roms`) that is missing there but lies in
+    the cache adds its folder. Without a machine ``index`` the parent
+    ``clone`` stands in for the closure. Nothing is copied.
+    """
+
+    rom_paths = mame_ini.get('rompath', [])
+    roots = []
+    for rel, swl, name, chd, driver in _mame_wanted(
+            index, machine, software, mame_ini.get('hashpath', []), source, clone):
+        if find_in_rompath(rel, rom_paths) is not None:
+            continue
+        target = layout.archive_path(swl, name, rel, driver, chd=chd)
+        if os.path.isfile(target):
+            root = _rompath_root(target, rel)
+            if root not in roots:
+                roots.append(root)
     return roots

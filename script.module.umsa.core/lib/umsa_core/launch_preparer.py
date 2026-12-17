@@ -15,9 +15,21 @@ from umsa_core.chd_extractor import extract_chd
 from umsa_core.cmdline import get_cmd_line_options
 from umsa_core.emurun import EmuRun
 from umsa_core.mame_xml import open_index
-from umsa_core.rom_cache import CacheLayout, cache_archives, cache_mame_roms
+from umsa_core.rom_cache import (
+    CacheLayout,
+    cache_archives,
+    cache_mame_roms,
+    downloaded_mame_roots,
+)
 from umsa_core.rom_extractor import existing_files, extract_rom, set_needs_build
-from umsa_core.rom_finder import NONMAME, find_nonmame_roms, find_roms, gb64_archive
+from umsa_core.rom_finder import (
+    NONMAME,
+    find_nonmame_roms,
+    find_roms,
+    gb64_archive,
+    use_cached_archive,
+)
+from umsa_core.rom_links import download_plan
 from umsa_core.savestates import state_subdir
 from umsa_core.support import marp_download
 
@@ -230,7 +242,10 @@ class LaunchPreparer:
         """Set ``emurun.args`` and ``state_subdir`` for MAME and the set ``actset``.
 
         With ``rom_cache`` and a machine index the sets MAME needs are copied
-        into the cache and ``-rompath`` lists them before the original rompath.
+        into the cache and ``-rompath`` lists them before the original rompath;
+        without ``rom_cache`` only the cache folders of downloaded sets are
+        added. ``emurun.zips``/``chds`` get the files of the set itself (from
+        the rompath, else the cache); both stay empty when none was found.
         Raises like :func:`umsa_core.rom_cache.copy_to_cache`, and
         :class:`umsa_core.cmdline.MissingXmlData` when a software-list set
         finds no machine index or hash file.
@@ -238,14 +253,17 @@ class LaunchPreparer:
         emurun.emu_exe = self.mame_exe
         arcade = actset['swl_name'] == 'mame'
         gb64 = actset['swl_name'].startswith('gb64_')
-        needs_index = not gb64 and (self.rom_cache or not arcade)
-        index = open_index(self.dat_db) if needs_index and self.dat_db else None
+        index = open_index(self.dat_db) if not gb64 and self.dat_db else None
         try:
             if arcade:
                 emurun.args = actset['name']
             elif gb64:
                 filename = gb64_archive(
                     self.nonmame['gb64'], actset['name'], emurun.gb64_zip_path)
+                emurun.zips = [filename] if os.path.isfile(filename) else []
+                emurun.chds = []
+                if use_cached_archive(emurun, self.cache_layout):
+                    filename = emurun.zips[0]
                 emurun.args = [
                     'c64p', f"-{actset['swl_name'][-4:]}", filename]
             else:
@@ -255,8 +273,54 @@ class LaunchPreparer:
                     ggdb.games, index, self.mame_ini.get('hashpath', []),
                     actset['name'], actset['machine_name'], actset['swl_name'])
             emurun.state_subdir = state_subdir(actset, emurun.args)
-            if self.rom_cache and not gb64:
-                self._cache_mame_roms(emurun, actset, index, dialog, wait)
+            if not gb64:
+                self._find_mame_set(emurun)
+                if self.rom_cache:
+                    self._cache_mame_roms(emurun, actset, index, dialog, wait)
+                else:
+                    self._add_downloaded_roots(emurun, actset, index)
+        finally:
+            if index is not None:
+                index.connection.close()
+
+    def _find_mame_set(self, emurun):
+        """Fill ``emurun.zips``/``chds`` with the files of the set (rompath, else ROM cache)."""
+
+        find_roms_func = self._find_roms or find_roms
+        find_roms_func(emurun, self.mame_ini.get('rompath', []))
+        use_cached_archive(emurun, self.cache_layout)
+
+    @staticmethod
+    def _with_rompath(emurun, roots, rom_paths):
+        args = [emurun.args] if isinstance(emurun.args, str) else list(emurun.args)
+        emurun.args = [*args, '-rompath', ';'.join([*roots, *rom_paths])]
+
+    def _add_downloaded_roots(self, emurun, actset, index):
+        """Add ``-rompath`` with the cache folders of downloaded sets, when there are any."""
+
+        arcade = actset['swl_name'] == 'mame'
+        roots = downloaded_mame_roots(
+            index, actset['name'] if arcade else actset['machine_name'],
+            None if arcade else (actset['swl_name'], actset['name']),
+            self.cache_layout, self.mame_ini, emurun.source,
+            clone=emurun.set_clone if arcade else None)
+        if roots:
+            self._with_rompath(emurun, roots, self.mame_ini.get('rompath', []))
+
+    def download_plan(self, emurun, links, machine=None):
+        """Return the downloads that fill the missing files of ``emurun`` (:func:`umsa_core.rom_links.download_plan`).
+
+        ``machine`` is the MAME machine of a software-list start with MAME.
+        Opens the machine index for the parent, BIOS and device sets.
+        """
+
+        swl_name = emurun.swl_name or ''
+        needs_index = swl_name == 'mame' or (machine and swl_name not in NONMAME)
+        index = open_index(self.dat_db) if needs_index and self.dat_db else None
+        try:
+            return download_plan(
+                emurun, links, self.cache_layout, self.mame_ini.get('rompath', []),
+                index=index, machine=machine)
         finally:
             if index is not None:
                 index.connection.close()
@@ -298,8 +362,7 @@ class LaunchPreparer:
             None if arcade else (actset['swl_name'], actset['name']),
             self.cache_layout, self.mame_ini, dialog, wait, emurun.source)
         if roots:
-            args = [emurun.args] if isinstance(emurun.args, str) else list(emurun.args)
-            emurun.args = [*args, '-rompath', ';'.join([*roots, *rom_paths])]
+            self._with_rompath(emurun, roots, rom_paths)
 
     def demul(self, emurun):
         """Set the Demul arguments ``-run=[dc,naomi,awave,...] -rom=``.
@@ -501,6 +564,7 @@ class LaunchPreparer:
             find_nonmame(emurun, self.nonmame)
         else:
             find_roms_func(emurun, self.mame_ini.get('rompath', []))
+        use_cached_archive(emurun, self.cache_layout)
 
         zips = emurun.zips or []
         chds = emurun.chds or []

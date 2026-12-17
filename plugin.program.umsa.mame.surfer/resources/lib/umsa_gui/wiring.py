@@ -9,6 +9,7 @@ import functools
 from dataclasses import dataclass
 
 from umsa_core.database import DBMod
+from umsa_core_kodi import publish_through_kodi
 
 from . import artwork_presenter, default_emulator, software_selector
 from . import gamelist as gamelist_workflows
@@ -22,6 +23,7 @@ from .gamelist import GamelistUiCtx
 from .gamelist_actions import GamelistActionsCtx
 from .media_list import MediaCtx
 from .menu import MenuCtx
+from .rom_download import RomDownloadCtx
 from .scan_orchestrator import ScanCtx
 from .screensaver_vgm import ScreensaverCtx
 from .sid_playback import SidPlaybackCtx
@@ -55,6 +57,7 @@ class Contexts:
     status_overview: StatusOverviewCtx
     vgm_addon_playback: VgmAddonCtx
     xml_info: XmlInfoCtx
+    rom_download: RomDownloadCtx
 
 
 def build_contexts(*, view, services, history, software, filters, listing,  # noqa: PLR0913 - wires one context per workflow module
@@ -150,4 +153,7 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
         status_overview=status_overview,
         vgm_addon_playback=vgm_addon,
         xml_info=XmlInfoCtx(services=services, software=software, settings=settings),
+        rom_download=RomDownloadCtx(
+            services=services, core_data_paths=core_data_paths,
+            publish=publish_through_kodi),
     )
