@@ -383,6 +383,17 @@
           <colordiffuse>FFE53935</colordiffuse>
           <visible>String.IsEqual(ListItem.Property(favorite),true)</visible>
         </control>
+        <!-- the cabinet of another set (parent, clone or stand-in machine):
+             amber dot bottom left -->
+        <control type="image">
+          <posx>6</posx>
+          <posy>115</posy>
+          <width>14</width>
+          <height>14</height>
+          <texture>dot.png</texture>
+          <colordiffuse>FFFFB300</colordiffuse>
+          <visible>String.IsEqual(ListItem.Property(cabinet),standin)</visible>
+        </control>
       </itemlayout>
       <focusedlayout width="180" height="135">
         <control type="image">
@@ -424,6 +435,17 @@
           <texture>dot.png</texture>
           <colordiffuse>FFE53935</colordiffuse>
           <visible>String.IsEqual(ListItem.Property(favorite),true)</visible>
+        </control>
+        <!-- the cabinet of another set (parent, clone or stand-in machine):
+             amber dot bottom left -->
+        <control type="image">
+          <posx>6</posx>
+          <posy>115</posy>
+          <width>14</width>
+          <height>14</height>
+          <texture>dot.png</texture>
+          <colordiffuse>FFFFB300</colordiffuse>
+          <visible>String.IsEqual(ListItem.Property(cabinet),standin)</visible>
         </control>
       </focusedlayout>
     </control>

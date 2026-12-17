@@ -18,6 +18,7 @@ from umsa_core.artwork import (
     archive_location,
     copies_media,
     local_media_path,
+    machine_cabinet_names,
     machine_set_name,
     resolve_artwork_path,
 )
@@ -283,9 +284,7 @@ def _fill_machine_list(ctx, pos_machine, pos_set):
     """
 
     machines = ctx.software.info
-    # scanned cabinets for the machine wraplist (own artwork before progettosnaps)
-    ctx.software.machine_cabinets = ctx.services.ggdb.art_queries.get_machine_cabinets(
-        {machine_set_name(set_info) for machine in machines for set_info in machine})
+    ctx.software.machine_cabinets = _machine_cabinets(ctx, machines)
 
     fill_set_list(ctx, pos_machine)
     ctx.view.getControl(SET_LIST).selectItem(pos_set)
@@ -294,13 +293,30 @@ def _fill_machine_list(ctx, pos_machine, pos_set):
     for index, machine in enumerate(machines):
         use_set = machine[pos_set if index == pos_machine else 0]
         tile = xbmcgui.ListItem(offscreen=True)
-        tile.setArt({'icon': artwork_presenter.get_machine_pic(ctx.artwork, use_set=use_set)})
+        artwork_presenter.set_machine_pic(ctx.artwork, tile, use_set)
         tiles.append(tile)
     wraplist = ctx.view.getControl(SYSTEM_WRAPLIST)
     wraplist.addItems(tiles)
     wraplist.selectItem(pos_machine)
     artwork_presenter.mark_machines(ctx.artwork)
     _show_machine_frame(ctx, len(machines))
+
+
+def _machine_cabinets(ctx, machines):
+    """Return the scanned cabinets for the machine wraplist (own artwork before progettosnaps).
+
+    The stand-in machines are read only for sets whose machine has none.
+    """
+
+    art_queries = ctx.services.ggdb.art_queries
+    sets = [set_info for machine in machines for set_info in machine]
+    cabinets = art_queries.get_machine_cabinets(
+        {machine_set_name(set_info) for set_info in sets})
+    stand_ins = {name for set_info in sets if machine_set_name(set_info) not in cabinets
+                 for name in machine_cabinet_names(set_info)[1:]}
+    if stand_ins:
+        cabinets.update(art_queries.get_machine_cabinets(stand_ins))
+    return cabinets
 
 
 def _show_machine_frame(ctx, count):
@@ -722,8 +738,9 @@ def on_set_action(ctx, action_id):
         pos_m = ctx.view.getControl(SYSTEM_WRAPLIST).getSelectedPosition()
         pos_s = ctx.view.getControl(SET_LIST).getSelectedPosition()
         ctx.software.actset = ctx.software.info[pos_m][pos_s]
-        ctx.view.getControl(SYSTEM_WRAPLIST).getSelectedItem().setArt(
-            {'icon': artwork_presenter.get_machine_pic(ctx.artwork, ctx.software.actset)})
+        artwork_presenter.set_machine_pic(
+            ctx.artwork, ctx.view.getControl(SYSTEM_WRAPLIST).getSelectedItem(),
+            ctx.software.actset)
         artwork_presenter.show_artwork(ctx.artwork, 'set')
     elif action_id in ACTION_MOVEMENT_DOWN + ACTION_MOVEMENT_UP:
         artwork_presenter.show_artwork(ctx.artwork, 'set')

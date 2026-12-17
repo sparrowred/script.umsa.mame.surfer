@@ -16,6 +16,7 @@ from umsa_core import (
     check_image_aspect,
     find_local_snapshots,
     get_machine_artwork_path,
+    machine_cabinet_stands_in,
     resolve_artwork_path,
 )
 from umsa_core.dat_parser import DRIVER_WIP, INFO_WIP_LABELS, split_info_text
@@ -31,6 +32,8 @@ from .constants import (
     DAT_GB64,
     IMAGE_BIG_LIST,
     IMAGE_LIST,
+    MACHINE_CABINET_PROPERTY,
+    MACHINE_CABINET_STAND_IN,
     MACHINE_FAVORITE_PROPERTY,
     MACHINE_FAVORITE_YES,
     MACHINE_GAME_OTHER,
@@ -163,19 +166,23 @@ def create_gui_element_from_snap(set_info, image, art_type='unset'):
     return list_item
 
 
-def get_machine_pic(ctx, use_set):
-    """Return the machine artwork path for the current game set.
+def set_machine_pic(ctx, tile, use_set):
+    """Show the machine artwork of ``use_set`` on the machine tile ``tile``.
 
     Scanned cabinets (``ctx.software.machine_cabinets``) win; without a
     cabinet scan the fixed progettosnaps path (``ctx.settings.cab_path``) is
-    used, after one a machine without a cabinet gets ``''`` (empty tile).
+    used, after one a machine without a cabinet gets ``''`` (empty tile). A
+    cabinet of another set (parent, clone or stand-in machine) sets the
+    ``cabinet`` property, the skin shows a badge.
     """
 
-    return get_machine_artwork_path(
+    roots = ctx.settings.artwork_source_roots()
+    tile.setArt({'icon': get_machine_artwork_path(
         use_set, ctx.settings.cab_path, SKIN_MEDIA_FOLDER,
-        cabinets=ctx.software.machine_cabinets,
-        source_roots=ctx.settings.artwork_source_roots(),
-        guess_cabinet=not ctx.services.ggdb.art_queries.has_cabinet_scan())
+        cabinets=ctx.software.machine_cabinets, source_roots=roots,
+        guess_cabinet=not ctx.services.ggdb.art_queries.has_cabinet_scan())})
+    stands_in = machine_cabinet_stands_in(use_set, ctx.software.machine_cabinets, roots)
+    tile.setProperty(MACHINE_CABINET_PROPERTY, MACHINE_CABINET_STAND_IN if stands_in else '')
 
 
 def search_snaps(ctx, set_info):

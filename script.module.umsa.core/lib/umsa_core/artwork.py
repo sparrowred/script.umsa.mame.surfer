@@ -432,6 +432,58 @@ def machine_set_name(set_info: dict) -> str | None:
     return None
 
 
+def machine_cabinet_names(set_info: dict) -> list:
+    """Return the MAME set names whose cabinet may show the machine of ``set_info``.
+
+    The machine of :func:`machine_set_name` first, then its stand-ins
+    (``machine_alternatives``: other machines of the software list, the
+    default system and the set's country first); empty for arcade games.
+    """
+
+    machine = machine_set_name(set_info)
+    if machine is None:
+        return []
+    return [machine, *set_info.get("machine_alternatives", ())]
+
+
+def scanned_machine_cabinet(
+    set_info: dict, cabinets: dict | None, source_roots: dict | None,
+) -> tuple[str, str] | None:
+    """Return ``(path, set name)`` of the scanned cabinet shown for the machine of ``set_info``.
+
+    The first machine of :func:`machine_cabinet_names` with a row in
+    ``cabinets`` wins; the set name names the set the picture belongs to
+    (the machine, its parent or clone, or a stand-in machine). ``None``
+    without such a cabinet.
+    """
+
+    for name in machine_cabinet_names(set_info):
+        art = (cabinets or {}).get(name)
+        if not art:
+            continue
+        # set_name: parent or clone whose cabinet stands in for the machine.
+        set_name = art.get("set_name", name)
+        path = resolve_artwork_path(art, {"name": set_name, "swl_name": "mame"},
+                                    source_roots or {})
+        # Empty when the source root changed since the scan.
+        if path:
+            return path, set_name
+    return None
+
+
+def machine_cabinet_stands_in(
+    set_info: dict, cabinets: dict | None, source_roots: dict | None,
+) -> bool:
+    """Return whether the scanned cabinet shown for ``set_info`` belongs to another set.
+
+    ``True`` for the cabinet of a parent, clone or stand-in machine; ``False``
+    for the machine's own one and without a scanned cabinet.
+    """
+
+    scanned = scanned_machine_cabinet(set_info, cabinets, source_roots)
+    return scanned is not None and scanned[1] != machine_set_name(set_info)
+
+
 def get_machine_artwork_path(
     set_info: dict, cab_path: str, fallback_media_dir: str,
     cabinets: dict | None = None, source_roots: dict | None = None,
@@ -441,13 +493,14 @@ def get_machine_artwork_path(
 
     Args:
         set_info: Dict with ``machine_name``, ``name``, ``is_machine`` and
-            ``category``.
+            ``category``, optionally ``machine_alternatives``.
         cab_path: Cabinet folder (e.g. ``/progettosnaps/cabinets/cabinets``),
             used when the artwork database has no cabinet for the machine.
         fallback_media_dir: Folder with ``pinball.png``, ``reels.png`` and
             ``arcade.png``.
         cabinets: Optional ``{machine set name: art row}`` from
-            ``ArtworkQueries.get_machine_cabinets``.
+            ``ArtworkQueries.get_machine_cabinets``; the first machine of
+            :func:`machine_cabinet_names` with a cabinet wins.
         source_roots: Artwork source roots to resolve the ``cabinets`` rows.
         guess_cabinet: Whether a machine without a ``cabinets`` row gets the
             path in ``cab_path``. ``False`` after a cabinet scan: a missing
@@ -457,15 +510,9 @@ def get_machine_artwork_path(
 
     machine = machine_set_name(set_info)
     if machine is not None:
-        art = (cabinets or {}).get(machine)
-        if art:
-            # set_name: parent or clone whose cabinet stands in for the machine.
-            path = resolve_artwork_path(
-                art, {"name": art.get("set_name", machine), "swl_name": "mame"},
-                source_roots or {})
-            # Empty when the source root changed since the scan.
-            if path:
-                return path
+        scanned = scanned_machine_cabinet(set_info, cabinets, source_roots)
+        if scanned:
+            return scanned[0]
         if not guess_cabinet:
             return ''
         return os.path.join(cab_path, machine + ".png")

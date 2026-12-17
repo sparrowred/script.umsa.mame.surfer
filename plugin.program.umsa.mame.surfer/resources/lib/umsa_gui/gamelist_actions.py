@@ -21,7 +21,13 @@ from umsa_core import (
     log,
     parse_vgm_header,
 )
-from umsa_core.artwork import archive_location, copies_media, local_media_path, resolve_artwork_path
+from umsa_core.artwork import (
+    archive_location,
+    copies_media,
+    local_media_path,
+    machine_cabinet_names,
+    resolve_artwork_path,
+)
 from umsa_core.background_call import CallCancelled
 from umsa_core.dat_parser import DAT_HISTORY
 from umsa_core.emulation import format_vgm_title
@@ -243,10 +249,12 @@ def gamelist_click(ctx):  # noqa: C901, PLR0912, PLR0915 - one branch per list k
         # save machine for set in self.info
         ctx.software.actset['machine_name'] = machine_name
         ctx.software.actset['machine_label'] = machine_label
-        # scanned cabinet of the new machine (own artwork first)
-        ctx.software.machine_cabinets.update(ctx.services.ggdb.art_queries.get_machine_cabinets([machine_name]))
-        ctx.view.getControl(SYSTEM_WRAPLIST).getSelectedItem().setArt(
-            {'icon': artwork_presenter.get_machine_pic(ctx.artwork, ctx.software.actset)})
+        # scanned cabinet of the new machine (own artwork first) and of its stand-ins
+        ctx.software.machine_cabinets.update(ctx.services.ggdb.art_queries.get_machine_cabinets(
+            machine_cabinet_names(ctx.software.actset)))
+        artwork_presenter.set_machine_pic(
+            ctx.artwork, ctx.view.getControl(SYSTEM_WRAPLIST).getSelectedItem(),
+            ctx.software.actset)
         ctx.view.getControl(SET_LIST).getSelectedItem().setProperty(
             'Machine', machine_label)
     elif kind == KIND_MEDIA:

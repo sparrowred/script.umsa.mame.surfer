@@ -107,6 +107,40 @@ def best_machine_for_set(machines, swl_name, detail, swl_machine_id):
     return best_machine
 
 
+def machine_alternatives(machines, machine_name, detail, swl_machine_id):
+    """Return the set names of machines whose cabinet may stand in for ``machine_name``.
+
+    ``machines``, ``detail`` and ``swl_machine_id`` as for
+    :func:`best_machine_for_set`. Order: the default system of the software
+    list, the machines whose name has a country of ``detail``, the others;
+    each group in list order, ``machine_name`` left out.
+    """
+
+    detail_text = (detail or '').lower()
+    countries = [country for _key, terms in sorted(COUNTRIES.items())
+                 if any(term in detail_text for term in terms) for country in terms]
+
+    def rank(machine):
+        if machine['id'] == swl_machine_id:
+            return 0
+        fullname = (machine['fullname'] or '').lower()
+        return 1 if any(country in fullname for country in countries) else 2
+
+    others = [machine for machine in machines if machine['setname'] != machine_name]
+    # sorted() is stable: list order within each group
+    return tuple(machine['setname'] for machine in sorted(others, key=rank))
+
+
+def _cached_alternatives(cache, machines, machine_name, set_row):
+    """Return :func:`machine_alternatives` for ``set_row``, remembered in ``cache``."""
+
+    key = (set_row['swl'], machine_name, set_row['detail'], set_row['system_id'])
+    if key not in cache:
+        cache[key] = machine_alternatives(
+            machines, machine_name, set_row['detail'], set_row['system_id'])
+    return cache[key]
+
+
 def add_driver_wip(dats, all_dat, set_drivers):
     """Add the ``WIP Driver`` text of each set's driver to ``all_dat``.
 
@@ -474,6 +508,7 @@ class SoftwareDetails:
         # Machine list per software list and name per system, read once each.
         swl_machines = {}
         machine_names = {}
+        swl_alternatives = {}
 
         diff_machines = {}
         set_ids = []
@@ -495,6 +530,7 @@ class SoftwareDetails:
                     system_ref = resulting_machine
                     best_machine = None
                     machine_name = 'mame'
+                    alternatives = ()
                     machine_label = machine['category'] if machine['category_flag'] else 'Arcade'  # ismachine
                     set_drivers[machine['id']] = machine['source']
                 else: # swl
@@ -516,6 +552,8 @@ class SoftwareDetails:
                                 repo.get_machine_name(machine['system_id']) or ('', ''))
                         machine_name, machine_label = (
                             machine_names[machine['system_id']])
+                    alternatives = _cached_alternatives(
+                        swl_alternatives, swl_machines[machine['swl']], machine_name, machine)
                     # Driver of the machine the set runs on, else of the
                     # default system of the software list.
                     driver = best_machine.get('source') if best_machine else None
@@ -556,6 +594,7 @@ class SoftwareDetails:
                     'swl_machine_id': machine['system_id'],
                     'machine_name': machine_name,
                     'machine_label': machine_label,
+                    'machine_alternatives': alternatives,
                     'display_type': machine['display_type'],
                     'display_rotation': machine['display_rotation'],
                     'category': machine['category'],

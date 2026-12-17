@@ -10,6 +10,7 @@ from .artwork import (
     check_image_aspect,
     find_local_snapshots,
     get_machine_artwork_path,
+    machine_cabinet_stands_in,
     resolve_artwork_path,
     root_key_for_path,
 )
@@ -57,6 +58,7 @@ __all__ = [
     "get_machine_artwork_path",
     "load_batocera_mapping",
     "log",
+    "machine_cabinet_stands_in",
     "parse_vgm_header",
     "resolve_artwork_path",
     "root_key_for_path",
