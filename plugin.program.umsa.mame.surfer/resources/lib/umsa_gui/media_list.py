@@ -414,7 +414,10 @@ def choose_media(ctx):
 
 
 def show_rec(ctx, focus=True):
-    """Show the recommended games of mameinfo.dat in the game list."""
+    """Show the recommended games of mameinfo.dat in the game list; games not in umsa.db in grey.
+
+    The focus starts on the first game.
+    """
 
     # the active set first, then the first set with a "Recommended Games" section
     text = find_recommended(ctx.software.all_dat.get(ctx.software.actset['id'], {}))
@@ -424,6 +427,10 @@ def show_rec(ctx, focus=True):
             if text:
                 break
     rec_list, pos = parse_recommended_games(text, ctx.services.ggdb.games)
+    for entry in rec_list:
+        # not in umsa.db: shown, but a click does nothing (id 0)
+        if entry.get('missing'):
+            entry['name'] = f"[COLOR grey]{entry['name']}[/COLOR]"
     gamelist_workflows.popup_gamelist(ctx.gamelist, rec_list, tr(S.RECOMMENDED), pos=pos, focus=focus)
 
 

@@ -621,8 +621,9 @@ def on_textlist_action(ctx, action_id):
     """Handle a key on the text list.
 
     The context key lists the software of the driver on a WIP Mame/Mess
-    entry, switches to the driver's system on WIP Driver and opens the main
-    menu on any other entry.
+    entry and on the WIP Driver entry of an arcade set (its driver is the
+    same source), switches to the driver's system on the WIP Driver entry of
+    a software-list set and opens the main menu on any other entry.
     """
 
     ctx.listing.main_focus = TEXTLIST
@@ -630,7 +631,9 @@ def on_textlist_action(ctx, action_id):
         return
     selected = ctx.view.getControl(TEXTLIST).getSelectedItem()
     key = selected.getProperty(TEXTLIST_KEY_PROPERTY) if selected is not None else ''
-    if key == TEXTLIST_KEY_WIP_INFO and ctx.software.actset.get('source'):
+    actset = ctx.software.actset
+    arcade_driver = key == TEXTLIST_KEY_WIP_DRIVER and actset.get('swl_name') == MAME_LIST
+    if (key == TEXTLIST_KEY_WIP_INFO or arcade_driver) and actset.get('source'):
         ctx.open_driver_list()
     elif key == TEXTLIST_KEY_WIP_DRIVER:
         open_driver_system(ctx)

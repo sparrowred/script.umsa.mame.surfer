@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from random import randint
 
 import xbmc
+import xbmcaddon
 import xbmcgui
 from umsa_core.screensaver_request import REQUEST_MODE_ROTATION, encode_request
 from umsa_core.window_properties import (
@@ -89,6 +90,18 @@ def ensure_screensaver_available(ctx):
         tr(S.SCREENSAVER), tr(S.SAVER_NOT_AVAILABLE),
         xbmcgui.NOTIFICATION_WARNING, 5000)
     return False
+
+
+def open_screensaver_settings(ctx):
+    """Open the settings of the screensaver add-on; notify when it is missing.
+
+    Blocks until the dialog is closed. The frontend reads none of these
+    settings, so nothing has to be read again afterwards.
+    """
+
+    if not ensure_screensaver_available(ctx):
+        return
+    xbmcaddon.Addon(id=SCREENSAVER_ADDON_ID).openSettings()
 
 
 def get_screensaver_mode():
@@ -230,33 +243,40 @@ def apply_music_info_setting(ctx):
 
 
 def choose_screensaver(ctx):
-    """Let the user pick a screensaver mode, the rotation or a MARP replay and start it."""
+    """Let the user pick the rotation, a screensaver mode or a MARP replay and start it.
+
+    Returns:
+        True when the user chose the list of the last screensaver session;
+        the caller shows it (this module cannot import the game list).
+    """
 
     ret = ctx.services.dialog.select(
         tr(S.SAVER_WHICH_SHOW), [
+            tr(S.SAVER_SHOW_ROTATION),
             tr(S.SAVER_SHOW_VIDEOS),
             tr(S.SAVER_SHOW_CROSS),
             tr(S.SAVER_SHOW_SLIDE),
             tr(S.SAVER_SHOW_WALL),
-            tr(S.SAVER_SHOW_ROTATION),
             tr(S.SAVER_SHOW_MARP),
+            tr(S.MENU_SAVER_SESSION),
         ])
     if ret == 0:
+        start_screensaver(ctx, REQUEST_MODE_ROTATION)
+    elif ret == 1:
         start_screensaver(ctx, SCREENSAVER_MODE_VIDEOS)
-    elif ret in (1, 2) and ensure_screensaver_available(ctx):
+    elif ret in (2, 3) and ensure_screensaver_available(ctx):
         art_types = ctx.services.ggdb.artwork.get_art_types()
         chosen = ctx.services.dialog.multiselect(tr(S.SAVER_WHICH_ARTWORK), art_types)
         if chosen:
             start_screensaver(
                 ctx,
-                SCREENSAVER_MODE_CROSS if ret == 1 else SCREENSAVER_MODE_SLIDE,
+                SCREENSAVER_MODE_CROSS if ret == 2 else SCREENSAVER_MODE_SLIDE,
                 [art_types[i] for i in chosen])
-    elif ret == 3:
-        start_screensaver(ctx, SCREENSAVER_MODE_WALL)
     elif ret == 4:
-        start_screensaver(ctx, REQUEST_MODE_ROTATION)
+        start_screensaver(ctx, SCREENSAVER_MODE_WALL)
     elif ret == 5:
         emulator_setup.marp_replayer(ctx.emulator)
+    return ret == 6
 
 
 def start_random_screensaver(ctx):

@@ -66,11 +66,7 @@ msgid "Players"
 msgstr ""
 
 msgctxt "#32307"
-msgid "Source ({0}: {1})"
-msgstr ""
-
-msgctxt "#32308"
-msgid "Software list {0}"
+msgid "{0} ({1})"
 msgstr ""
 
 msgctxt "#32309"

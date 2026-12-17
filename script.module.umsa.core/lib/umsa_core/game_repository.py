@@ -288,23 +288,33 @@ class GameRepository:
         finally:
             cursor.close()
 
-    def search_single(self, my_search):
+    def search_single(self, my_search, exact=False):
         """Return the first software with a set name starting with ``my_search``.
 
-        The dict has ``id``, ``name``, ``year`` and ``maker``; ``None`` if none.
+        With ``exact`` the set name must equal ``my_search``. Both compare
+        ASCII letters case-insensitively (``LIKE``). Of several matching sets
+        the first of the arcade list ``mame`` wins (the DAT names MAME
+        machines), then one named exactly ``my_search``, then a parent, then
+        the first software by name: the clone ``Donkey Kong (Spanish bootleg
+        of Crazy Kong)`` must not turn ``Donkey Kong`` into ``Crazy Kong``.
+        The dict has ``id``, ``name``, ``year`` and ``maker``; ``None`` if
+        none.
         """
         cursor = self._conn.cursor()
         try:
             cursor.execute(
-                "SELECT DISTINCT software.id, software.name, "
+                "SELECT software.id, software.name, "
                 "year.name as year, maker.name as maker "
                 "FROM software "
                 "JOIN year ON software.year_id = year.id "
                 "JOIN maker ON software.developer_id = maker.id "
                 "JOIN sets ON software.id = sets.softwarelink_id "
+                "JOIN swl ON swl.id = sets.swllink_id "
                 "WHERE sets.gamename LIKE ? "
-                "ORDER BY software.name LIMIT 1",
-                (my_search + "%",),
+                "ORDER BY swl.name = 'mame' DESC, sets.gamename LIKE ? DESC, "
+                "sets.cloneof_id IS NULL DESC, software.name LIMIT 1",
+                # a trailing space only marks the end of a word
+                (my_search if exact else my_search + "%", my_search.rstrip()),
             )
             row = cursor.fetchone()
             return None if row is None else dict(row)
@@ -709,29 +719,58 @@ class GameRepository:
             cursor.close()
 
 
+def _find_recommended_game(games, name):
+    """Return ``(hit, shortened)`` for a recommended game; ``hit`` is ``None`` if none.
+
+    mameinfo.dat writes a qualifier the set name lacks or spells otherwise
+    (``Super Mario Brothers (Pinball)`` for ``Super Mario Brothers (pinball,
+    set 1)``, ``FamicomBox (Donkey Kong)`` for the multi-game ``FamicomBox``).
+    Without a hit for the whole name the search tries the open qualifier,
+    then the name before it as a whole word of the set name (a plain prefix
+    would find ``Volleyball`` for ``Volley``); ``shortened`` tells such a hit.
+    """
+
+    found = games.search_single(name)
+    if found is not None:
+        return found, False
+    base, separator, qualifier = name.rpartition(' (')
+    if not (separator and base and name.endswith(')')):
+        return None, False
+    found = (games.search_single(f"{base} ({qualifier[:-1]}")
+             or games.search_single(base, exact=True)
+             or games.search_single(f"{base} "))
+    return found, found is not None
+
+
 def parse_recommended_games(rec_text, games):
     """Parse the 'Rec' DAT field into popup entries; return ``(rec_list, pos)``.
 
     Separator entries (names starting with ``-``) are
-    ``{'name', 'id': 0, 'year', 'maker'}`` and each increments ``pos``; found
-    games are ``{'id', 'name', 'year', 'maker'}``; names not found are ``None``.
+    ``{'name', 'id': 0, 'year', 'maker'}``; found games are
+    ``{'id', 'name', 'year', 'maker'}``, under the software name, or under the
+    DAT name when only a shortened name found them (see
+    :func:`_find_recommended_game`). Games not found are
+    ``{'name', 'id': 0, 'year': '', 'maker': '', 'missing': True}``.
+    ``pos`` is the first game; ``0`` without a game.
     """
 
     rec_list = []
-    pos = 0
     for rec_gamename in split_text_lines(rec_text):
         if rec_gamename == '':
             continue
         if rec_gamename[0] == '-':
             rec_list.append({'name': rec_gamename, 'id': 0, 'year': '', 'maker': ''})
-            pos += 1
-        else:
-            found = games.search_single(rec_gamename)
-            rec_list.append(
-                None if found is None else
-                {'id': found['id'], 'name': found['name'],
-                 'year': found['year'], 'maker': found['maker']})
-    return rec_list, pos
+            continue
+        found, shortened = _find_recommended_game(games, rec_gamename)
+        if found is None:
+            rec_list.append({'name': rec_gamename, 'id': 0, 'year': '', 'maker': '',
+                             'missing': True})
+            continue
+        rec_list.append({'id': found['id'],
+                         'name': rec_gamename if shortened else found['name'],
+                         'year': found['year'], 'maker': found['maker']})
+    games_at = [index for index, entry in enumerate(rec_list) if not entry['name'].startswith('-')]
+    return rec_list, games_at[0] if games_at else 0
 
 
 def random_vgm_batch(db_path, limit=100):

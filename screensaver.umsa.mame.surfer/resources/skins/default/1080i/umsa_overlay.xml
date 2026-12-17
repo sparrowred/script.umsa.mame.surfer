@@ -101,8 +101,8 @@
                 <textoffsetx>12</textoffsetx>
                 <aligny>center</aligny>
                 <font>font10</font>
-                <textcolor>FFB2D4F5</textcolor>
-                <focusedcolor>FFB2D4F5</focusedcolor>
+                <textcolor>FF8E89AD</textcolor>
+                <focusedcolor>FF8E89AD</focusedcolor>
                 <shadowcolor>ff000000</shadowcolor>
                 <texturenofocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturenofocus>
                 <texturefocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturefocus>
@@ -118,8 +118,8 @@
                 <textoffsetx>12</textoffsetx>
                 <aligny>center</aligny>
                 <font>font10</font>
-                <textcolor>FFB2D4F5</textcolor>
-                <focusedcolor>FFB2D4F5</focusedcolor>
+                <textcolor>FF8E89AD</textcolor>
+                <focusedcolor>FF8E89AD</focusedcolor>
                 <shadowcolor>ff000000</shadowcolor>
                 <texturenofocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturenofocus>
                 <texturefocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturefocus>
@@ -135,8 +135,8 @@
                 <textoffsetx>12</textoffsetx>
                 <aligny>center</aligny>
                 <font>font10</font>
-                <textcolor>FFB2D4F5</textcolor>
-                <focusedcolor>FFB2D4F5</focusedcolor>
+                <textcolor>FF8E89AD</textcolor>
+                <focusedcolor>FF8E89AD</focusedcolor>
                 <shadowcolor>ff000000</shadowcolor>
                 <texturenofocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturenofocus>
                 <texturefocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturefocus>

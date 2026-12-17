@@ -102,7 +102,7 @@ class MenuCtx:
 
 
 # context key on an entry -> the list it shows instead
-SHORTCUT_LISTS = {M_EXIT: M_PLAYSTAT, M_ASETTINGS: M_LSSAVER}
+SHORTCUT_LISTS = {M_EXIT: M_PLAYSTAT}
 # entries whose context key shows their list in the list-mode submenu
 SUBMENU_ENTRIES = (M_ALL, M_SOURCE, M_SWL, M_SERIES)
 
@@ -160,7 +160,7 @@ def build_sublist_menu(ctx, select):
             xbmc.log(f"UMSA gui: build_sublist_menu: only 1 source: {ctx.software.actset['source']}")
     else:
         list_items.append(_menu_item(
-            tr(S.MENU_SOFTWARELIST, swl_label(ctx.software.actset, with_system=True)), str(M_SWL)))
+            swl_label(ctx.software.actset, with_system=True), str(M_SWL)))
 
     list_items.append(_menu_item(tr(S.MENU_FAVORITES), str(M_FAVORITES)))
     list_items.append(_menu_item(tr(S.MENU_SAVER_SESSION), str(M_LSSAVER)))
@@ -327,7 +327,8 @@ def _open_entry(ctx, entry):
     if entry == M_UPD:
         scan_orchestrator.choose_update(ctx.scan)
     elif entry == M_SSAVER:
-        screensaver_vgm.choose_screensaver(ctx.screensaver)
+        if screensaver_vgm.choose_screensaver(ctx.screensaver):
+            gamelist_workflows.update_gamelist(ctx.gamelist, M_LSSAVER)
     elif entry == M_ASETTINGS:
         open_settings(ctx)
     else:
@@ -414,6 +415,9 @@ def _entry_shortcut(ctx, entry):
     elif entry == M_SSAVER:
         _close(ctx)
         screensaver_vgm.start_random_screensaver(ctx.screensaver)
+    elif entry == M_ASETTINGS:
+        _close(ctx)
+        screensaver_vgm.open_screensaver_settings(ctx.screensaver)
 
 
 def toggle_filter(ctx):

@@ -810,28 +810,28 @@
       </control>
       <control type="image">
         <description>Submenu panel - slides up from bottom</description>
-        <posx>270</posx>
-        <posy>540</posy>
-        <width>330</width>
-        <height>465</height>
+        <posx>220</posx>
+        <posy>510</posy>
+        <width>380</width>
+        <height>495</height>
         <texture>popup.png</texture>
         <colordiffuse>FFFFFFFF</colordiffuse>
         <visible>Control.HasFocus(4902)</visible>
-        <animation effect="slide" start="0,540" end="0,0" time="300" tween="cubic" easing="out">VisibleChange</animation>
+        <animation effect="slide" start="0,570" end="0,0" time="300" tween="cubic" easing="out">VisibleChange</animation>
       </control>
       <control type="list" id="4902">
         <description>Game list context menu</description>
-        <posx>270</posx>
-        <posy>540</posy>
-        <width>330</width>
-        <height>465</height>
+        <posx>220</posx>
+        <posy>510</posy>
+        <width>380</width>
+        <height>495</height>
         <orientation>vertical</orientation>
         <visible allowhiddenfocus="true">Control.HasFocus(4902)</visible>
-        <itemlayout width="330" height="45">
+        <itemlayout width="380" height="45">
           <control type="label">
             <posx>15</posx>
             <posy>0</posy>
-            <width>300</width>
+            <width>350</width>
             <height>45</height>
             <font>font13</font>
             <textcolor>FF91C98A</textcolor>
@@ -839,19 +839,20 @@
             <info>ListItem.Label</info>
           </control>
         </itemlayout>
-        <focusedlayout width="330" height="45">
+        <focusedlayout width="380" height="45">
           <control type="label">
             <posx>15</posx>
             <posy>0</posy>
-            <width>300</width>
+            <width>350</width>
             <height>45</height>
             <font>font13</font>
             <textcolor>FF35F04E</textcolor>
             <selectedcolor>FF35F04E</selectedcolor>
+            <scroll>true</scroll>
             <info>ListItem.Label</info>
           </control>
         </focusedlayout>
-        <animation effect="slide" start="0,540" end="0,0" time="300" tween="cubic" easing="out">VisibleChange</animation>
+        <animation effect="slide" start="0,570" end="0,0" time="300" tween="cubic" easing="out">VisibleChange</animation>
       </control>
     </control>
     <control type="image">
@@ -1176,7 +1177,7 @@
       <height>27</height>
       <label>$INFO[MusicPlayer.Artist] - $INFO[MusicPlayer.Title] (-$INFO[MusicPlayer.TimeRemaining])</label>
       <font>font10</font>
-      <textcolor>FF4A90E2</textcolor>
+      <textcolor>FF8E89AD</textcolor>
       <scroll>true</scroll>
       <visible>Player.HasAudio + !String.IsEqual(Window(10000).Property(UMSA.Music.Active),true)</visible>
       <shadowcolor>FF000000</shadowcolor>
@@ -1188,7 +1189,7 @@
       <height>27</height>
       <label>$INFO[Window(10000).Property(UMSA.VGM.Info)]</label>
       <font>font10</font>
-      <textcolor>FF4A90E2</textcolor>
+      <textcolor>FF8E89AD</textcolor>
       <scroll>true</scroll>
       <visible>String.IsEqual(Window(10000).Property(UMSA.Music.Active),true)</visible>
       <shadowcolor>FF000000</shadowcolor>
