@@ -218,13 +218,25 @@
       <colordiffuse>FF4A90E2</colordiffuse>
     </control>
     <control type="label" id="4001">
-      <posx>60</posx>
-      <posy>68</posy>
-      <width>810</width>
+      <posx>75</posx>
+      <posy>62</posy>
+      <width>795</width>
       <height>38</height>
       <label>$INFO[Container(4003).ListItem.Property(Year)]  •  $INFO[Container(4003).ListItem.Property(Maker)]</label>
       <font>font13</font>
       <textcolor>FF91C98A</textcolor>
+      <visible>!Control.HasFocus(4000)</visible>
+    </control>
+    <control type="label">
+      <description>Year and maker, bright while the software title has focus</description>
+      <posx>75</posx>
+      <posy>62</posy>
+      <width>795</width>
+      <height>38</height>
+      <label>$INFO[Container(4003).ListItem.Property(Year)]  •  $INFO[Container(4003).ListItem.Property(Maker)]</label>
+      <font>font13</font>
+      <textcolor>FF35F04E</textcolor>
+      <visible>Control.HasFocus(4000)</visible>
     </control>
     <control type="label" id="4002">
       <posx>60</posx>
@@ -234,6 +246,18 @@
       <label>$INFO[Container(4003).ListItem.Property(Machine)]</label>
       <font>font13</font>
       <textcolor>FF91C98A</textcolor>
+      <visible>!Control.HasFocus(4005)</visible>
+    </control>
+    <control type="label">
+      <description>Machine name, bright while the system wraplist has focus</description>
+      <posx>60</posx>
+      <posy>110</posy>
+      <width>810</width>
+      <height>33</height>
+      <label>$INFO[Container(4003).ListItem.Property(Machine)]</label>
+      <font>font13</font>
+      <textcolor>FF35F04E</textcolor>
+      <visible>Control.HasFocus(4005)</visible>
     </control>
     <control type="list" id="4003">
       <description>Available software sets</description>
@@ -267,8 +291,20 @@
           <font>font13</font>
           <textcolor>FF35F04E</textcolor>
           <selectedcolor>FF35F04E</selectedcolor>
-          <scroll>Control.HasFocus(4003)</scroll>
+          <scroll>true</scroll>
           <info>ListItem.Label</info>
+          <visible>Control.HasFocus(4003)</visible>
+        </control>
+        <control type="label">
+          <posx>0</posx>
+          <posy>0</posy>
+          <width>810</width>
+          <height>45</height>
+          <font>font13</font>
+          <textcolor>FF91C98A</textcolor>
+          <selectedcolor>FF35F04E</selectedcolor>
+          <info>ListItem.Label</info>
+          <visible>!Control.HasFocus(4003)</visible>
         </control>
       </focusedlayout>
     </control>
@@ -533,8 +569,20 @@
           <font>font13</font>
           <textcolor>FF35F04E</textcolor>
           <selectedcolor>FF35F04E</selectedcolor>
-          <scroll>Control.HasFocus(4033)</scroll>
+          <scroll>true</scroll>
           <info>ListItem.Label</info>
+          <visible>Control.HasFocus(4033)</visible>
+        </control>
+        <control type="label">
+          <posx>0</posx>
+          <posy>0</posy>
+          <width>170</width>
+          <height>45</height>
+          <font>font13</font>
+          <textcolor>FF91C98A</textcolor>
+          <selectedcolor>FF35F04E</selectedcolor>
+          <info>ListItem.Label</info>
+          <visible>!Control.HasFocus(4033)</visible>
         </control>
       </focusedlayout>
     </control>
