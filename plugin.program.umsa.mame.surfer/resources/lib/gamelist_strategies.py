@@ -6,6 +6,7 @@ strategy. A strategy returns `(results, pos, gl_label, gl_options)`, or
 """
 
 import xbmc
+from umsa_core.dat_parser import DAT_HISTORY
 from umsa_core.gamelist_filter import year_span_names
 from umsa_gui import strings as S
 from umsa_gui.constants import (
@@ -139,8 +140,42 @@ def play_status(ctx):
     return results, pos, gl_label, gl_options
 
 
+def _history_line(text):
+    """Return the second non-empty line of a history entry, else the first, else ``''``.
+
+    The first line of a history entry is only "Console published N years ago:".
+    """
+
+    lines = [line.strip() for line in (text or '').splitlines() if line.strip()]
+    return lines[1] if len(lines) > 1 else ''.join(lines)
+
+
+def _machine_text(row, history):
+    """Return the text of the status area for the machine ``row``.
+
+    Lines: full name (set name), driver; status, filter; category, screen
+    type; an empty line; a line of the history entry.
+    """
+
+    def joined(*parts):
+        return ', '.join(str(part) for part in parts if part)
+
+    return '[CR]'.join((
+        joined(f"{row['fullname']} ({row['setname']})", row['source']),
+        joined(row['status'] and tr(S.MACHINE_STATUS, row['status']),
+               row['filter'] and tr(S.MACHINE_FILTER, row['filter'])),
+        joined(row['category'], row['display_type']),
+        '',
+        _history_line(history),
+    ))
+
+
 def machine(ctx):
-    """Return the machines and emulators that run the selected software, plus launch rows."""
+    """Return the machines and emulators that run the selected software, plus launch rows.
+
+    The machine rows carry the text of the status area (``text``); the list
+    has no options: its order is fixed.
+    """
 
     results, pos = [], 0
     if ctx.actset['swl_name'] == "mame":
@@ -152,6 +187,9 @@ def machine(ctx):
         temp_results, pos = ctx.db.games.get_machines(
             ctx.actset['swl_name'], ctx.actset['machine_name']
         )
+        dats = ctx.db.dats.get_dat_for_sets(row['id'] for row in temp_results)
+        for row in temp_results:
+            row['text'] = _machine_text(row, dats.get(row['id'], {}).get(DAT_HISTORY))
         results.extend(temp_results)
         results.append({'id': 0, 'name': "----------", 'year': '', 'maker': ''})
         gl_label = tr(S.LIST_MACHINES_FOR, swl_label(ctx.actset, with_system=True), len(results))
@@ -165,9 +203,8 @@ def machine(ctx):
     results.append(_action_row(ACTION_START_MAME, tr(S.START_MAME)))
     results.append(_action_row(ACTION_START_KODI, tr(S.START_KODI)))
     results.append(_action_row(ACTION_CHOOSE_EMULATOR, tr(S.CHOOSE_EMULATOR)))
-    gl_options = OPTIONS_ORDER
 
-    return results, pos, gl_label, gl_options
+    return results, pos, gl_label, ()
 
 
 def source(ctx):

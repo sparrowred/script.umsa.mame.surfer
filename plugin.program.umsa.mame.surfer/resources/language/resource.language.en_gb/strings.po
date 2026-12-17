@@ -1892,3 +1892,15 @@ msgstr ""
 msgctxt "#32809"
 msgid ", filter {0}"
 msgstr ""
+
+msgctxt "#32810"
+msgid "No history or messinfo for this system"
+msgstr ""
+
+msgctxt "#32811"
+msgid "Status: {0}"
+msgstr ""
+
+msgctxt "#32812"
+msgid "Filter: {0}"
+msgstr ""

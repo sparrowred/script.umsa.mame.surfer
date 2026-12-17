@@ -20,6 +20,11 @@ _RANDOM_ART_CACHE_SIZE = 8
 # Remembered machine cabinets of get_machine_cabinets (machine names).
 _CABINET_MEMO_SIZE = 512
 
+def _source_rank(row):
+    """Sort key of art rows: own artwork before the other sources."""
+    return 0 if row["source"] == "own_artwork" else 1
+
+
 _ART_COLUMNS = ("id, source, root_key, scan_unit, type, extension, "
                 "relative_path, archive_member")
 
@@ -366,9 +371,6 @@ class ArtworkQueries:
         clones.
         """
 
-        def source_rank(row):
-            return 0 if row["source"] == "own_artwork" else 1
-
         own = {}
         for row in self._artwork_rows_for_ids([s[1] for s in sets], art_type):
             own.setdefault(row["id"], []).append(row)
@@ -376,7 +378,7 @@ class ArtworkQueries:
         result = {}
         missing = []
         for key, set_id, set_name, cloneof_id in sets:
-            rows = sorted(own.get(set_id, []), key=source_rank)
+            rows = sorted(own.get(set_id, []), key=_source_rank)
             if rows:
                 result[key] = [dict(row, set_name=set_name) for row in rows]
             else:
@@ -407,7 +409,7 @@ class ArtworkQueries:
             rows = [
                 dict(row, set_name=names[member])
                 for member in ordered
-                for row in sorted(art.get(member, []), key=source_rank)
+                for row in sorted(art.get(member, []), key=_source_rank)
             ]
             if rows:
                 result[key] = rows
@@ -481,12 +483,12 @@ class ArtworkQueries:
             return False
         return self._cabinet_scan
 
-    def get_set_artwork(self, set_id, art_type, source_roots=None):
+    def get_set_artwork(self, set_id, art_type, source_roots=None, family=True):
         """Return the resolved path of an artwork of a set, ``''`` if none.
 
-        Uses the clone/parent fallback of ``_family_artwork``; rows whose
-        source root no longer matches the configuration are skipped. Never
-        raises.
+        Uses the clone/parent fallback of ``_family_artwork``; ``family=False``
+        takes only the set's own artwork. Rows whose source root no longer
+        matches the configuration are skipped. Never raises.
         """
 
         try:
@@ -498,12 +500,16 @@ class ArtworkQueries:
             if row is None:
                 return ''
             set_name, cloneof_id, swl_name = row[0], row[1], row[2]
-            family = self._family_artwork(
-                [(set_id, set_id, set_name, cloneof_id)], art_type)
+            if family:
+                arts = self._family_artwork(
+                    [(set_id, set_id, set_name, cloneof_id)], art_type).get(set_id, [])
+            else:
+                arts = [dict(art, set_name=set_name) for art in sorted(
+                    self._artwork_rows_for_ids([set_id], art_type), key=_source_rank)]
         except sqlite3.Error as error:
             log(f"UMSA database get_set_artwork: {error}", level='warning')
             return ''
-        for art in family.get(set_id, []):
+        for art in arts:
             path = resolve_artwork_path(
                 art, {"name": art["set_name"], "swl_name": swl_name}, source_roots or {},
                 self._archive_cache)

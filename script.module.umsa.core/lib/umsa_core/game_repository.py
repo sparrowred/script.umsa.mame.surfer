@@ -509,25 +509,25 @@ class GameRepository:
 
         Each machine is a dict with ``id``, ``name``, ``label2``, ``setname``,
         ``detail``, ``fullname``, ``status``, ``filter``, ``year``, ``source``
-        (driver file) and ``maker`` (the string ``"status,filtr"``). ``pos``
-        is the index whose set name equals ``machine``, else 0.
+        (driver file), ``maker``, ``category`` and ``display_type`` (``''``
+        when unknown). ``pos`` is the index whose set name equals
+        ``machine``, else 0.
         """
         cursor = self._conn.cursor()
         try:
             cursor.execute(
                 "SELECT DISTINCT "
                 "   s.id, s.name, s.gamename, s.detail, s.source, "
-                "   y.name as year, m.name as maker, ss.status, ss.filtr "
+                "   y.name as year, m.name as maker, ss.status, ss.filtr, "
+                "   c.name as category, s.display_type "
                 "FROM "
-                "   sets s, swl sw, "
-                "   swl_status ss, year y, "
-                "   maker m "
+                "   sets s JOIN swl_status ss ON s.id = ss.system_id "
+                "   JOIN swl sw ON sw.id = ss.swl_id "
+                "   JOIN year y ON y.id = s.year_id "
+                "   JOIN maker m ON m.id = s.publisher_id "
+                "   LEFT JOIN category c ON c.id = s.classification_id "
                 "WHERE "
                 "   sw.name = ? "
-                "   AND sw.id = ss.swl_id "
-                "   AND s.id = ss.system_id "
-                "   AND y.id = s.year_id "
-                "   AND m.id = s.publisher_id "
                 "ORDER BY "
                 "   ss.status DESC, y.name, s.name",
                 (swl_name,)
@@ -539,7 +539,7 @@ class GameRepository:
                 machines.append(
                     {
                         'id'       : db_result['id'],
-                        'name'     : f"{db_result['gamename']}, {db_result['maker']}",
+                        'name'     : db_result['gamename'],
                         'label2'   : db_result['gamename'],
                         'setname'  : db_result['name'],
                         'detail'   : db_result['detail'],
@@ -548,7 +548,9 @@ class GameRepository:
                         'filter'   : db_result['filtr'],
                         'year'     : db_result['year'],
                         'source'   : db_result['source'],
-                        'maker'    : f"{db_result['status']},{db_result['filtr']}"
+                        'maker'    : db_result['maker'],
+                        'category' : db_result['category'] or '',
+                        'display_type': db_result['display_type'] or '',
                     }
                 )
                 if machine == db_result['name']:

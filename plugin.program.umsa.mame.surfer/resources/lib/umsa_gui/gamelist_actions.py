@@ -23,6 +23,7 @@ from umsa_core import (
 )
 from umsa_core.artwork import archive_location, copies_media, local_media_path, resolve_artwork_path
 from umsa_core.background_call import CallCancelled
+from umsa_core.dat_parser import DAT_HISTORY
 from umsa_core.emulation import format_vgm_title
 from umsa_core.emulator_choice import BUILTIN_EMULATORS
 from umsa_core.marp_list import PAGE_SIZE, MarpList, append_page, dump_stored, next_window, parse_stored
@@ -94,6 +95,7 @@ from .constants import (
     M_MAKER,
     M_MEDIA,
     M_PLAYERS,
+    M_SEARCH,
     M_SWL,
     M_YEAR,
     SEARCH_MARP,
@@ -719,6 +721,10 @@ def gamelist_context(ctx):
                     emu_info=ctx.services.ggdb.emulators.get_emulator(emu_conn_id=list_id),
                     reconfigure=True):
                 gamelist_workflows.update_gamelist(ctx.gamelist, M_MACHINE)
+    elif ctx.listing.gamelist_kind == KIND_MACHINES:
+        # machine rows have a numeric id; separator and action rows do nothing
+        if list_id.isdigit() and list_id != "0":
+            show_machine_dat(ctx, int(list_id), label)
     elif ctx.listing.listmode_shown == M_FAVORITES and set_id:
         delete_favorite(ctx, int(set_id), label)
     elif ctx.listing.gamelist_kind in (KIND_MEDIA, KIND_ALL_TRACKS):
@@ -726,6 +732,30 @@ def gamelist_context(ctx):
         _media_context(ctx, what, list_id)
     else:
         gamelist_workflows.gamelist_switch_filter(ctx.gamelist)
+
+
+# DAT texts the context key opens on a machine of the machine list, in this order
+MACHINE_DATS = (DAT_HISTORY, 'messinfo')
+
+
+def show_machine_dat(ctx, set_id, label):
+    """Show the history or messinfo text of the machine ``set_id`` in the text viewer.
+
+    With both texts the user picks one; without either a notification says so.
+    """
+
+    dats = ctx.services.ggdb.dats.get_dat_for_set(set_id)
+    names = [name for name in MACHINE_DATS if dats.get(name)]
+    if not names:
+        ctx.services.dialog.notification(
+            label, tr(S.MACHINE_NO_DAT), xbmcgui.NOTIFICATION_INFO, 2000, False)
+        return
+    choice = 0
+    if len(names) > 1:
+        choice = ctx.services.dialog.select(label, names)
+        if choice < 0:
+            return
+    ctx.services.dialog.textviewer(f"{label}: {names[choice]}", dats[names[choice]])
 
 
 def _media_context(ctx, what, list_id):
@@ -1057,10 +1087,18 @@ def back_from_track_list(ctx):
     return True
 
 
+def _left_closes_list(ctx):
+    """Return whether left closes the game list like Back (machine list, search results, media list)."""
+
+    return (ctx.listing.gamelist_kind in (KIND_MACHINES, KIND_MEDIA)
+            or ctx.listing.listmode_shown == M_SEARCH)
+
+
 def on_gamelist_action(ctx, action_id):
     """Handle a key on the game list.
 
     OK runs the entry, left goes back (the VGM track, SID tune, SPC track and all-tracks lists to the media list,
+    the machine list, the search results and the media list close like Back,
     every other list to the list-mode submenu), the context key opens the
     context actions, scrolling shows the entry and reloads it once the list
     settled.
@@ -1070,7 +1108,8 @@ def on_gamelist_action(ctx, action_id):
         gamelist_click(ctx)
     elif action_id in ACTION_MOVEMENT_LEFT:
         if not back_from_track_list(ctx):
-            ctx.view.setFocus(ctx.view.getControl(LISTMODE_MENU))
+            target = ctx.listing.main_focus if _left_closes_list(ctx) else LISTMODE_MENU
+            ctx.view.setFocus(ctx.view.getControl(target))
     elif action_id in ACTION_CONTEXT:
         gamelist_context(ctx)
     elif action_id in ACTION_LIST_SCROLL:

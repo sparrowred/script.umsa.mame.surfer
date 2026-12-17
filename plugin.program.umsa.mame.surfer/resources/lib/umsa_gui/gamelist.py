@@ -50,7 +50,7 @@ from .constants import (
 from .strings import tr
 
 # lists the active filter never applies to: no filter switch in GAME_LIST_SORT
-UNFILTERED_LISTS = (M_SOURCE,)
+UNFILTERED_LISTS = (M_SOURCE, M_MACHINE)
 
 # text of the GAME_LIST_OPTIONS entries, by option key; other keys show as is
 OPTION_LABELS = {
@@ -106,7 +106,8 @@ def list_items(rows):
 
     label2 carries the id the click and move handlers dispatch on. A row
     with ``set_id`` (search results) carries it as the list item property
-    ``set_id``: the set a click selects.
+    ``set_id``: the set a click selects; a row with ``text`` (machine list)
+    carries the text of the status area as the property ``text``.
     """
 
     items = []
@@ -123,6 +124,8 @@ def list_items(rows):
         if row.get('set_id') is not None:
             # the set a click selects (search results)
             item.setProperty('set_id', str(row['set_id']))
+        if row.get('text'):
+            item.setProperty('text', row['text'])
         items.append(item)
     return items
 
@@ -450,24 +453,61 @@ def open_listmode_gamelist(ctx, menu_item):
     update_gamelist(ctx, menu_item)
 
 
+def _gamelist_entry(ctx, pos):
+    """Return ``(pos, list item)`` of the entry at ``pos`` (default: the selected one).
+
+    The item is ``None`` when there is no such entry.
+    """
+
+    control = ctx.view.getControl(GAME_LIST)
+    if pos is None:
+        return control.getSelectedPosition(), control.getSelectedItem()
+    return pos, control.getListItem(pos) if 0 <= pos < control.size() else None
+
+
+def _machine_move(ctx, pos, force):
+    """Load the cabinet of a machine entry of the machine list.
+
+    Only the machine's own cabinet: neither parent nor clone stand in.
+    """
+
+    pos, gamelist_item = _gamelist_entry(ctx, pos)
+    if not gamelist_item:
+        return
+    gamelist_id = gamelist_item.getLabel2()
+    # separator, emulator and action rows have no cabinet
+    if not gamelist_id.isdigit() or gamelist_id == "0":
+        return
+    snap = gamelist_item.getProperty('snap')
+    if snap:
+        if force:
+            gamelist_item.setArt({'icon': snap})
+        return
+    cabinet = ctx.services.ggdb.art_queries.get_set_artwork(
+        int(gamelist_id), 'cabinets', ctx.settings.artwork_source_roots(), family=False)
+    xbmc.log(f"UMSA gui: gamelist_move: pos {pos}: cabinet of machine {gamelist_id}: {cabinet!r}",
+             xbmc.LOGDEBUG)
+    if cabinet:
+        gamelist_item.setArt({'icon': cabinet})
+        gamelist_item.setProperty('snap', cabinet)
+
+
 def gamelist_move(ctx, pos=None, force=False):
-    """Load snap and machines for a gamelist entry.
+    """Load snap and machines for a gamelist entry (the cabinet in the machine list).
 
     ``pos`` names the entry explicitly (default: the selected one).
     ``force`` re-applies already loaded data without a database lookup so
     that Kodi refreshes the info labels of the selected entry.
     """
 
+    if ctx.listing.gamelist_kind == KIND_MACHINES:
+        _machine_move(ctx, pos, force)
+        return
     # only software lists have a snap and machines to load
     if ctx.listing.gamelist_kind != KIND_SOFTWARE:
         xbmc.log(f"UMSA gui: gamelist_move: list kind {ctx.listing.gamelist_kind} = return")
         return
-    control = ctx.view.getControl(GAME_LIST)
-    if pos is None:
-        pos = control.getSelectedPosition()
-        gamelist_item = control.getSelectedItem()
-    else:
-        gamelist_item = control.getListItem(pos) if 0 <= pos < control.size() else None
+    pos, gamelist_item = _gamelist_entry(ctx, pos)
     if not gamelist_item:
         xbmc.log("UMSA gui: gamelist_move: no selected item = return")
         return

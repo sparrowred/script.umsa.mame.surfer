@@ -501,6 +501,9 @@ XML_SUPPORTED = 32806
 XML_NOTES = 32807
 XML_EXTENSIONS = 32808
 XML_FILTER = 32809
+MACHINE_NO_DAT = 32810
+MACHINE_STATUS = 32811  # Status: {0}
+MACHINE_FILTER = 32812  # Filter: {0} (software list filter of a machine)
 
 
 def tr(string_id, *args):
