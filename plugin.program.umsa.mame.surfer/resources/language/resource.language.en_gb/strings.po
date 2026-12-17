@@ -1090,7 +1090,7 @@ msgid "The previous music did not stop in time"
 msgstr ""
 
 msgctxt "#32664"
-msgid "MAME machine index {0}: {1} machines (MAME {2}), scanned {3}"
+msgid "MAME machine index: {0}"
 msgstr ""
 
 msgctxt "#32665"
@@ -1289,24 +1289,16 @@ msgctxt "#32612"
 msgid "Patches"
 msgstr ""
 
-msgctxt "#32613"
-msgid "{0}: {1} files, coverage {2}/{3} sets ({4}%)"
-msgstr ""
-
-msgctxt "#32614"
-msgid "{0}: {1} files; coverage unavailable"
-msgstr ""
-
 msgctxt "#32615"
 msgid "Scanned support DAT files"
 msgstr ""
 
 msgctxt "#32616"
-msgid "{0} ({1}): {2}/{3} entries matched ({4}%) — {5}"
+msgid "{0}/{1} entries matched ({2}%), scanned {3}"
 msgstr ""
 
 msgctxt "#32617"
-msgid "{0} ({1}): {2} entries; coverage unavailable"
+msgid "{0} entries; coverage unavailable"
 msgstr ""
 
 msgctxt "#32618"
@@ -1345,10 +1337,6 @@ msgctxt "#32626"
 msgid "No last-played entries"
 msgstr ""
 
-msgctxt "#32627"
-msgid "Most-played emulators"
-msgstr ""
-
 msgctxt "#32628"
 msgid "Most-played systems"
 msgstr ""
@@ -1359,10 +1347,6 @@ msgstr ""
 
 msgctxt "#32630"
 msgid "Not recorded"
-msgstr ""
-
-msgctxt "#32631"
-msgid "{0}. {1} — {2} h, {3} sessions"
 msgstr ""
 
 msgctxt "#32632"
@@ -1433,20 +1417,12 @@ msgctxt "#32648"
 msgid "Artwork database"
 msgstr ""
 
-msgctxt "#32649"
-msgid "{0}: updated {1}"
-msgstr ""
-
 msgctxt "#32650"
-msgid "{0}: not found"
+msgid "not found"
 msgstr ""
 
 msgctxt "#32651"
 msgid "Artwork scan units: {0}; states: {1}"
-msgstr ""
-
-msgctxt "#32652"
-msgid "{0}: {1}"
 msgstr ""
 
 msgctxt "#32653"
@@ -1455,10 +1431,6 @@ msgstr ""
 
 msgctxt "#32654"
 msgid "not available"
-msgstr ""
-
-msgctxt "#32655"
-msgid "Play history does not record emulator IDs"
 msgstr ""
 
 msgctxt "#32385"
@@ -1903,4 +1875,56 @@ msgstr ""
 
 msgctxt "#32812"
 msgid "Filter: {0}"
+msgstr ""
+
+msgctxt "#32813"
+msgid "Category"
+msgstr ""
+
+msgctxt "#32814"
+msgid "Files"
+msgstr ""
+
+msgctxt "#32815"
+msgid "Sets"
+msgstr ""
+
+msgctxt "#32816"
+msgid "Coverage"
+msgstr ""
+
+msgctxt "#32817"
+msgid "Hours"
+msgstr ""
+
+msgctxt "#32818"
+msgid "Sessions"
+msgstr ""
+
+msgctxt "#32819"
+msgid "Game"
+msgstr ""
+
+msgctxt "#32820"
+msgid "System"
+msgstr ""
+
+msgctxt "#32821"
+msgid "Database"
+msgstr ""
+
+msgctxt "#32822"
+msgid "Updated"
+msgstr ""
+
+msgctxt "#32823"
+msgid "Scan"
+msgstr ""
+
+msgctxt "#32824"
+msgid "Last log entry"
+msgstr ""
+
+msgctxt "#32825"
+msgid "{0} machines (MAME {1}), scanned {2}"
 msgstr ""

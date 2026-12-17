@@ -175,7 +175,6 @@ class SoftwareDetails:
         played = []
         systems: dict[Any, dict[str, Any]] = {}
         games: dict[int, dict[str, Any]] = {}
-        emulators: dict[int, dict[str, Any]] = {}
         oldest = None
 
         for row in status_rows:
@@ -203,16 +202,6 @@ class SoftwareDetails:
             game["time_played"] += seconds
             game["play_count"] += sessions
 
-            emu_id = row["emu_id"]
-            if emu_id is not None:
-                emulator = emulators.setdefault(emu_id, {
-                    "id": emu_id,
-                    "time_played": 0,
-                    "play_count": 0,
-                })
-                emulator["time_played"] += seconds
-                emulator["play_count"] += sessions
-
             last_played = row["last_played"]
             if last_played and (oldest is None or last_played < oldest["last_played"]):
                 oldest = {"name": info["label"], "last_played": last_played}
@@ -227,13 +216,6 @@ class SoftwareDetails:
                 reverse=True,
             )[:3]
 
-        def emulator_ranking():
-            return sorted(
-                emulators.values(),
-                key=lambda item: (item["time_played"], item["play_count"]),
-                reverse=True,
-            )[:3]
-
         return {
             "software_count": counts["software"],
             "set_count": counts["sets"],
@@ -244,7 +226,6 @@ class SoftwareDetails:
             "oldest": oldest,
             "top_systems": ranking(systems),
             "top_games": ranking(games),
-            "top_emulators": emulator_ranking(),
             "media": media,
             "favorites": {
                 "games": self._status.count_game_favorites(),

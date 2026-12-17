@@ -47,6 +47,11 @@ _SCAN_LABELS = {
     "gb64": S.SCAN_TITLE_GB64,
 }
 
+_INDENT = "    "
+_COLUMN_GAP = "   "
+# about the width of Estuary's text viewer in its monospace font
+_MAX_RULE_WIDTH = 78
+
 
 def show(ctx):
     """Build and display the dashboard, reporting failures to the user."""
@@ -67,7 +72,7 @@ def show(ctx):
         )
         error_notify.notify_error(ctx.services.dialog, S.STATUS_FAILED, error=error)
         return
-    ctx.services.dialog.textviewer(tr(S.STATUS_TITLE), text)
+    ctx.services.dialog.textviewer(tr(S.STATUS_TITLE), text, usemono=True)
 
 
 def _build_text(ctx):
@@ -89,70 +94,19 @@ def _dashboard_text(ctx, db):
 
     overview = db.software.get_overview_statistics()
     lines = []
+    _play_section(lines, overview)
+    _ranking(lines, S.STATUS_TOP_GAME, S.STATUS_COL_GAME, overview["top_games"])
+    _ranking(lines, S.STATUS_TOP_SYSTEM, S.STATUS_COL_SYSTEM, overview["top_systems"])
+    _favorites_section(lines, overview["favorites"])
     _media_section(lines, overview)
     _support_section(lines, db.dats.get_sources(), _machine_source(db.dats))
-    emulators = db.emulators.get_emulators()
-    _play_section(lines, overview, emulators)
-    _favorites_section(lines, overview["favorites"])
-    _emulator_section(lines, db.emulators, emulators)
     _database_section(lines, db.artwork, ctx.core_data_paths)
-    return "\n".join(lines)
+    _emulator_section(lines, db.emulators, db.emulators.get_emulators())
+    return "\n".join(lines[1:])
 
 
-def _media_section(lines, overview):
-    """Append file totals and current-set coverage for each media category."""
-
-    _section(lines, S.STATUS_MEDIA)
-    total_sets = overview["set_count"]
-    for category, label_id in _MEDIA_LABELS.items():
-        counts = overview["media"][category]
-        coverage = _percentage(counts["sets"], total_sets)
-        if coverage is None:
-            lines.append(tr(S.STATUS_MEDIA_NO_TOTAL, tr(label_id), counts["files"]))
-        else:
-            lines.append(tr(
-                S.STATUS_MEDIA_ROW, tr(label_id), counts["files"], counts["sets"],
-                total_sets, coverage))
-
-
-def _machine_source(dats):
-    """Return the ``mame_source`` row of the machine index, ``None`` without an index."""
-
-    try:
-        return dats.get_mame_source()
-    except sqlite3.Error:
-        return None
-
-
-def _support_section(lines, sources, machine_source=None):
-    """Append scanned support DAT versions, matched-entry coverage and the machine index."""
-
-    _section(lines, S.STATUS_SUPPORT)
-    if sources:
-        for source in sources:
-            entries = int(source.get("entries") or 0)
-            unmatched = int(source.get("unmatched_entries") or 0)
-            matched = min(entries, max(0, entries - unmatched))
-            filename = f'{source.get("origin", "")}/{source.get("file", "")}'
-            version = source.get("version") or tr(S.STATUS_UNKNOWN_VERSION)
-            if entries:
-                lines.append(tr(
-                    S.STATUS_SUPPORT_ROW, filename, version, matched, entries,
-                    _percentage(matched, entries), source.get("scanned_at") or ""))
-            else:
-                lines.append(tr(
-                    S.STATUS_SUPPORT_NO_COVERAGE, filename, version, entries))
-    else:
-        lines.append(tr(S.STATUS_NO_SUPPORT))
-    if machine_source:
-        lines.append(tr(
-            S.STATUS_MACHINE_INDEX, machine_source["path_or_exe"],
-            machine_source["machines"], machine_source["version"] or "",
-            machine_source["scanned_at"] or ""))
-
-
-def _play_section(lines, overview, emulators):
-    """Append play totals, oldest stored entry and status rankings."""
+def _play_section(lines, overview):
+    """Append play totals and the oldest stored entry."""
 
     _section(lines, S.STATUS_PLAY)
     played_percent = _percentage(
@@ -173,11 +127,20 @@ def _play_section(lines, overview, emulators):
         S.STATUS_OLDEST, oldest["name"], oldest["last_played"])
         if oldest else tr(S.STATUS_OLDEST_NONE))
 
-    emulator_names = {emu["id"]: emu["name"] for emu in emulators}
-    _ranking(lines, S.STATUS_TOP_EMULATOR, overview["top_emulators"],
-             emulator_names, emulators=True)
-    _ranking(lines, S.STATUS_TOP_SYSTEM, overview["top_systems"])
-    _ranking(lines, S.STATUS_TOP_GAME, overview["top_games"])
+
+def _ranking(lines, title_id, name_column_id, rows):
+    """Append a ranked table of play time and sessions, or a not-recorded line."""
+
+    _section(lines, title_id)
+    if not rows:
+        lines.append(tr(S.STATUS_NOT_RECORDED))
+        return
+    _table(
+        lines,
+        ("", tr(S.STATUS_COL_HOURS), tr(S.STATUS_COL_SESSIONS), tr(name_column_id)),
+        [(f"{rank}.", _hours(row["time_played"]), row["play_count"], row["name"])
+         for rank, row in enumerate(rows, start=1)],
+        right_aligned=(0, 1, 2))
 
 
 def _favorites_section(lines, favorites):
@@ -189,6 +152,121 @@ def _favorites_section(lines, favorites):
     lines.append(tr(
         S.STATUS_MUSIC_FAVORITES, music_favorites, favorites["vgm"],
         favorites["sid"], favorites["spc"]))
+
+
+def _media_section(lines, overview):
+    """Append a table of file totals and current-set coverage per media category."""
+
+    _section(lines, S.STATUS_MEDIA)
+    total_sets = overview["set_count"]
+    rows = []
+    for category, label_id in _MEDIA_LABELS.items():
+        counts = overview["media"][category]
+        coverage = _percentage(counts["sets"], total_sets)
+        rows.append((
+            tr(label_id), counts["files"], f'{counts["sets"]}/{total_sets}',
+            f"{coverage}%" if coverage is not None else tr(S.STATUS_NOT_AVAILABLE)))
+    _table(
+        lines,
+        (tr(S.STATUS_COL_CATEGORY), tr(S.STATUS_COL_FILES), tr(S.STATUS_COL_SETS),
+         tr(S.STATUS_COL_COVERAGE)),
+        rows, right_aligned=(1, 2, 3))
+
+
+def _machine_source(dats):
+    """Return the ``mame_source`` row of the machine index, ``None`` without an index."""
+
+    try:
+        return dats.get_mame_source()
+    except sqlite3.Error:
+        return None
+
+
+def _support_section(lines, sources, machine_source=None):
+    """Append scanned support DAT versions, matched-entry coverage and the machine index.
+
+    Each entry takes two lines, its file and an indented detail line, so long
+    file names and versions do not wrap in the middle of the numbers.
+    """
+
+    _section(lines, S.STATUS_SUPPORT)
+    if sources:
+        for source in sources:
+            entries = int(source.get("entries") or 0)
+            unmatched = int(source.get("unmatched_entries") or 0)
+            matched = min(entries, max(0, entries - unmatched))
+            version = source.get("version") or tr(S.STATUS_UNKNOWN_VERSION)
+            lines.append(f'{source.get("origin", "")}/{source.get("file", "")} ({version})')
+            if entries:
+                lines.append(_INDENT + tr(
+                    S.STATUS_SUPPORT_ROW, matched, entries,
+                    _percentage(matched, entries), source.get("scanned_at") or ""))
+            else:
+                lines.append(_INDENT + tr(S.STATUS_SUPPORT_NO_COVERAGE, entries))
+    else:
+        lines.append(tr(S.STATUS_NO_SUPPORT))
+    if machine_source:
+        lines.append(tr(S.STATUS_MACHINE_INDEX, machine_source["path_or_exe"]))
+        lines.append(_INDENT + tr(
+            S.STATUS_MACHINE_INDEX_DETAIL, machine_source["machines"],
+            machine_source["version"] or "", machine_source["scanned_at"] or ""))
+
+
+def _database_section(lines, artwork, paths):
+    """Append database modification times, artwork scan state and scan logs."""
+
+    _section(lines, S.STATUS_DATABASE)
+    _database_status(lines, paths)
+    scan = artwork.get_scan_overview()
+    if scan["statuses"]:
+        status_text = ", ".join(
+            f"{status}: {count}" for status, count in sorted(scan["statuses"].items()))
+        lines.append("")
+        lines.append(tr(
+            S.STATUS_ART_SCAN, scan["latest"] or tr(S.STATUS_NOT_AVAILABLE), status_text))
+    lines.append("")
+    _scan_logs(lines, paths)
+
+
+def _database_status(lines, paths):
+    """Append a table of database-file modification times, marking missing files."""
+
+    databases = (
+        (S.STATUS_DB_UMSA, paths.umsa_db),
+        (S.STATUS_DB_STATUS, paths.status_db),
+        (S.STATUS_DB_DAT, paths.dat_db),
+        (S.STATUS_DB_ARTWORK, paths.artwork_db),
+    )
+    rows = []
+    for label_id, path in databases:
+        try:
+            modified = datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+        except FileNotFoundError:
+            modified = tr(S.STATUS_DB_MISSING)
+        rows.append((tr(label_id), modified))
+    _table(lines, (tr(S.STATUS_COL_DATABASE), tr(S.STATUS_COL_UPDATED)), rows)
+
+
+def _scan_logs(lines, paths):
+    """Append a table with the first line of each available scan log."""
+
+    rows = []
+    for scan_name, label_id in _SCAN_LABELS.items():
+        path = paths.scan_log(scan_name)
+        try:
+            with path.open("r", encoding="utf-8") as scan_file:
+                first_line = scan_file.readline().strip()
+        except FileNotFoundError:
+            continue
+        except (OSError, UnicodeDecodeError) as error:
+            xbmc.log(f"UMSA gui: scan log {path} skipped: {error}", xbmc.LOGDEBUG)
+            continue
+        if first_line:
+            rows.append((tr(label_id), first_line))
+    if rows:
+        _table(lines, (tr(S.STATUS_COL_SCAN), tr(S.STATUS_COL_LOG)), rows)
+    else:
+        lines.append(tr(S.STATUS_NO_SCAN))
 
 
 def _emulator_section(lines, repository, emulators):
@@ -237,24 +315,42 @@ def _default_mappings(lines, defaults, emulator_names):
         lines.append(tr(S.STATUS_NO_DEFAULT_MAPPINGS))
 
 
-def _database_section(lines, artwork, paths):
-    """Append database modification times, artwork scan state and scan logs."""
-
-    _section(lines, S.STATUS_DATABASE)
-    _database_status(lines, paths)
-    scan = artwork.get_scan_overview()
-    if scan["statuses"]:
-        status_text = ", ".join(
-            f"{status}: {count}" for status, count in sorted(scan["statuses"].items()))
-        lines.append(tr(
-            S.STATUS_ART_SCAN, scan["latest"] or tr(S.STATUS_NOT_AVAILABLE), status_text))
-    _scan_logs(lines, paths)
-
 
 def _section(lines, title_id):
-    """Append a heading separated from the preceding section."""
+    """Append a bold heading separated from the preceding section."""
 
-    lines.extend(("", tr(title_id)))
+    lines.extend(("", f"[B]{tr(title_id)}[/B]"))
+
+
+def _table(lines, headers, rows, right_aligned=()):
+    """Append ``rows`` as space-aligned columns under ``headers`` and a rule.
+
+    The overview is shown in Kodi's monospace font, so padding with spaces
+    lines the columns up. The last column is not padded unless it is
+    right-aligned, so long names there wrap without widening the table.
+
+    Args:
+        right_aligned: Indexes of the columns to align right (numbers).
+    """
+
+    cells = [[str(value) for value in row] for row in (headers, *rows)]
+    last = len(headers) - 1
+    widths = [max(len(row[column]) for row in cells) for column in range(len(headers))]
+    rendered = []
+    for row in cells:
+        parts = []
+        for column, value in enumerate(row):
+            if column in right_aligned:
+                parts.append(value.rjust(widths[column]))
+            elif column == last:
+                parts.append(value)
+            else:
+                parts.append(value.ljust(widths[column]))
+        rendered.append(_COLUMN_GAP.join(parts).rstrip())
+    rule_width = min(max(len(line) for line in rendered), _MAX_RULE_WIDTH)
+    lines.append(rendered[0])
+    lines.append("-" * rule_width)
+    lines.extend(rendered[1:])
 
 
 def _percentage(part, total):
@@ -267,60 +363,3 @@ def _hours(seconds):
     """Return a one-decimal hour value."""
 
     return f"{seconds / 3600.0:.1f}"
-
-
-def _ranking(lines, title_id, rows, names=None, emulators=False):
-    """Append a ranked list, identifying unavailable history explicitly."""
-
-    _section(lines, title_id)
-    if not rows:
-        lines.append(tr(
-            S.STATUS_NO_EMULATOR_HISTORY if emulators else S.STATUS_NOT_RECORDED))
-        return
-    for rank, row in enumerate(rows, start=1):
-        name = (
-            names.get(row["id"], tr(S.STATUS_UNKNOWN_EMULATOR, row["id"]))
-            if emulators else row["name"]
-        )
-        lines.append(tr(
-            S.STATUS_RANK_ROW, rank, name, _hours(row["time_played"]),
-            row["play_count"]))
-
-
-def _database_status(lines, paths):
-    """Append database-file modification times, distinguishing missing files."""
-
-    databases = (
-        (S.STATUS_DB_UMSA, paths.umsa_db),
-        (S.STATUS_DB_STATUS, paths.status_db),
-        (S.STATUS_DB_DAT, paths.dat_db),
-        (S.STATUS_DB_ARTWORK, paths.artwork_db),
-    )
-    for label_id, path in databases:
-        try:
-            modified = datetime.fromtimestamp(path.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
-        except FileNotFoundError:
-            lines.append(tr(S.STATUS_DB_MISSING, tr(label_id)))
-        else:
-            lines.append(tr(S.STATUS_DB_ROW, tr(label_id), modified))
-
-
-def _scan_logs(lines, paths):
-    """Append the first line of each available scan log."""
-
-    found = False
-    for scan_name, label_id in _SCAN_LABELS.items():
-        path = paths.scan_log(scan_name)
-        try:
-            with path.open("r", encoding="utf-8") as scan_file:
-                first_line = scan_file.readline().strip()
-        except FileNotFoundError:
-            continue
-        except (OSError, UnicodeDecodeError) as error:
-            xbmc.log(f"UMSA gui: scan log {path} skipped: {error}", xbmc.LOGDEBUG)
-            continue
-        if first_line:
-            found = True
-            lines.append(tr(S.STATUS_SCAN_LOG, tr(label_id), first_line))
-    if not found:
-        lines.append(tr(S.STATUS_NO_SCAN))

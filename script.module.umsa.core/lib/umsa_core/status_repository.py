@@ -205,7 +205,7 @@ class StatusRepository:
         cursor = self._conn.cursor()
         try:
             cursor.execute(
-                "SELECT id, last_played, play_count, time_played, emu_id "
+                "SELECT id, last_played, play_count, time_played "
                 "FROM sets WHERE time_played > 0"
             )
             return [dict(row) for row in cursor.fetchall()]
