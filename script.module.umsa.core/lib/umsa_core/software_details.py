@@ -43,9 +43,13 @@ COUNTRIES = {
 
 
 def status_dict(i):
-    """Return the play status dict of a status row (``None`` stays ``None``)."""
+    """Return the play status dict of a status row.
 
-    if not i:
+    ``None`` stays ``None``; a row without a play (only MARP or YouTube
+    data) is no play and gives ``None`` too.
+    """
+
+    if not i or not i[3]:
         return None
 
     time_played = make_time_nice(i[2])

@@ -166,8 +166,6 @@ class _Resolver:
         for series in self.find_series(match.group(1).strip()):
             entries = []
             for row in self.games.get_series_entries(series['id']):
-                if row is None:
-                    continue
                 entry = self.entry(MARK_COPY, row['id'], row['name'],
                                    row['year'], row['maker'], line)
                 if entry is not None:

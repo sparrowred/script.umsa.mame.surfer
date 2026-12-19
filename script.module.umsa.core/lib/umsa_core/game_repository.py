@@ -17,6 +17,16 @@ from .sqlite import require_row_connection
 # Ids per ``IN (...)`` statement, below the 999-variable limit of older SQLite.
 _IN_BLOCK = 500
 
+# Shared by the series list and its count, so both always agree.
+_SERIES_FROM_WHERE = (
+    "FROM series_seq "
+    "JOIN software ON software.id = series_seq.software_id "
+    "LEFT JOIN year ON year.id = software.year_id "
+    "LEFT JOIN maker ON maker.id = software.developer_id "
+    "WHERE series_seq.series_id = ? "
+    "AND software.id IN (SELECT softwarelink_id FROM sets)"
+)
+
 
 def _dict_or_none(row):
     """Return ``row`` as a plain dict, or ``None`` when the row is missing."""
@@ -340,29 +350,19 @@ class GameRepository:
     def get_series_entries(self, series_id):
         """Return the software entries (``id``, ``name``, ``year``, ``maker``) of a series.
 
-        Ordered by ``seqno``, then year; ``[]`` for an unknown series id.
+        Ordered by ``seqno``, then year; ``[]`` for an unknown series id. Only
+        software that has a set is listed (the others cannot be opened); a
+        software without a year or maker row stays, with ``None`` there.
         """
         cursor = self._conn.cursor()
         try:
-            all_series = []
             cursor.execute(
-                "SELECT software_id "
-                "FROM series_seq, software, year "
-                "WHERE series_id = ? AND software_id = software.id "
-                "AND software.year_id = year.id "
-                "ORDER BY seqno, year.name",
+                "SELECT software.id, software.name, year.name AS year, "
+                "maker.name AS maker " + _SERIES_FROM_WHERE +
+                " ORDER BY series_seq.seqno, year.name",
                 (series_id,),
             )
-            for i in cursor.fetchall():
-                cursor.execute(
-                    "SELECT DISTINCT s.id, s.name, y.name as year, m.name as maker "
-                    "FROM software s, sets v, "
-                    "     year y, maker m "
-                    "WHERE s.id = v.softwarelink_id AND y.id = s.year_id "
-                    "AND m.id = s.developer_id AND s.id = ?", (i['software_id'],)
-                )
-                all_series.append(_dict_or_none(cursor.fetchone()))
-            return all_series
+            return [dict(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
 
@@ -413,7 +413,10 @@ class GameRepository:
             cursor.close()
 
     def check_series(self, software_id) -> int | None:
-        """Return the number of entries in the software's first series, or ``None``."""
+        """Return the number of entries in the software's first series, or ``None``.
+
+        The count equals ``len(get_series_entries(...))`` of that series.
+        """
         cursor = self._conn.cursor()
         try:
             cursor.execute(
@@ -423,8 +426,7 @@ class GameRepository:
             series_exists = cursor.fetchone()
             if series_exists:
                 cursor.execute(
-                    "SELECT COUNT(series_id) "
-                    "FROM series_seq WHERE series_id = ?",
+                    "SELECT COUNT(*) " + _SERIES_FROM_WHERE,
                     (series_exists['series_id'],),
                 )
                 return cursor.fetchone()[0]

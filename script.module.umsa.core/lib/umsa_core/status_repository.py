@@ -228,8 +228,8 @@ class StatusRepository:
     def get_latest_by_set_ids(self, set_ids: Iterable) -> int | None:
         """Return the latest played set id among ``set_ids``, or ``None``.
 
-        Uses ``ORDER BY last_played DESC LIMIT 1``, so a status row with a
-        ``NULL`` ``last_played`` is still a candidate. Empty ``set_ids``
+        Only rows with a play (``play_count > 0``) are candidates: a row
+        that holds only MARP or YouTube data is no play. Empty ``set_ids``
         return ``None`` without a query.
         """
 
@@ -240,7 +240,7 @@ class StatusRepository:
         placeholders = ",".join(["?"] * len(ids))
         select_statement = (
             f"SELECT id FROM sets WHERE id IN ({placeholders}) "
-            "ORDER BY last_played DESC LIMIT 1"
+            "AND play_count > 0 ORDER BY last_played DESC LIMIT 1"
         )
         cursor = self._conn.cursor()
         try:

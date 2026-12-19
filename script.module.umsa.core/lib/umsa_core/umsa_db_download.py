@@ -162,6 +162,30 @@ def _build_indexes(path, progress):
         ) from error
 
 
+def _remove_stale_parts(data_dir):
+    """Remove the ``.part`` files (and their SQLite side files) of earlier downloads.
+
+    A killed Kodi leaves ``.umsa.db.<random>.part`` and maybe its journal
+    behind. Only one download runs at a time (one frontend instance), so
+    every file matching these patterns is stale. Only these patterns are
+    touched, never ``umsa.db`` or other files; a removal failure is logged
+    and ignored.
+    """
+
+    removed = 0
+    for suffix in ('.part', '.part-journal', '.part-wal', '.part-shm'):
+        for stale in data_dir.glob(f'.{UMSA_DB_NAME}.*{suffix}'):
+            try:
+                stale.unlink()
+                removed += 1
+            except OSError as error:
+                log(f"UMSA db: cannot remove stale file {stale.name} ({error})",
+                    level="debug")
+    if removed:
+        log(f"UMSA db: removed {removed} stale file(s) of an earlier download",
+            level="info")
+
+
 def download_and_update_umsa_db(data_dir, progress, title='Updating UMSA database'):
     """Download the UMSA database archive and replace ``data_dir/umsa.db``.
 
@@ -192,6 +216,7 @@ def download_and_update_umsa_db(data_dir, progress, title='Updating UMSA databas
     _verify_checksum(data)
 
     progress(99, title, 'unzip file...')
+    _remove_stale_parts(data_dir)
     fd, tmp_name = tempfile.mkstemp(
         prefix=f'.{UMSA_DB_NAME}.', suffix='.part', dir=data_dir)
     os.close(fd)
