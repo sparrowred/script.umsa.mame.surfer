@@ -17,8 +17,8 @@ import posixpath
 from dataclasses import dataclass
 from urllib.parse import quote
 
-from .logging import log
-from .mame_xml import required_rom_zips
+from ..logging import log
+from ..mame_xml import required_rom_zips
 from .rom_cache import find_in_rompath, software_chain
 from .rom_finder import NONMAME, relative_name
 

@@ -1,7 +1,7 @@
 """Copy the ROMs of a reviewed game list out of the rompath.
 
 Step two of the ROM export: :func:`plan_export` turns the ``+`` entries of the
-review list (:mod:`umsa_core.rom_list`) into the files every arcade set needs
+review list (:mod:`umsa_core.launch.rom_list`) into the files every arcade set needs
 (sets, clones, parent, BIOS, device ROMs, CHDs), :func:`run_export` copies
 them into a plain MAME rompath or into the Batocera folder layout.
 """
@@ -12,9 +12,9 @@ import os
 from dataclasses import dataclass, field
 from typing import Callable, Iterable, Sequence
 
-from .abort import Wait
-from .logging import log
-from .mame_xml import required_disks, required_rom_zips
+from ..abort import Wait
+from ..logging import log
+from ..mame_xml import required_disks, required_rom_zips
 from .rom_cache import copy_to_cache, find_in_rompath, is_cached
 from .rom_list import MARK_COPY, MARK_DECIDE, ReviewEntry
 
@@ -181,7 +181,7 @@ def run_export(plan: ExportPlan, layout: ExportLayout, rom_paths: Sequence[str],
     """Copy the files of ``plan`` from ``rom_paths`` to ``layout``.
 
     A destination is written once however many jobs name it; a current copy
-    (:func:`umsa_core.rom_cache.is_cached`) is skipped, so a second run only
+    (:func:`umsa_core.launch.rom_cache.is_cached`) is skipped, so a second run only
     adds what is missing. A file not found in ``rom_paths`` goes to
     ``missing`` and the run goes on. ``dry_run`` copies nothing. ``wait``
     (:data:`umsa_core.abort.Wait`) stops a running copy with

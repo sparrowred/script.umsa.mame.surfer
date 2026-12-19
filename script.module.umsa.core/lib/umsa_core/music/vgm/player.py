@@ -1,7 +1,7 @@
 """VGM track preparation and the music info.
 
 Sockets, processes and the playback threads belong to
-:class:`umsa_core.emulation.Emulation`.
+:class:`umsa_core.launch.emulation.Emulation`.
 """
 
 import os

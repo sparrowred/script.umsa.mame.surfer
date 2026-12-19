@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 
-from .emulator_choice import SCOPE_SET, SCOPE_SOURCE, SCOPE_SWL
+from .launch.emulator_choice import SCOPE_SET, SCOPE_SOURCE, SCOPE_SWL
 from .logging import log
 from .sqlite import require_row_connection, write_savepoint
 

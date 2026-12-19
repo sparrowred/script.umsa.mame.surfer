@@ -3,7 +3,7 @@
 import os
 import posixpath
 
-from .logging import log
+from ..logging import log
 
 NONMAME = ('exodos', 'gb64_quik', 'gb64_cart', 'gb64_cass', 'gb64_flop', 'whdload_games', 'whdload_demos')
 EXTENSIONS = {
@@ -246,7 +246,7 @@ def relative_name(emurun):
 def cached_archive(emurun, layout):
     """Return the archive of the set in the ROM cache ``layout``, ``None`` when it is not there.
 
-    A downloaded archive (:mod:`umsa_core.rom_download`) lies where the ROM
+    A downloaded archive (:mod:`umsa_core.launch.rom_download`) lies where the ROM
     cache puts its copy (``CacheLayout.archive_path``).
     """
 

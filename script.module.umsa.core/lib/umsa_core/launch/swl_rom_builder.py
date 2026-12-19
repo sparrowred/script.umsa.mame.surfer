@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import zlib
 
-from .swl_xml import DataArea, Part, Rom, Software
+from ..swl_xml import DataArea, Part, Rom, Software
 
 # Lists whose cartridges are built; other lists keep their files as they are
 # (an extra area such as the TI-99 GROMs is part of the cartridge there).

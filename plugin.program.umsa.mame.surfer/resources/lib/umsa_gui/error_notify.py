@@ -17,8 +17,8 @@ from urllib.error import URLError
 
 import xbmc
 import xbmcgui
-from umsa_core.chd_extractor import CHDExtractionError
-from umsa_core.cmdline import MissingXmlData
+from umsa_core.launch.chd_extractor import CHDExtractionError
+from umsa_core.launch.cmdline import MissingXmlData
 from umsa_core.process import (
     LAUNCH_PERMISSION_DENIED,
     LAUNCH_PROGRAM_MISSING,

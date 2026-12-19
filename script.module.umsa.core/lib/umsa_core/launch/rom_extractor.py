@@ -5,9 +5,9 @@ import re
 from zipfile import BadZipFile, ZipFile
 
 from umsa_core import log
-from umsa_core.rom_cache import PART_SUFFIX, _rename, staged_dir
-from umsa_core.rom_finder import EXTENSIONS, KEEP_EXTENSIONS, NONMAME
-from umsa_core.swl_rom_builder import (
+from umsa_core.launch.rom_cache import PART_SUFFIX, _rename, staged_dir
+from umsa_core.launch.rom_finder import EXTENSIONS, KEEP_EXTENSIONS, NONMAME
+from umsa_core.launch.swl_rom_builder import (
     BUILD_LISTS,
     BuildError,
     build_set,
@@ -291,7 +291,7 @@ def extract_rom(emurun):
     as the software-list XML says: chips are assembled into one image, files
     get the name of the game, disk sets an ``.m3u``. A failure there falls
     back to the plain extraction. A new folder is filled through
-    :func:`umsa_core.rom_cache.staged_dir`, so it only exists once complete.
+    :func:`umsa_core.launch.rom_cache.staged_dir`, so it only exists once complete.
     An existing folder is never deleted: the files UMSA expects are checked
     against the XML and replaced when they differ, every other file stays;
     without an XML entry the folder is reused as it is.

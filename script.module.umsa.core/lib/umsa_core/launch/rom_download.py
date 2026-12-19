@@ -1,4 +1,4 @@
-"""Download of missing ROM archives into the ROM cache (:mod:`umsa_core.rom_links`)."""
+"""Download of missing ROM archives into the ROM cache (:mod:`umsa_core.launch.rom_links`)."""
 
 from __future__ import annotations
 
@@ -9,9 +9,9 @@ import zipfile
 from http.client import HTTPException
 from urllib.error import URLError
 
-from .abort import ShutdownRequested, resolve_wait
-from .http_fetch import open_url
-from .logging import log
+from ..abort import ShutdownRequested, resolve_wait
+from ..http_fetch import open_url
+from ..logging import log
 
 DOWNLOAD_BLOCK_SIZE = 256 * 1024
 # seconds without data until a download gives up
@@ -112,7 +112,7 @@ def _publish(publish, part, target):
 
 
 def download_file(download, wait=None, publish=os.replace):
-    """Download the :class:`umsa_core.rom_links.RomDownload` ``download``; return whether it worked.
+    """Download the :class:`umsa_core.launch.rom_links.RomDownload` ``download``; return whether it worked.
 
     A target that exists already (another download brought it) counts as
     done. The URLs are tried in their order; the data goes to a part file

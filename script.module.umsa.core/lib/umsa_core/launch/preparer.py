@@ -11,26 +11,26 @@ from pathlib import Path
 
 from umsa_core import log
 from umsa_core import process as process_module
-from umsa_core.chd_extractor import extract_chd
-from umsa_core.cmdline import get_cmd_line_options
-from umsa_core.emurun import EmuRun
-from umsa_core.mame_xml import open_index
-from umsa_core.rom_cache import (
+from umsa_core.launch.chd_extractor import extract_chd
+from umsa_core.launch.cmdline import get_cmd_line_options
+from umsa_core.launch.emurun import EmuRun
+from umsa_core.launch.rom_cache import (
     CacheLayout,
     cache_archives,
     cache_mame_roms,
     downloaded_mame_roots,
 )
-from umsa_core.rom_extractor import existing_files, extract_rom, set_needs_build
-from umsa_core.rom_finder import (
+from umsa_core.launch.rom_extractor import existing_files, extract_rom, set_needs_build
+from umsa_core.launch.rom_finder import (
     NONMAME,
     find_nonmame_roms,
     find_roms,
     gb64_archive,
     use_cached_archive,
 )
-from umsa_core.rom_links import download_plan
-from umsa_core.savestates import state_subdir
+from umsa_core.launch.rom_links import download_plan
+from umsa_core.launch.savestates import state_subdir
+from umsa_core.mame_xml import open_index
 from umsa_core.support import marp_download
 
 DEMUL_LISTROMS_TIMEOUT = 30  # seconds
@@ -246,8 +246,8 @@ class LaunchPreparer:
         without ``rom_cache`` only the cache folders of downloaded sets are
         added. ``emurun.zips``/``chds`` get the files of the set itself (from
         the rompath, else the cache); both stay empty when none was found.
-        Raises like :func:`umsa_core.rom_cache.copy_to_cache`, and
-        :class:`umsa_core.cmdline.MissingXmlData` when a software-list set
+        Raises like :func:`umsa_core.launch.rom_cache.copy_to_cache`, and
+        :class:`umsa_core.launch.cmdline.MissingXmlData` when a software-list set
         finds no machine index or hash file.
         """
         emurun.emu_exe = self.mame_exe
@@ -308,7 +308,9 @@ class LaunchPreparer:
             self._with_rompath(emurun, roots, self.mame_ini.get('rompath', []))
 
     def download_plan(self, emurun, links, machine=None):
-        """Return the downloads that fill the missing files of ``emurun`` (:func:`umsa_core.rom_links.download_plan`).
+        """Return the downloads that fill the missing files of ``emurun``.
+
+        See :func:`umsa_core.launch.rom_links.download_plan`.
 
         ``machine`` is the MAME machine of a software-list start with MAME.
         Opens the machine index for the parent, BIOS and device sets.
@@ -326,11 +328,11 @@ class LaunchPreparer:
                 index.connection.close()
 
     def cache_archives(self, emurun, dialog=None, wait=None):
-        """Copy the archives of ``emurun`` into the ROM cache (:func:`umsa_core.rom_cache.cache_archives`).
+        """Copy the archives of ``emurun`` into the ROM cache (:func:`umsa_core.launch.rom_cache.cache_archives`).
 
         A ``mame`` set also gets the sets it needs from the machine index;
         without an index (no DAT scan) only its own zip is copied. Raises
-        like :func:`umsa_core.rom_cache.copy_to_cache`.
+        like :func:`umsa_core.launch.rom_cache.copy_to_cache`.
         """
 
         index = None

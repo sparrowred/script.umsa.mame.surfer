@@ -30,7 +30,7 @@ from umsa_core.artwork import (
 )
 from umsa_core.background_call import CallCancelled
 from umsa_core.dat_parser import DAT_HISTORY
-from umsa_core.emulator_choice import BUILTIN_EMULATORS
+from umsa_core.launch.emulator_choice import BUILTIN_EMULATORS
 from umsa_core.marp_list import PAGE_SIZE, MarpList, append_page, dump_stored, next_window, parse_stored
 from umsa_core.media_files import art_file_name, media_kind, read_text
 from umsa_core.music.kinds import KIND_SID, KIND_SPC

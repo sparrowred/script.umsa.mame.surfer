@@ -8,7 +8,7 @@ start with ``-state <slot>``.
 import os
 from dataclasses import dataclass
 
-from .logging import log
+from ..logging import log
 
 STATE_EXTENSION = '.sta'
 

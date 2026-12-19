@@ -20,7 +20,7 @@ from umsa_core import ShutdownRequested, set_log
 from umsa_core.browser import browser_available
 from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
-from umsa_core.emulation import Emulation
+from umsa_core.launch.emulation import Emulation
 from umsa_core.scan.scans import Scans
 from umsa_core.settings import EmulationPaths
 from umsa_core.window_properties import SCREENSAVER_IMAGE_MODES, SCREENSAVER_MODE_NONE

@@ -6,8 +6,8 @@ media devices from the machine index.
 """
 
 
-from .logging import log
-from .swl_xml import find_hash_file, load_software
+from ..logging import log
+from ..swl_xml import find_hash_file, load_software
 
 
 class MissingXmlData(Exception):

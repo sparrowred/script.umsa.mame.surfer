@@ -9,7 +9,7 @@ It imports no ``xbmc*`` module.
 from dataclasses import dataclass, field
 
 from umsa_core import SharedSettings
-from umsa_core.rom_cache import CacheLayout
+from umsa_core.launch.rom_cache import CacheLayout
 from umsa_core.settings import VGM_BACKEND_MAME, EmulationPaths
 from umsa_core.vgm_header import MAX_PLAYBACK_SECONDS
 

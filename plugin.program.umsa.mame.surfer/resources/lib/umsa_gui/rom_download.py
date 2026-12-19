@@ -3,7 +3,7 @@
 A start that finds no file of its set offers the download instead of the
 "ROM not found" error; a MAME start whose set is there but whose parent,
 BIOS or device sets are missing offers them too. The archives go into the
-ROM cache (Core ``umsa_core.rom_links`` / ``rom_download``), a notification
+ROM cache (Core ``umsa_core.launch.rom_links`` / ``rom_download``), a notification
 tells when they are there, and the user starts again. One download per set
 at a time.
 """
@@ -19,8 +19,8 @@ from typing import Callable
 import xbmc
 import xbmcgui
 from umsa_core.abort import ShutdownRequested
-from umsa_core.rom_download import download_all
-from umsa_core.rom_links import load_rom_links
+from umsa_core.launch.rom_download import download_all
+from umsa_core.launch.rom_links import load_rom_links
 
 from . import error_notify
 from . import strings as S

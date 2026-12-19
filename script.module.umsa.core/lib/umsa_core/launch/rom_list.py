@@ -2,7 +2,7 @@
 
 Step one of the ROM export: every line is resolved (set name in brackets,
 series, search) and the result is written as a tab-separated review list the
-user edits; :func:`read_review` reads it back for :mod:`umsa_core.rom_export`.
+user edits; :func:`read_review` reads it back for :mod:`umsa_core.launch.rom_export`.
 Only the software list ``mame`` (arcade) is used; the key of an entry is the
 name of the parent set, never a database id.
 """

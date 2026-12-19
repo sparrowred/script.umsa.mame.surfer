@@ -20,25 +20,25 @@ from umsa_core import process as process_module
 
 # Some names below are re-exported for callers that import them from here.
 from umsa_core.abort import ShutdownRequested, resolve_wait
-from umsa_core.chd_extractor import (
+from umsa_core.launch.chd_extractor import (
     CHDExtractionCancelled,  # noqa: F401
     CHDExtractionError,  # noqa: F401
     extract_chd,
 )
-from umsa_core.emurun import EmuRun
-from umsa_core.launch_preparer import LaunchPreparer
+from umsa_core.launch.emurun import EmuRun
+from umsa_core.launch.preparer import LaunchPreparer
+from umsa_core.launch.rom_extractor import extract_rom
+from umsa_core.launch.rom_finder import (
+    find_nonmame_roms,
+    find_roms,
+    use_cached_archive,
+)
 from umsa_core.mame_ini import load_mame_options
 from umsa_core.process import (
     LAUNCH_FAILED,
     LAUNCH_PERMISSION_DENIED,
     LAUNCH_PROGRAM_MISSING,
     LAUNCH_WORKING_DIR_MISSING,
-)
-from umsa_core.rom_extractor import extract_rom
-from umsa_core.rom_finder import (
-    find_nonmame_roms,
-    find_roms,
-    use_cached_archive,
 )
 
 

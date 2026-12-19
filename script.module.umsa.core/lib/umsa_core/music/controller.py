@@ -18,7 +18,8 @@ from typing import Any, Callable
 from zipfile import BadZipFile
 
 from umsa_core import calculate_playback_plan, parse_vgm_header
-from umsa_core.emurun import EmuRun
+from umsa_core.launch.emurun import EmuRun
+from umsa_core.launch.rom_finder import find_roms
 from umsa_core.logging import log
 from umsa_core.mame_ini import load_mame_options
 from umsa_core.music.db import random_sid_batch
@@ -40,7 +41,6 @@ from umsa_core.music.sid import load_random_sid, relative_sid_path
 from umsa_core.music.spc import prepare_spc_set
 from umsa_core.music.vgm_zip import load_vgm_zip_set
 from umsa_core.music_lists import VGMPLAY_LIST
-from umsa_core.rom_finder import find_roms
 from umsa_core.settings import VGM_BACKEND_MAME, resolve_mame_exe, resolve_mame_setup
 from umsa_core.vgm_header import format_vgm_title, track_member
 from umsa_core.window_properties import (

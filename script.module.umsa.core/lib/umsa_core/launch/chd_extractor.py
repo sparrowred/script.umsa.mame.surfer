@@ -13,8 +13,8 @@ import subprocess
 
 from umsa_core import log
 
-from . import process as process_module
-from .abort import ShutdownRequested, resolve_wait
+from .. import process as process_module
+from ..abort import ShutdownRequested, resolve_wait
 from .rom_cache import staged_dir
 
 CHD_PROCESS_STOP_TIMEOUT = 2

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from .logging import log
+from ..logging import log
 
 SCOPE_SET, SCOPE_SWL, SCOPE_SOURCE = 'set', 'swl', 'source'
 

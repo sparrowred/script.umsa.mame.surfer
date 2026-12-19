@@ -18,10 +18,10 @@ from typing import Any, Callable
 import xbmc
 import xbmcgui
 from umsa_core import ShutdownRequested
-from umsa_core.emulator_choice import RETROPLAYER_EMULATOR
-from umsa_core.emurun import new_emurun
-from umsa_core.rom_cache import CacheCopyCancelled
-from umsa_core.rom_finder import NONMAME
+from umsa_core.launch.emulator_choice import RETROPLAYER_EMULATOR
+from umsa_core.launch.emurun import new_emurun
+from umsa_core.launch.rom_cache import CacheCopyCancelled
+from umsa_core.launch.rom_finder import NONMAME
 from umsa_gui import error_notify
 from umsa_gui import strings as S
 from umsa_gui.strings import tr

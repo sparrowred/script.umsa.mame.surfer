@@ -21,8 +21,8 @@ from umsa_core import (
 )
 from umsa_core.dat_parser import DRIVER_WIP, INFO_WIP_LABELS, split_info_text
 from umsa_core.game_labels import split_gamename
+from umsa_core.launch.rom_finder import NONMAME
 from umsa_core.media_files import MEDIA_KINDS, art_file_name, is_sid, media_kind
-from umsa_core.rom_finder import NONMAME
 
 from . import dat_layout, error_notify, menu, optional_plugins
 from . import strings as S

@@ -11,8 +11,8 @@ from dataclasses import dataclass
 
 import xbmc
 import xbmcaddon
-from umsa_core import emulator_choice
-from umsa_core.emulator_choice import SCOPE_SET, SCOPE_SOURCE, SCOPE_SWL
+from umsa_core.launch import emulator_choice
+from umsa_core.launch.emulator_choice import SCOPE_SET, SCOPE_SOURCE, SCOPE_SWL
 
 from . import error_notify
 from . import strings as S

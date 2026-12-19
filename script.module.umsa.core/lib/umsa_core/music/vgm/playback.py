@@ -16,7 +16,7 @@ from time import monotonic
 from typing import Any
 
 from umsa_core import log
-from umsa_core.emurun import EmuRun
+from umsa_core.launch.emurun import EmuRun
 from umsa_core.music.vgm.lua_socket import VgmSocketServer
 from umsa_core.music.vgm.player import VgmPlayer
 from umsa_core.process import launch_popen

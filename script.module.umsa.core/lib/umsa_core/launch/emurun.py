@@ -7,8 +7,8 @@ from dataclasses import dataclass, field
 from typing import Any
 from uuid import uuid4
 
-from .logging import log
-from .swl_xml import find_hash_file, load_software
+from ..logging import log
+from ..swl_xml import find_hash_file, load_software
 
 
 @dataclass
