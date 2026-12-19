@@ -76,6 +76,29 @@ def _filter_sql(filter_join, filter_where):
     return ""
 
 
+def _twin_only_substring(words_variants, gamename) -> bool:
+    """Return whether a word of the term only matches through its twin as a substring.
+
+    The original word may match anywhere (search as you type), its
+    Roman/Arabic twin only as a whole word: for ``rocky 2``, ``Rocky II``
+    stays and ``Rocky Hiiro`` goes (``ii`` inside ``Hiiro``).
+    """
+
+    folded = gamename.casefold()
+    tokens = None
+    for options in words_variants:
+        twin = _TWINS.get(options[0])
+        if twin is None or twin not in options[1:2]:
+            continue
+        if any(option in folded for option in options if option != twin):
+            continue
+        if tokens is None:
+            tokens = tokenize(gamename)
+        if twin not in tokens:
+            return True
+    return False
+
+
 def _rank(words, variants, name):
     """Return ``(rank, word count)`` of a set name; rank 0 is best.
 
@@ -136,23 +159,19 @@ class SoftwareSearch:
         filter_params = list(filter_where_params) if filter_sql else []
         variants = [_base_variants(word) for word in words]
 
-        candidates = self._word_scan(connection, variants, filter_sql, filter_params)
-        squashed = "".join(words)
-        if (len(squashed) >= 3
-                and len(self._software_ids(candidates)) < MAX_RESULTS):
-            candidates.update(self._squashed_scan(
-                connection, squashed, filter_sql, filter_params))
+        candidates = self._scan(
+            connection, variants, words, filter_sql, filter_params)
         fuzzy = False
         if not candidates:
             if (filter_sql and not fuzzy_in_filter
-                    and self._word_scan(connection, variants, "", [])):
+                    and self._scan(connection, variants, words, "", [])):
                 log("UMSA search: the filter hides every hit", level='debug')
                 return SearchResult([], 0)
             fuzzy_variants = self._fuzzy_variants(connection, words, variants)
             if fuzzy_variants is None:
                 return SearchResult([], 0)
             variants = fuzzy_variants
-            candidates = self._word_scan(
+            candidates = self._word_candidates(
                 connection, variants, filter_sql, filter_params)
             if not candidates:
                 return SearchResult([], 0)
@@ -173,6 +192,25 @@ class SoftwareSearch:
             return {row['id']: dict(row) for row in cursor.fetchall()}
         finally:
             cursor.close()
+
+    def _scan(self, connection, variants, words, filter_sql, filter_params):
+        """Return the candidates of the word scan and, below the limit, the squashed scan."""
+
+        candidates = self._word_candidates(
+            connection, variants, filter_sql, filter_params)
+        squashed = "".join(words)
+        if (len(squashed) >= 3
+                and len(self._software_ids(candidates)) < MAX_RESULTS):
+            candidates.update(self._squashed_scan(
+                connection, squashed, filter_sql, filter_params))
+        return candidates
+
+    def _word_candidates(self, connection, variants, filter_sql, filter_params):
+        """Return the word scan without the sets that match only a twin as a substring."""
+
+        candidates = self._word_scan(connection, variants, filter_sql, filter_params)
+        return {set_id: row for set_id, row in candidates.items()
+                if not _twin_only_substring(variants, row['gamename'])}
 
     def _word_scan(self, connection, variants, filter_sql, filter_params):
         """Return the sets that contain every word (one of its variants)."""
