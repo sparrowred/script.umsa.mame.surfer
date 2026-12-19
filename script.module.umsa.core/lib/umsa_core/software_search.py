@@ -68,9 +68,9 @@ def _base_variants(word):
 
 
 def _filter_sql(filter_join, filter_where):
-    """Return the filter condition, or ``''`` when join or where is empty."""
+    """Return the filter condition, or ``''`` without a where clause (``filter_join`` may be empty)."""
 
-    if filter_join and filter_where:
+    if filter_where:
         return "sets.id IN (SELECT sets.id FROM sets {} WHERE {})".format(
             " ".join(filter_join), " AND ".join(filter_where))
     return ""

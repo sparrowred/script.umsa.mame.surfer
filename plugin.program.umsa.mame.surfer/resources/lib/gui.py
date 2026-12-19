@@ -107,7 +107,6 @@ from umsa_gui.constants import (
     TEXTLIST_KEY_STATUS,
     TEXTLIST_KEY_XML_INFO,
 )
-from umsa_gui.filter_ui import empty_filter_lists
 from umsa_gui.gamelist import GamelistSettle
 from umsa_gui.optional_plugins import youtube_available
 from umsa_gui.paths import ADDON_PATH
@@ -456,7 +455,8 @@ class UMSA(xbmcgui.WindowXML):
 
         # filters are loaded from status.db after the database is open and the
         # one-time legacy import has run (the migration runs at DBMod open)
-        self.filters.filter_lists = empty_filter_lists()
+        # no filter until the stored one is loaded: an empty list would hide everything
+        self.filters.filter_lists = {}
         self.filters.act_filter = DEFAULT_FILTER_NAME
 
         # scans write through their own connections; created before the

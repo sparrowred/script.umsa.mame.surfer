@@ -148,12 +148,6 @@ def _is_dirty(ctx):
         for key in {*current, *saved})
 
 
-def empty_filter_lists():
-    """Return a fresh filter dict with all five categories empty."""
-
-    return {key: [] for key in FILTER_CATEGORY_KEYS}
-
-
 def update_filter_status(ctx):
     """Apply the shown selection and show the count of filtered items."""
 

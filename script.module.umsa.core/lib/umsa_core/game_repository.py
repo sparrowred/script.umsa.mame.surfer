@@ -13,6 +13,7 @@ from urllib.request import pathname2url
 
 from .dat_parser import split_text_lines
 from .data_paths import CoreDataPaths
+from .default_filter import filter_entry_names
 from .logging import log
 from .music_lists import SPCSETS_LIST, VGMPLAY_LIST
 from .sqlite import connect_sqlite_readonly, require_row_connection
@@ -395,6 +396,10 @@ class GameRepository:
             return [dict(row) for row in cursor.fetchall()]
         finally:
             cursor.close()
+
+    def filter_entry_names(self) -> dict:
+        """Return every filter entry by category (:func:`umsa_core.default_filter.filter_entry_names`)."""
+        return filter_entry_names(self._conn)
 
     def has_software(self) -> bool:
         """Return whether umsa.db holds any software with a set.
@@ -924,9 +929,9 @@ def sid_set_ids(db_path, filter_join=(), filter_where=(), filter_params=()):
     connection = _open_sid_connection(db_path, "sid_set_ids")
     if connection is None:
         return set()
-    join = " ".join(filter_join) if filter_join and filter_where else ""
-    where = f" AND {' AND '.join(filter_where)}" if join else ""
-    params = list(filter_params) if join else []
+    join = " ".join(filter_join) if filter_where else ""
+    where = f" AND {' AND '.join(filter_where)}" if filter_where else ""
+    params = list(filter_params) if filter_where else []
     try:
         statement = (f"SELECT DISTINCT art.id FROM art.art_set art "
                      f"JOIN sets ON sets.id = art.id {join} "
@@ -990,9 +995,9 @@ def spc_set_ids(db_path, filter_join=(), filter_where=(), filter_params=()):
     except sqlite3.Error as error:
         log(f"UMSA database spc_set_ids: open failed: {error}", level='warning')
         return set()
-    join = " ".join(filter_join) if filter_join and filter_where else ""
-    where = f" AND {' AND '.join(filter_where)}" if join else ""
-    params = [SPCSETS_LIST] + (list(filter_params) if join else [])
+    join = " ".join(filter_join) if filter_where else ""
+    where = f" AND {' AND '.join(filter_where)}" if filter_where else ""
+    params = [SPCSETS_LIST] + (list(filter_params) if filter_where else [])
     try:
         statement = (f"SELECT DISTINCT sets.id FROM sets {join} "
                      f"WHERE sets.swllink_id IN (SELECT id FROM swl WHERE name = ?){where}")

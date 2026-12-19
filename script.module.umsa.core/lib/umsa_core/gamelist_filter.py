@@ -98,89 +98,91 @@ def _fetch_scalar(cursor: sqlite3.Cursor) -> int:
     return cursor.fetchone()[0]
 
 
-def define_filter(connection: sqlite3.Connection, filter_lists: dict):
-    """Build the filter clauses for ``filter_lists``.
+# Filter categories: (public category names, column of sets, umsa.db table).
+# Game and Machine Categories share one column: every category id has one flag,
+# so their union is one exact condition.
+_FILTER_COLUMNS = (
+    (('Softwarelists',), 'sets.swllink_id', 'swl'),
+    (('Game Categories', 'Machine Categories'), 'sets.classification_id', 'category'),
+    (('Players',), 'sets.nplayers_id', 'nplayers'),
+    (('Years',), 'sets.year_id', 'year'),
+)
+# Condition of a category with no active entry: no set passes.
+NOTHING_PASSES = '0'
 
-    Returns ``(state, display_string)``: ``state`` carries the
-    ``filter_join``/``filter_where``/``filter_where_params`` clauses,
-    ``display_string`` the ``"count (percent%)"`` label. A category with every
-    value selected adds no join.
+
+def _category_condition(cursor, column, table, active_ids):
+    """Return ``(sql, params)`` of one category, ``None`` when every entry is active.
+
+    Binds the smaller side: ``IN`` the active ids or ``NOT IN`` the inactive
+    ones; :data:`NOTHING_PASSES` without an active id. Ids unknown to
+    ``table`` are ignored.
     """
 
-    filter_join = []
+    cursor.execute(f"SELECT id FROM {table} ORDER BY id")
+    all_ids = [str(row[0]) for row in cursor.fetchall()]
+    wanted = set(active_ids)
+    active = [entry_id for entry_id in all_ids if entry_id in wanted]
+    inactive = [entry_id for entry_id in all_ids if entry_id not in wanted]
+    if not inactive:
+        return None
+    if not active:
+        return NOTHING_PASSES, []
+    if len(active) <= len(inactive):
+        return f"{column} IN ({_placeholders(active)})", active
+    return f"{column} NOT IN ({_placeholders(inactive)})", inactive
+
+
+def define_filter(connection: sqlite3.Connection, filter_lists: dict | None):
+    """Build the filter clauses for ``filter_lists``.
+
+    ``filter_lists`` maps a public category name to its active ids: only
+    sets whose entry is active pass, an empty list lets nothing of that
+    category pass. A category missing from the dict (or ``None`` for the
+    whole filter) is not filtered. Returns ``(state, display_string)``:
+    ``state`` carries the ``filter_where``/``filter_where_params`` clauses
+    on the columns of ``sets`` (``filter_join`` stays empty),
+    ``display_string`` the ``"count (percent%)"`` label.
+    """
+
+    filter_lists = filter_lists or {}
     filter_where = []
     filter_where_params = []
     cursor = connection.cursor()
     try:
-        if filter_lists.get('Softwarelists'):
-            cursor.execute("SELECT COUNT(id) FROM swl")
-            swl_count = _fetch_scalar(cursor)
-            if swl_count > len(filter_lists['Softwarelists']):
-                filter_join.append("JOIN swl ON swl.id = sets.swllink_id")
-                filter_where.append(
-                    "swl.id IN ({})".format(_placeholders(filter_lists['Softwarelists'])))
-                filter_where_params.extend(filter_lists['Softwarelists'])
-            else:
-                log("UMSA datbase define_filter: all swls, no filter used", level='debug')
-        if ((filter_lists.get('Game Categories')) or
-                (filter_lists.get('Machine Categories'))):
-            cursor.execute("SELECT COUNT(id) FROM category")
-            cat_count = _fetch_scalar(cursor)
-            cat_ids = (filter_lists.get('Game Categories', []) +
-                       filter_lists.get('Machine Categories', []))
-            log(f"UMSA database: filter categories {cat_count}, {len(cat_ids)}",
-                level='debug')
-            if cat_count > len(cat_ids):
-                filter_join.append(
-                    "JOIN category ON category.id = sets.classification_id")
-                filter_where.append(f"category.id IN ({_placeholders(cat_ids)})")
-                filter_where_params.extend(cat_ids)
-            else:
-                log("UMSA database: define_filter: all categories, no filter used",
+        for categories, column, table in _FILTER_COLUMNS:
+            if not any(category in filter_lists for category in categories):
+                continue
+            active = [entry_id for category in categories
+                      for entry_id in (filter_lists.get(category) or [])]
+            condition = _category_condition(cursor, column, table, active)
+            if condition is None:
+                log(f"UMSA database: define_filter: all of {table} active, no condition",
                     level='debug')
-        if filter_lists.get('Players'):
-            cursor.execute("SELECT COUNT(id) FROM nplayers")
-            players_count = _fetch_scalar(cursor)
-            log(f"UMSA database: filter players {players_count}, "
-                f"{len(filter_lists['Players'])}", level='debug')
-            if players_count > len(filter_lists['Players']):
-                filter_join.append("JOIN nplayers ON nplayers.id = sets.nplayers_id")
-                filter_where.append("nplayers.id IN ({})".format(
-                    _placeholders(filter_lists['Players'])))
-                filter_where_params.extend(filter_lists['Players'])
-            else:
-                log("UMSA database: define_filter: all players, no filter used",
-                    level='debug')
-        if filter_lists.get('Years'):
-            cursor.execute("SELECT COUNT(id) FROM year")
-            year_count = _fetch_scalar(cursor)
-            if year_count > len(filter_lists['Years']):
-                filter_join.append("JOIN year ON year.id = sets.year_id")
-                filter_where.append(
-                    "year.id IN ({})".format(_placeholders(filter_lists['Years'])))
-                filter_where_params.extend(filter_lists['Years'])
-            else:
-                log("UMSA database: define_filter: all years, no filter used",
-                    level='debug')
-        filter_where_clause = ''
-        count_params = []
-        if filter_join and filter_where:
-            filter_where_clause = \
-                "WHERE sets.id IN (SELECT sets.id FROM sets {} WHERE {})".format(
-                    " ".join(filter_join), " AND ".join(filter_where))
-            count_params = list(filter_where_params)
-        select_statement = f"SELECT COUNT (DISTINCT software.id) \
-            FROM sets JOIN software ON software.id = sets.softwarelink_id {filter_where_clause}"
-        cursor.execute(select_statement, count_params)
-        count = _fetch_scalar(cursor)
+                continue
+            filter_where.append(condition[0])
+            filter_where_params.extend(condition[1])
         cursor.execute("SELECT COUNT (software.id) FROM software")
         all_count = _fetch_scalar(cursor)
+        if NOTHING_PASSES in filter_where:
+            count = 0
+        elif filter_where:
+            cursor.execute(
+                "SELECT COUNT (DISTINCT sets.softwarelink_id) FROM sets "
+                f"WHERE {' AND '.join(filter_where)}", filter_where_params)
+            count = _fetch_scalar(cursor)
+        else:
+            cursor.execute(
+                "SELECT COUNT (DISTINCT software.id) FROM sets "
+                "JOIN software ON software.id = sets.softwarelink_id")
+            count = _fetch_scalar(cursor)
         percent = round(count / float(all_count) * 100) if all_count > 0 else 0
     finally:
         cursor.close()
 
+    log(f"UMSA database: define_filter: {len(filter_where)} conditions, "
+        f"{len(filter_where_params)} parameters", level='debug')
     state = GamelistFilter(
-        filter_join=tuple(filter_join),
         filter_where=tuple(filter_where),
         filter_where_params=tuple(filter_where_params),
     )
@@ -378,7 +380,7 @@ def _execute_complete(connection, state, set_id, software_id, prevnext):
 
     time_start = time.time()
     order, keys = _order_of(state)
-    filtered = bool(state.use_filter and state.filter_join and state.filter_where)
+    filtered = bool(state.use_filter and state.filter_where)
     cursor = connection.cursor()
     try:
         boundary = _fetch_boundary(cursor, set_id, software_id)
@@ -416,7 +418,7 @@ def _execute_complete(connection, state, set_id, software_id, prevnext):
     return slist, pos, result_count
 
 
-def execute_statement(connection: sqlite3.Connection, state: GamelistFilter,  # noqa: C901, PLR0912, PLR0915 - one branch per filter category
+def execute_statement(connection: sqlite3.Connection, state: GamelistFilter,  # noqa: PLR0912, PLR0915 - selector, filter and retry paths in one query
                       set_id=None, software_id=None, prevnext=None):
     """Run one game list query for ``state``; return ``(slist, pos, result_count)``.
 
@@ -440,46 +442,27 @@ def execute_statement(connection: sqlite3.Connection, state: GamelistFilter,  # 
     result_count = 0
     where = ""
     where_params = []
-    filter_join = ""
-    filter_where = ""
     filter_join_list = list(state.filter_join)
-    filter_where_list = list(state.filter_where)
+    filter_join = " ".join(filter_join_list)
+    filter_where = " AND ".join(state.filter_where)
     filter_where_params = list(state.filter_where_params)
     state_where_params = list(state.where_params)
-    if filter_join_list and filter_where_list:
-        filter_join = " ".join(filter_join_list)
-        filter_where = " AND ".join(filter_where_list)
-    s_join, s_where = '', ''
+    filter_on = bool(state.use_filter and filter_where)
     filters_applied = False
-    if state.use_filter and state.where:
-        if state.join and state.join not in filter_join_list:
-            s_join = f"{state.join} {filter_join}"
-        elif filter_join:
-            s_join = filter_join
-        if state.where and filter_where:
-            s_where = f"{state.where} AND {filter_where}"
-            s_where_params = state_where_params + filter_where_params
-        elif state.where:
-            s_where = state.where
-            s_where_params = state_where_params
-        elif filter_where:
-            s_where = filter_where
-            s_where_params = filter_where_params
-        else:
-            s_where_params = []
-        if s_join and s_where:
-            where = f"sets.id IN (SELECT sets.id FROM sets {s_join} WHERE {s_where})"
-            where_params = s_where_params
-            filters_applied = bool(filter_where)
-        # Only for source.
-        elif state.where:
-            where = state.where
-            where_params = state_where_params
-    elif state.use_filter:
-        if filter_join and filter_where:
-            where = f"sets.id IN (SELECT sets.id FROM sets {filter_join} WHERE {filter_where})"
-            where_params = filter_where_params
-            filters_applied = True
+    if filter_on and state.where:
+        s_join = filter_join if state.join in filter_join_list else f"{state.join} {filter_join}"
+        where = (f"sets.id IN (SELECT sets.id FROM sets {s_join} "
+                 f"WHERE {state.where} AND {filter_where})")
+        where_params = state_where_params + filter_where_params
+        filters_applied = True
+    elif filter_on:
+        where = f"sets.id IN (SELECT sets.id FROM sets {filter_join} WHERE {filter_where})"
+        where_params = filter_where_params
+        filters_applied = True
+    elif state.where and state.use_filter and not state.join:
+        # a selector on the columns of sets (source) needs no subquery
+        where = state.where
+        where_params = state_where_params
     elif state.where:
         where = f"sets.id IN (SELECT sets.id FROM sets {state.join} WHERE {state.where})"
         where_params = state_where_params
@@ -799,7 +782,7 @@ class Gamelist:
         sets.
         """
 
-        if self.use_filter and self.filter_join and self.filter_where:
+        if self.use_filter and self.filter_where:
             ids = self._random_candidates(True)
             if ids:
                 return random.choice(ids)

@@ -1,5 +1,5 @@
 {
-  "_comment": "Default filter created on the first start. Per category: every entry of the umsa.db table except the excluded names (by name, so it survives id changes). Categories not listed stay empty (unfiltered).",
+  "_comment": "Default filter created on the first start. Active entries pass, inactive ones are hidden. Per category: every entry of the umsa.db table is active except the excluded names (by name, so it survives id changes); exclude_all makes every entry inactive. A category not listed is all active.",
   "Softwarelists": {
     "exclude": []
   },
@@ -110,5 +110,14 @@
       "Tabletop / Shanghai * Mature *",
       "Tabletop / Shougi"
     ]
+  },
+  "Machine Categories": {
+    "exclude_all": true
+  },
+  "Years": {
+    "exclude": []
+  },
+  "Players": {
+    "exclude": []
   }
 }

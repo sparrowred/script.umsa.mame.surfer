@@ -1,10 +1,12 @@
 """Default filter that is created on the first start and can be reset.
 
 ``default_filter.json`` lists excluded names per category (names stay valid
-across umsa.db versions). Softwarelists of collections without a configured
+across umsa.db versions) or excludes a whole category (``exclude_all``: the
+machine categories). Softwarelists of collections without a configured
 folder are left out too. ``default`` cannot be deleted by the user, so a
 missing one is recreated; the marker ``default_filter_seeded`` in
-``status_meta`` is still set on the first run.
+``status_meta`` is still set on the first run. Entries a new umsa.db adds are
+inactive in every filter; :func:`new_filter_entries` names them.
 """
 
 import json
@@ -14,6 +16,8 @@ from .logging import log
 
 DEFAULT_FILTER_NAME = "default"
 DEFAULT_FILTER_SEEDED_KEY = "default_filter_seeded"
+# Set once the stored filters mean "active entries pass" in every category.
+FILTER_ACTIVE_ONLY_KEY = "filter_active_only"
 DEFAULT_FILTER_SPEC_PATH = Path(__file__).with_name("default_filter.json")
 
 # Public filter category -> (umsa.db table, extra predicate).
@@ -24,6 +28,46 @@ _CATEGORY_TABLES = {
     "Years": ("year", ""),
     "Players": ("nplayers", ""),
 }
+
+
+# Column the filter dialog shows per category (default ``name``).
+_LABEL_COLUMNS = {"Softwarelists": "description"}
+
+
+def filter_entry_names(connection):
+    """Return ``{public category: {name: label}}`` of every filter entry of a umsa.db.
+
+    ``label`` is what the filter dialog shows (the description of a
+    softwarelist). Names stay valid across umsa.db versions, ids may not.
+    """
+
+    entries = {}
+    cursor = connection.cursor()
+    try:
+        for category, (table, predicate) in _CATEGORY_TABLES.items():
+            label = _LABEL_COLUMNS.get(category, "name")
+            cursor.execute(f"SELECT name, {label} FROM {table} {predicate}")
+            entries[category] = {str(row[0]): str(row[1] or row[0])
+                                 for row in cursor.fetchall()}
+    finally:
+        cursor.close()
+    return entries
+
+
+def new_filter_entries(before, after):
+    """Return ``{public category: [label, ...]}`` of the entries of ``after`` missing in ``before``.
+
+    Both are :func:`filter_entry_names` results; categories without a new
+    entry are left out, labels are sorted case-insensitively.
+    """
+
+    new = {}
+    for category, entries in after.items():
+        known = before.get(category, {})
+        labels = [label for name, label in entries.items() if name not in known]
+        if labels:
+            new[category] = sorted(labels, key=str.casefold)
+    return new
 
 
 def nonmame_exclusions(nonmame):
@@ -50,11 +94,12 @@ def load_default_filter_spec(path=DEFAULT_FILTER_SPEC_PATH):
 
 
 def resolve_default_filter(connection, spec, nonmame=None):
-    """Return ``{public category: [id strings]}`` for the umsa.db of ``connection``.
+    """Return ``{public category: [active id strings]}`` for the umsa.db of ``connection``.
 
-    Each category named in ``spec`` selects all rows of its table except the
-    excluded names; the other categories stay empty (unfiltered). With
-    ``nonmame``, softwarelists of collections without a folder are excluded.
+    Every category selects all rows of its table except the names its
+    ``spec`` entry excludes; ``"exclude_all": true`` selects none. A category
+    missing from ``spec`` is all active. With ``nonmame``, softwarelists of
+    collections without a folder are excluded.
     """
 
     swl_excluded = nonmame_exclusions(nonmame)
@@ -64,12 +109,11 @@ def resolve_default_filter(connection, spec, nonmame=None):
     try:
         for category, (table, predicate) in _CATEGORY_TABLES.items():
             entry = spec.get(category)
-            if not isinstance(entry, dict):
-                continue
+            entry = entry if isinstance(entry, dict) else {}
             excluded = {str(name) for name in entry.get("exclude", [])}
             cursor.execute(f"SELECT id, name FROM {table} {predicate} ORDER BY id")
             rows = cursor.fetchall()
-            filter_lists[category] = [
+            filter_lists[category] = [] if entry.get("exclude_all") else [
                 str(row[0]) for row in rows
                 if str(row[1]) not in excluded
                 and not (category == "Softwarelists" and swl_excluded(str(row[1])))
@@ -84,6 +128,46 @@ def resolve_default_filter(connection, spec, nonmame=None):
     return filter_lists
 
 
+def _all_ids(cursor, category):
+    table, predicate = _CATEGORY_TABLES[category]
+    cursor.execute(f"SELECT id FROM {table} {predicate} ORDER BY id")
+    return [str(row[0]) for row in cursor.fetchall()]
+
+
+def migrate_filter_semantics(history, connection):
+    """Convert the stored filters once to "only active entries pass"; return whether it ran now.
+
+    Before, an empty Softwarelists, Years or Players list and two empty
+    category lists meant "unfiltered"; they get every id of the umsa.db of
+    ``connection``. An empty Machine Categories list beside selected game
+    categories already hid the machines and stays. Marked by
+    :data:`FILTER_ACTIVE_ONLY_KEY` in ``status_meta``; a run cut short is
+    repeated safely.
+    """
+
+    if history.get_meta(FILTER_ACTIVE_ONLY_KEY):
+        return False
+    cursor = connection.cursor()
+    try:
+        for name in history.list_filter_names():
+            lists = history.load_filter_selections(name)
+            empty = [category for category in ("Softwarelists", "Years", "Players")
+                     if not lists.get(category)]
+            if not lists.get("Game Categories") and not lists.get("Machine Categories"):
+                empty += ["Game Categories", "Machine Categories"]
+            if not empty:
+                continue
+            for category in empty:
+                lists[category] = _all_ids(cursor, category)
+            history.save_filter_selections(name, lists)
+            log(f"UMSA default filter: filter {name!r}: {', '.join(empty)} set to all",
+                level="info")
+    finally:
+        cursor.close()
+    history.set_meta(FILTER_ACTIVE_ONLY_KEY, "1")
+    return True
+
+
 def ensure_default_filter(history, connection, nonmame, reset=False):
     """Create the default filter when it is missing; never raises.
 
@@ -91,13 +175,16 @@ def ensure_default_filter(history, connection, nonmame, reset=False):
     the ``umsa.db`` connection and ``nonmame`` the configured folders of the
     other collections. With ``reset`` the filter is always rewritten from the
     spec. Returns ``True`` when the filter was written now; an existing
-    ``default`` filter is otherwise kept.
+    ``default`` filter is otherwise kept. The first call converts the stored
+    filters (:func:`migrate_filter_semantics`) and rewrites ``default``.
     """
 
     try:
         repository = history
         created = False
-        if reset or DEFAULT_FILTER_NAME not in repository.list_filter_names():
+        migrated = migrate_filter_semantics(repository, connection)
+        if (reset or migrated
+                or DEFAULT_FILTER_NAME not in repository.list_filter_names()):
             # Collections without a folder in the settings start inactive.
             filter_lists = resolve_default_filter(
                 connection, load_default_filter_spec(), nonmame)

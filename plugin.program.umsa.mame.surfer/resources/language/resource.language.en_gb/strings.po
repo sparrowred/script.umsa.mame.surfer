@@ -1952,3 +1952,11 @@ msgstr ""
 msgctxt "#32831"
 msgid "Downloading {0} missing parent/BIOS file(s) into the ROM cache"
 msgstr ""
+
+msgctxt "#32832"
+msgid "New filter entries"
+msgstr ""
+
+msgctxt "#32833"
+msgid "The new UMSA database has entries that were not there before. They are inactive in every filter: activate them in the filter dialog to see their software."
+msgstr ""

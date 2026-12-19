@@ -11,13 +11,14 @@ import xbmc
 import xbmcgui
 from umsa_core import ShutdownRequested
 from umsa_core.database import DBMod
+from umsa_core.default_filter import new_filter_entries
 from umsa_core.scan_progress import run_scan_with_progress
 from umsa_core.umsa_db_download import (
     UmsaDbDownloadError,
     download_and_update_umsa_db,
 )
 
-from . import error_notify
+from . import error_notify, filter_ui
 from . import strings as S
 from .strings import tr
 
@@ -82,6 +83,34 @@ class ScanCtx:
 UPDATE_SCANS = {1: 'dat', 2: 'art', 3: 'exo', 4: 'gb64'}
 
 
+def _filter_entries(ctx):
+    """Return the filter entries of the open umsa.db, ``None`` without one or on an error."""
+
+    if not ctx.services.ggdb:
+        return None
+    try:
+        return ctx.services.ggdb.games.filter_entry_names()
+    except Exception as error:  # noqa: BLE001 - only the report of new entries is lost
+        xbmc.log(f"UMSA gui: update: could not read the filter entries: {error}",
+                 xbmc.LOGWARNING)
+        return None
+
+
+def _show_new_filter_entries(ctx, before):
+    """Show the filter entries the new umsa.db added; nothing without any or without ``before``."""
+
+    after = _filter_entries(ctx) if before is not None else None
+    new = new_filter_entries(before, after) if after is not None else {}
+    if not new:
+        return
+    xbmc.log(f"UMSA gui: update: new filter entries {new}", xbmc.LOGINFO)
+    lines = [tr(S.DB_NEW_FILTER_ENTRIES_HINT)]
+    for category, labels in new.items():
+        lines.append(f"[CR][B]{filter_ui.category_label(category)}[/B]")
+        lines.extend(labels)
+    ctx.services.dialog.textviewer(tr(S.DB_NEW_FILTER_ENTRIES_TITLE), "[CR]".join(lines))
+
+
 def update_database(ctx):
     """Download umsa.db again; refused while a scan runs (it uses umsa.db)."""
 
@@ -124,6 +153,7 @@ def update(ctx, what, core_data_paths):  # noqa: C901, PLR0915 - one branch per 
 
         progress_dialog = xbmcgui.DialogProgress()
         progress_dialog.create(tr(S.DB_UPDATING), tr(S.DB_DOWNLOADING))
+        before = _filter_entries(ctx)
         # close db before update (keep status.db open for the re-connect)
         try:
             if ctx.services.ggdb:
@@ -189,6 +219,7 @@ def update(ctx, what, core_data_paths):  # noqa: C901, PLR0915 - one branch per 
             return False
 
         progress_dialog.close()
+        _show_new_filter_entries(ctx, before)
         return True
 
     elif what in ('dat', 'exo', 'gb64', 'art'):
