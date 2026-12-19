@@ -11,13 +11,13 @@ from threading import Event, Thread
 
 from umsa_core import log
 from umsa_core import process as process_module
+from umsa_core.music.vgm.lua_socket import _parse_vgmplay_port, parse_lua_level
 from umsa_core.vgm_header import (
     FADE_OUT_SECONDS,
     MAX_PLAYBACK_SECONDS,
     format_vgm_status,
     mame_seconds_to_run,
 )
-from umsa_core.vgm_socket import _parse_vgmplay_port, parse_lua_level
 
 # Music info countdown: refresh interval and bounded join on stop (seconds).
 VGM_INFO_TICK_SECONDS = 1.0

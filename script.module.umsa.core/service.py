@@ -22,7 +22,7 @@ from umsa_core import set_log  # noqa: E402
 from umsa_core.music import MusicSession, ProcessMusicBackend  # noqa: E402
 from umsa_core.music.controller import MusicController, vgm_playback_settings  # noqa: E402
 from umsa_core.music.process_player import MusicProcessPlayer, sidplay_command, spcplay_command  # noqa: E402
-from umsa_core.vgm_playback import VgmPlayback  # noqa: E402
+from umsa_core.music.vgm.playback import VgmPlayback  # noqa: E402
 from umsa_core_kodi import (  # noqa: E402
     MUSIC_SETTINGS_CHANGED,
     KodiMusicBackend,

@@ -17,10 +17,10 @@ from typing import Any
 
 from umsa_core import log
 from umsa_core.emurun import EmuRun
+from umsa_core.music.vgm.lua_socket import VgmSocketServer
+from umsa_core.music.vgm.player import VgmPlayer
 from umsa_core.process import launch_popen
 from umsa_core.vgm_header import MAX_PLAYBACK_SECONDS
-from umsa_core.vgm_player import VgmPlayer
-from umsa_core.vgm_socket import VgmSocketServer
 
 # stop_vgm(): seconds the VGM workers get to end after the stop request, and
 # after the kill that follows when they did not.

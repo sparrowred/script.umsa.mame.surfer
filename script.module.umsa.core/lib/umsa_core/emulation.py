@@ -1,6 +1,6 @@
 """Emulator launches (:class:`Emulation`).
 
-VGM playback belongs to :class:`~umsa_core.vgm_playback.VgmPlayback`, which the
+VGM playback belongs to :class:`~umsa_core.music.vgm.playback.VgmPlayback`, which the
 music service owns.
 """
 
