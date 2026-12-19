@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import random
+import threading
 from dataclasses import dataclass
 from typing import Protocol
 
@@ -34,6 +35,8 @@ SPC_MEMBER_TRIES = 4
 LISTING_MEMO_MAX = 64
 # member lists of archives, per run; key (path, size, mtime_ns) of the archive
 _listing_memo: dict = {}
+# Listing and ``os.stat`` stay outside it: two threads may list one archive at once.
+_listing_lock = threading.Lock()
 
 
 @dataclass(frozen=True)
@@ -406,7 +409,8 @@ def _list_members(archive, settings, wait, reader):
     """Return the ``.spc`` members of ``archive``: the reader first, then an archive program.
 
     A found list is remembered for the run, keyed by path, size and
-    modification time of the archive.
+    modification time of the archive. The memo is shared by the prefetch and
+    the advance thread; its lock is never held while listing.
     """
 
     try:
@@ -414,7 +418,8 @@ def _list_members(archive, settings, wait, reader):
     except OSError:
         return None
     key = (os.path.abspath(archive), stat.st_size, stat.st_mtime_ns)
-    members = _listing_memo.get(key)
+    with _listing_lock:
+        members = _listing_memo.get(key)
     if members is not None:
         return members
     members = list_rsn_members(archive, reader)
@@ -422,9 +427,10 @@ def _list_members(archive, settings, wait, reader):
         candidates = archiver_candidates(settings.archiver_exe)
         members = list_rsn(archive, candidates, wait=wait) if candidates else None
     if members is not None:
-        if len(_listing_memo) >= LISTING_MEMO_MAX:
-            _listing_memo.pop(next(iter(_listing_memo)))
-        _listing_memo[key] = members
+        with _listing_lock:
+            if key not in _listing_memo and len(_listing_memo) >= LISTING_MEMO_MAX:
+                _listing_memo.pop(next(iter(_listing_memo)))
+            _listing_memo[key] = members
     return members
 
 

@@ -15,7 +15,7 @@ import sys
 import threading
 from dataclasses import dataclass, field
 from typing import Any, Callable
-from zipfile import BadZipFile
+from zipfile import BadZipFile, ZipFile
 
 from umsa_core import calculate_playback_plan, parse_vgm_header
 from umsa_core.launch.emurun import EmuRun
@@ -169,6 +169,25 @@ def _spawn_thread(target, *args):
     """Run ``target(*args)`` in a daemon thread."""
 
     threading.Thread(target=target, args=args, name="umsa-music-command", daemon=True).start()
+
+
+def _single_vgm_member(archive, request):
+    """Return the member of the zip ``archive`` that a single ``play_tunes`` request names.
+
+    That is ``request['member']``, else the member at the 1-based ``tune``.
+
+    Raises:
+        LookupError: ``tune`` is out of range.
+        BadZipFile, OSError: The zip cannot be read.
+    """
+
+    if request['member']:
+        return request['member']
+    with ZipFile(archive) as zipped:
+        members = zipped.namelist()
+    if not 0 < request['tune'] <= len(members):
+        raise LookupError(f"track {request['tune']} in {request['name']}")
+    return members[request['tune'] - 1]
 
 
 def _plan_of(value):
@@ -612,6 +631,9 @@ class MusicController:
     def _open_tunes(self, request):
         """Return ``(collection, tune)`` of a ``play_tunes`` request; may read and unpack files.
 
+        A single (non-album) VGM tune extracts only its member; an album
+        loads the whole zip.
+
         Raises:
             LookupError: The SID, the set or the track is not found.
         """
@@ -635,7 +657,8 @@ class MusicController:
                 raise LookupError(f"{request['name']}.zip")
             collection = load_vgm_zip_set(
                 request['set_id'], request['name'], request['gamename'], archive,
-                self._archive_cache(), settings.vgm_max_duration)
+                self._archive_cache(), settings.vgm_max_duration,
+                member=None if request['album'] else _single_vgm_member(archive, request))
         tune = request['tune']
         if request['member']:
             if request['member'] not in collection.members:
