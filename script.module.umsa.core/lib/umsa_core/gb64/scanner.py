@@ -20,12 +20,18 @@ from collections import Counter
 from contextlib import contextmanager
 from datetime import datetime
 
-from .artwork import root_key_for_path
-from .artwork_repository import ArtworkRepository, create_artwork_tables
-from .dat_repository import DatRepository, create_dat_tables
-from .gb64_artwork import scan_gb64_artwork
-from .gb64_media import MediaResult, SidReport, scan_gb64_media
-from .gb64_names import (
+from ..artwork import root_key_for_path
+from ..artwork_repository import ArtworkRepository, create_artwork_tables
+from ..dat_repository import DatRepository, create_dat_tables
+from ..logging import log
+from ..scan_coordinator import ScanBusyError, ScanLockContext, scan_coordinator
+from ..scan_inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, probe_root
+from ..scan_log import ScanLog
+from ..scan_units import delete_other_roots
+from ..sqlite import connect_sqlite, connect_sqlite_readonly
+from .artwork import scan_gb64_artwork
+from .media import MediaResult, SidReport, scan_gb64_media
+from .names import (
     DAT_FILE,  # noqa: F401 - the frontend imports it from here
     GAMES_DIR,
     MATCH_NAME,
@@ -37,14 +43,8 @@ from .gb64_names import (
     normalize_ref,
     unique_id,
 )
-from .gb64_parser import entry_text, parse_version_nfo
-from .gb64_sources import games_inventory, read_nfo
-from .logging import log
-from .scan_coordinator import ScanBusyError, ScanLockContext, scan_coordinator
-from .scan_inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, probe_root
-from .scan_log import ScanLog
-from .scan_units import delete_other_roots
-from .sqlite import connect_sqlite, connect_sqlite_readonly
+from .parser import entry_text, parse_version_nfo
+from .sources import games_inventory, read_nfo
 
 # Archives written per transaction: one commit per archive costs three fsyncs
 # and invalidates the screensaver's candidate cache.

@@ -13,8 +13,13 @@ from dataclasses import dataclass
 
 from umsa_core.artwork import copies_media, local_media_path, resolve_artwork_path
 from umsa_core.dat_repository import read_sid_lengths
-from umsa_core.gb64_names import C64MUSIC_DIR
-from umsa_core.sid_tunes import format_sid_title, read_sid_header, tune_of_url, tune_url
+from umsa_core.sid_tunes import (
+    C64MUSIC_DIR,
+    format_sid_title,
+    read_sid_header,
+    tune_of_url,
+    tune_url,
+)
 
 
 @dataclass(frozen=True)

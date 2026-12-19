@@ -12,7 +12,10 @@ from __future__ import annotations
 import posixpath
 from dataclasses import dataclass, field
 
-from .gb64_names import (
+from ..logging import log
+from ..scan_inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE
+from ..scan_units import PhaseResult, UnitWriter
+from .names import (
     COVER_DIR,
     SCREENSHOT_DIR,
     SOURCE,
@@ -20,10 +23,7 @@ from .gb64_names import (
     is_back_cover,
     title_sibling,
 )
-from .gb64_sources import cover_inventory, screenshot_inventory
-from .logging import log
-from .scan_inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE
-from .scan_units import PhaseResult, UnitWriter
+from .sources import cover_inventory, screenshot_inventory
 
 LABEL = "UMSA gb64 artwork"
 SCREENSHOT_UNIT = SCREENSHOT_DIR
@@ -232,7 +232,7 @@ def scan_gb64_artwork(root, games, index, art_repo, root_key, report,
     Args:
         root: The GameBase64 folder.
         games: ``{set id: gb64_game row}`` after the metadata phase.
-        index: The :class:`~umsa_core.gb64_names.Gb64Index` of the sets, with
+        index: The :class:`~umsa_core.gb64.names.Gb64Index` of the sets, with
             the keys of ``games`` (``with_games``).
         art_repo: The artwork repository.
         root_key: Root key of ``root``.

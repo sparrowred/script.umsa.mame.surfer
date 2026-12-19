@@ -10,8 +10,9 @@ from __future__ import annotations
 import os
 from zipfile import ZipFile
 
-from .gb64_names import (
-    C64MUSIC_DIR,
+from ..scan_inventory import Inventory, walk_inventory
+from ..sid_tunes import C64MUSIC_DIR, SongLengths, parse_songlengths
+from .names import (
     COVER_DIR,
     EXTRAS_DIR,
     GAMES_DIR,
@@ -19,8 +20,6 @@ from .gb64_names import (
     SCREENSHOT_DIR,
     SONGLENGTHS,
 )
-from .scan_inventory import Inventory, walk_inventory
-from .sid_tunes import SongLengths, parse_songlengths
 
 NFO_TAIL_BYTES = 8192
 _LABEL = "UMSA gb64 sources"

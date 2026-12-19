@@ -14,6 +14,8 @@ _LENGTH = re.compile(r"^(\d+):(\d{1,2})(?:\.(\d+))?$")
 _MARKER = re.compile(r"\(.*\)$")
 _PATH_LINE = "; /"
 
+# The HVSC folder (GameBase64 ships it beside the games).
+C64MUSIC_DIR = "C64Music"
 HEADER_BYTES = 0x7C
 TRACK_EXT = ".sid_adecstrm"
 _MAGICS = ("PSID", "RSID")

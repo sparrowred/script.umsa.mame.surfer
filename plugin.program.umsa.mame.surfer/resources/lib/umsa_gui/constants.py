@@ -8,7 +8,7 @@ documentation; every other constant is used by a frontend module.
 # DAT labels, defined once in Core by the parsers that write them
 from umsa_core import dat_parser as _dat
 from umsa_core.exodos_parser import DAT_FILE as _DAT_EXODOS
-from umsa_core.gb64_scanner import DAT_FILE as _DAT_GB64
+from umsa_core.gb64.scanner import DAT_FILE as _DAT_GB64
 
 # Action codes of Kodi (guilib/Key.h)
 # ParentDir, PreviousMenu, NavBack

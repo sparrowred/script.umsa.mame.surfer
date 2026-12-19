@@ -10,7 +10,7 @@ import re
 from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 
-from .logging import log
+from ..logging import log
 
 SOURCE = "gb64"
 SWL_PREFIX = "gb64_"
@@ -20,11 +20,10 @@ SCREENSHOT_DIR = "Screenshots"
 EXTRAS_DIR = "Extras"
 COVER_DIR = (EXTRAS_DIR, "Cover")
 NFO_MEMBER = "VERSION.NFO"
-C64MUSIC_DIR = "C64Music"
 SONGLENGTHS = ("DOCUMENTS/Songlengths.md5", "DOCUMENTS/Songlengths.txt")
 
 # Extras folder -> artwork type of its files. Cover is scanned with the
-# screenshots (gb64_artwork), the others by gb64_media.
+# screenshots (gb64.artwork), the others by gb64.media.
 EXTRAS_TYPES = {
     "Cover": "covers",
     "Docs": "manuals",

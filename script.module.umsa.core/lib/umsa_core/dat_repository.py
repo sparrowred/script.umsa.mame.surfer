@@ -13,7 +13,7 @@ from collections.abc import Iterable
 
 from .dat_parser import DRIVER_WIP
 from .data_paths import CoreDataPaths
-from .gb64_names import DAT_FILE
+from .gb64.names import DAT_FILE
 from .logging import log
 from .scan_coordinator import scan_coordinator
 from .sid_tunes import format_lengths, split_lengths

@@ -17,8 +17,12 @@ from collections import Counter
 from dataclasses import dataclass, field
 from zipfile import BadZipFile
 
-from .gb64_names import (
-    C64MUSIC_DIR,
+from ..logging import log
+from ..media_files import media_kind
+from ..scan_inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, STATE_MISSING
+from ..scan_units import PhaseResult, UnitWriter
+from ..sid_tunes import C64MUSIC_DIR
+from .names import (
     COVER_DIR,
     EXTRAS_DIR,
     EXTRAS_TYPES,
@@ -27,16 +31,12 @@ from .gb64_names import (
     candidate_line,
     normalize_ref,
 )
-from .gb64_sources import (
+from .sources import (
     extras_inventory,
     list_names,
     read_songlengths,
     zip_members,
 )
-from .logging import log
-from .media_files import media_kind
-from .scan_inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, STATE_MISSING
-from .scan_units import PhaseResult, UnitWriter
 
 LABEL = "UMSA gb64 media"
 SID_UNIT = C64MUSIC_DIR
@@ -462,7 +462,7 @@ def scan_gb64_media(root, index, games, art_repo, dat_repo, root_key, report,
 
     Args:
         root: The GameBase64 folder.
-        index: The :class:`~umsa_core.gb64_names.Gb64Index` with the keys of
+        index: The :class:`~umsa_core.gb64.names.Gb64Index` with the keys of
             ``games``.
         games: ``{set id: gb64_game row}`` after the metadata phase.
         art_repo: The artwork repository.
