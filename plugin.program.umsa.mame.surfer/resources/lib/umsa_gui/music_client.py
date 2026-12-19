@@ -37,14 +37,14 @@ def _vgm_playable(settings):
     """Return whether MAME, a VGM player or the GME add-on can play VGMs."""
 
     return bool(settings.mame_exe or settings.vgmplay_exe
-                or optional_plugins.vgm_addon_selected(settings))
+                or optional_plugins.music_players(settings).vgm_addon())
 
 
 def any_kind_playable(settings):
     """Return whether a player for any format exists, without a database query."""
 
-    return bool(_vgm_playable(settings) or optional_plugins.sid_playable(settings)
-                or optional_plugins.spc_playable(settings))
+    players = optional_plugins.music_players(settings)
+    return bool(_vgm_playable(settings) or players.sid_playable() or players.spc_playable())
 
 
 def available_kinds(settings):
@@ -53,13 +53,13 @@ def available_kinds(settings):
     A SID needs a player and one SID row in the database.
     """
 
+    players = optional_plugins.music_players(settings)
     kinds = []
     if _vgm_playable(settings):
         kinds.append(KIND_VGM)
-    if (optional_plugins.sid_playable(settings)
-            and random_sid_batch(settings.settings_folder, limit=1)):
+    if players.sid_playable() and random_sid_batch(settings.settings_folder, limit=1):
         kinds.append(KIND_SID)
-    if optional_plugins.spc_playable(settings):
+    if players.spc_playable():
         kinds.append(KIND_SPC)
     return tuple(kinds)
 

@@ -92,6 +92,7 @@ S_FAVORITE_FAILED = 30433
 S_SEE_LOG = 30434
 S_EMULATOR_RUNNING = 30435
 S_MUSIC_STARTING = 30436
+S_MUSIC_FAVORITES = 30437
 
 _FAVORITE_HEADINGS = {KIND_VGM: S_VGM_FAVORITES, KIND_SID: S_SID_FAVORITES,
                       KIND_SPC: S_SPC_FAVORITES}
@@ -100,7 +101,6 @@ _FAVORITE_MESSAGES = {NOTICE_FAVORITE_ADDED: S_FAVORITE_ADDED,
                       NOTICE_FAVORITE_EXISTS: S_FAVORITE_EXISTS}
 # event -> (heading, message, xbmcgui icon name, milliseconds)
 _MUSIC_NOTICES = {
-    NOTICE_NO_FAVORITES: (S_VGM_FAVORITES, S_NO_FAVORITES, "NOTIFICATION_INFO", 3000),
     NOTICE_NOTHING_FOUND: (S_MUSIC_FAILED, S_NOTHING_FOUND, "NOTIFICATION_ERROR", 6000),
     NOTICE_FAVORITE_FAILED: (S_FAVORITE_FAILED, S_SEE_LOG, "NOTIFICATION_ERROR", 6000),
     NOTICE_EMULATOR_RUNNING: (S_MUSIC_FAILED, S_EMULATOR_RUNNING, "NOTIFICATION_WARNING", 4000),
@@ -531,8 +531,7 @@ class KodiMusicBackend:
 def rar_vfs_available() -> bool:
     """Return whether Kodi's RAR VFS (``vfs.rar``) is installed and enabled; checked at call time."""
 
-    return bool(xbmc.getCondVisibility(
-        f"System.HasAddon({VFSRAR_ADDON_ID}) + System.AddonIsEnabled({VFSRAR_ADDON_ID})"))
+    return _addon_enabled(VFSRAR_ADDON_ID)
 
 
 def _rar_url(archive: str) -> str:
@@ -765,9 +764,10 @@ def notify_music(event: str, **data) -> None:
     if event == NOTICE_STARTING:
         publish_vgm_info(_tr(S_MUSIC_STARTING))
         return
-    if event in _FAVORITE_MESSAGES:
-        heading = _FAVORITE_HEADINGS.get(data.get("kind"), S_VGM_FAVORITES)
-        notice = (heading, _FAVORITE_MESSAGES[event], "NOTIFICATION_INFO", 3000)
+    if event in _FAVORITE_MESSAGES or event == NOTICE_NO_FAVORITES:
+        heading = _FAVORITE_HEADINGS.get(data.get("kind"), S_MUSIC_FAVORITES)
+        message = _FAVORITE_MESSAGES.get(event, S_NO_FAVORITES)
+        notice = (heading, message, "NOTIFICATION_INFO", 3000)
     else:
         notice = _MUSIC_NOTICES.get(event)
     if notice is None:
@@ -822,6 +822,7 @@ class KodiMusicPlayers:
 
     def __init__(self, settings: Callable[[], object]):
         self._settings = settings
+        self._missing_gme_logged = False
 
     def sid_playable(self) -> bool:
         return bool(self._settings().sidplay_exe) or _addon_enabled(SIDPLAY_ADDON_ID)
@@ -834,11 +835,21 @@ class KodiMusicPlayers:
         return not self._settings().spcplay_exe and _addon_enabled(SNESAPU_ADDON_ID)
 
     def vgm_addon(self) -> bool:
-        """Return whether the GME add-on plays the VGMs instead of MAME."""
+        """Return whether the GME add-on plays the VGMs instead of MAME.
+
+        A chosen but missing add-on is logged once per instance and leaves
+        MAME selected.
+        """
 
         settings = self._settings()
         if settings.vgm_backend == VGM_BACKEND_ADDON:
-            return _addon_enabled(GME_ADDON_ID)
+            if _addon_enabled(GME_ADDON_ID):
+                return True
+            if not self._missing_gme_logged:
+                self._missing_gme_logged = True
+                log(f"UMSA kodi: VGM backend is {GME_ADDON_ID}, but it is not installed: MAME plays",
+                    level='info')
+            return False
         if settings.vgmplay_exe or settings.mame_exe:
             return False
         return _addon_enabled(GME_ADDON_ID)

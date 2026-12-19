@@ -199,7 +199,7 @@ def create_artworklist(ctx):
     """Fill the left and right artwork lists; also sum up play count and time played."""
 
     has_media = False
-    sidplay = optional_plugins.sid_playable(ctx.settings)
+    sidplay = optional_plugins.music_players(ctx.settings).sid_playable()
     ctx.software.panel_snap = None
     snap_of_actset = False
     actset_id = (ctx.software.actset or {}).get('id')

@@ -132,7 +132,8 @@ class MusicPlaylist:
 
     It reports through callbacks: ``show_info(text)`` and ``hide_info()``
     publish and clear the music info, ``notice(event, **data)`` tells
-    ``NOTICE_STARTING``, ``NOTICE_NO_FAVORITES`` and the ``NOTICE_FAVORITE_*``
+    ``NOTICE_STARTING``, ``NOTICE_NO_FAVORITES`` (with ``kind`` when the
+    playlist had exactly one format) and the ``NOTICE_FAVORITE_*``
     events of ``umsa_core.music.favorites`` (with ``kind``, ``title``,
     ``set_id`` and the favourite key: ``member``, or ``path`` and ``tune`` of
     a SID), ``error(reason, error=None)`` tells ``NOTICE_NOTHING_FOUND`` and
@@ -968,9 +969,10 @@ class MusicPlaylist:
                 return
             self._active = False
             self._kind = None
+            kinds = self._menu_kinds or ()
             self._clear_playlist_locked()
         self._hide_info()
-        self._notify_nothing()
+        self._notify_nothing(kinds)
 
     def _clear_playlist_locked(self):
         """Drop the main-menu queue and the title prepared ahead; the caller holds ``_lock``."""
@@ -990,11 +992,18 @@ class MusicPlaylist:
 
         return any(source.failed for source in self._sources.values())
 
-    def _notify_nothing(self):
-        """Tell the user that nothing could be played (or that there are no favourites)."""
+    def _notify_nothing(self, kinds):
+        """Tell the user that nothing could be played (or that there are no favourites).
+
+        ``kinds`` are the formats of the playlist that just failed; the
+        no-favourites notice carries ``kind`` when there was exactly one.
+        """
 
         if self._menu_favorites and not self._gave_up():
-            self._notice(NOTICE_NO_FAVORITES)
+            if len(kinds) == 1:
+                self._notice(NOTICE_NO_FAVORITES, kind=kinds[0])
+            else:
+                self._notice(NOTICE_NO_FAVORITES)
             return
         self._error(NOTICE_NOTHING_FOUND)
 

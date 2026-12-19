@@ -279,7 +279,7 @@ def _add_media_files(ctx, video, manual, music, extras):
     """
 
     groups = {'video': video, 'manual': manual, 'audio': music, 'extra': extras}
-    sidplay = optional_plugins.sid_playable(ctx.settings)
+    sidplay = optional_plugins.music_players(ctx.settings).sid_playable()
     for machine in ctx.software.info:
         for set_info in machine:
             for art in set_info.get('media', ()):
@@ -375,7 +375,7 @@ def choose_media(ctx):
         # show the title, keep the short set name as id for playback
         for title, vgmitem in _sorted_titles(ctx.software.vgms, ctx.software.vgm_titles):
             music.append({'name': title, 'id': "vgm::" + vgmitem, 'year': '', 'maker': ''})
-    if ctx.software.spcs and optional_plugins.spc_playable(ctx.settings):
+    if ctx.software.spcs and optional_plugins.music_players(ctx.settings).spc_playable():
         for title, spcitem in _sorted_titles(ctx.software.spcs, ctx.software.spc_titles):
             music.append({'name': tr(S.SPC_ENTRY, title), 'id': f"{ENTRY_SPC}::{spcitem}",
                         'year': '', 'maker': ''})
@@ -550,10 +550,10 @@ def music_sets(ctx):
     if software.vgms:
         for title, name in _sorted_titles(software.vgms, software.vgm_titles):
             sets.append(MusicSet(KIND_VGM, name, title))
-    if software.spcs and optional_plugins.spc_playable(ctx.settings):
+    if software.spcs and optional_plugins.music_players(ctx.settings).spc_playable():
         for title, name in _sorted_titles(software.spcs, software.spc_titles):
             sets.append(MusicSet(KIND_SPC, name, title))
-    if optional_plugins.sid_playable(ctx.settings):
+    if optional_plugins.music_players(ctx.settings).sid_playable():
         for machine in software.info:
             for set_info in machine:
                 for art in set_info.get('media', ()):

@@ -632,5 +632,9 @@ msgid "An emulator is running"
 msgstr ""
 
 msgctxt "#30436"
-msgid "Starting random VGM..."
+msgid "Starting random music..."
+msgstr ""
+
+msgctxt "#30437"
+msgid "Music favourites"
 msgstr ""

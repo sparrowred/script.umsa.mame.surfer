@@ -412,7 +412,7 @@ def _play_vgm_track(ctx, set_name, track, album=False):
         FileNotFoundError: The zip of the set is missing.
     """
 
-    if optional_plugins.vgm_addon_selected(ctx.settings):
+    if optional_plugins.music_players(ctx.settings).vgm_addon():
         vgm_addon_playback.play_vgm_track_addon(ctx.vgm_addon, set_name, track, album=album)
         return
     if album:
