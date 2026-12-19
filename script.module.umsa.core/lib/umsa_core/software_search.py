@@ -13,7 +13,7 @@ import re
 import time
 from dataclasses import dataclass, field
 
-from .game_labels import split_gamename
+from .game_labels import searchable_name
 from .logging import log
 
 MAX_RESULTS = 100
@@ -83,7 +83,7 @@ def _rank(words, variants, name):
     5 substring.
     """
 
-    name_words = tokenize(split_gamename(name)[0])
+    name_words = tokenize(searchable_name(name))
     joined = " ".join(name_words)
     phrase = " ".join(words)
     squashed_name = joined.replace(" ", "")

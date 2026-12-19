@@ -11,6 +11,7 @@ import sqlite3
 
 from .dat_parser import split_text_lines
 from .default_filter import filter_entry_names
+from .game_labels import split_gamename
 from .sqlite import require_row_connection
 
 # Ids per ``IN (...)`` statement, below the 999-variable limit of older SQLite.
@@ -517,7 +518,7 @@ class GameRepository:
         try:
             cursor.execute(
                 "SELECT DISTINCT "
-                "   s.id, s.name, s.gamename, s.detail, s.source, "
+                "   s.id, s.name, s.gamename, s.source, "
                 "   y.name as year, m.name as maker, ss.status, ss.filtr, "
                 "   c.name as category, s.display_type "
                 "FROM "
@@ -542,7 +543,7 @@ class GameRepository:
                         'name'     : db_result['gamename'],
                         'label2'   : db_result['gamename'],
                         'setname'  : db_result['name'],
-                        'detail'   : db_result['detail'],
+                        'detail'   : split_gamename(db_result['gamename'])[1],
                         'fullname' : db_result['gamename'],
                         'status'   : db_result['status'],
                         'filter'   : db_result['filtr'],
@@ -626,7 +627,7 @@ class GameRepository:
         try:
             cursor.execute(
                 "SELECT "
-                "   sets.id, sets.name, sets.gamename, sets.detail, sets.source, "
+                "   sets.id, sets.name, sets.gamename, sets.source, "
                 "   year.name as year, maker.name as maker, swl.name as swl, swl.system_abbr, swl.system_id, "
                 "   swl.description as swl_description, "
                 "   sets.display_type, sets.display_rotation, "

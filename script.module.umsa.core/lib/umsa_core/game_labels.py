@@ -2,30 +2,117 @@
 
 from __future__ import annotations
 
+import re
 import time
-from re import findall, search
+
+# MAME and software-list descriptions are "Title (region, release) [dump info]":
+# the title may continue after a group ("AST (Atari Super Turbo) for XC12"),
+# and the version of the program stands in the title or in a group.
+_OPENERS = {'(': ')', '[': ']'}
+# Stand-in for the token ][ while the name is cleaned.
+_APPLE = '\x00'
+
+# A version is a standalone token: v1.01, V2.0, v6.1D, v4.39rc, v1, Ver 3.30,
+# Version 1.0. A capital V without a dot is a title ("Twin Turbo V8") and stays.
+_VERSION = re.compile(
+    r'(?<![\w.])(?:'
+    r'[vV]\d+\.\d+(?:\.\d+)*[A-Za-z]{0,3}'
+    r'|v\d+[a-z]?'
+    r'|(?:[Vv]er\.?|[Vv]ersion)\s?\d+(?:\.\d+)*[A-Za-z]{0,3}'
+    r')(?![\w.])')
 
 
-def split_gamename(complete_name):
-    """Return ``(gamename, detail)`` of a MAME description.
+def _groups(text: str) -> tuple[str, list[str]]:
+    """Return ``(text outside the groups, group contents)``.
 
-    ``detail`` joins the parenthesised parts, led by a ``vX.Y`` version of
-    the name.
+    Groups are ``( ... )`` and ``[ ... ]``. A group inside a group, of either
+    kind, is part of the outer group's text; an opener that is never closed
+    runs to the end of the text; a closer without an open group is plain
+    text. Each outer group is replaced by a space in the outside text. The
+    token ``][`` outside a group is kept as one character (the Apple ][
+    names).
     """
 
-    gamename, detail, details = '', '', []
-    for name, detail in findall(r'(.*?) (\([^(]*?\))', complete_name):
-        gamename += name.strip()
-        details.append(detail[1:-1])
-    detail = ', '.join(details)
-    if not gamename:
-        gamename = complete_name
+    outside: list[str] = []
+    parts: list[str] = []
+    opener = closer = ''
+    depth = start = 0
+    index = 0
+    while index < len(text):
+        char = text[index]
+        if closer:
+            if char == opener:
+                depth += 1
+            elif char == closer:
+                depth -= 1
+                if depth == 0:
+                    parts.append(text[start:index])
+                    outside.append(' ')
+                    closer = ''
+        elif char in _OPENERS:
+            opener, closer = char, _OPENERS[char]
+            depth, start = 1, index + 1
+        elif text.startswith('][', index):
+            outside.append(_APPLE)
+            index += 1
+        else:
+            outside.append(char)
+        index += 1
+    if closer:
+        parts.append(text[start:])
+        outside.append(' ')
+    return ''.join(outside), parts
 
-    version = search(r'([vV]\d+\.\d+)', gamename)
-    if version:
-        detail = f'{version.group()} {detail}' if detail else version.group()
 
-    return gamename, detail
+def _clean(text: str) -> str:
+    """Return ``text`` with white space collapsed and stray separators cut off the ends."""
+
+    text = re.sub(r'\s+', ' ', text)
+    text = re.sub(r' ([,;:])', r'\1', text)
+    return text.strip(' -,').rstrip(' -,)]').strip(' -,')
+
+
+def _parse(complete_name: str) -> tuple[str, list[str], list[str]]:
+    """Return ``(name, versions, parts)`` of a description.
+
+    The name is never empty for a non-empty description: if the versions
+    would leave nothing, they stay in the name; if even that is empty, the
+    stripped description is the name and has no parts.
+    """
+
+    outside, parts = _groups(complete_name)
+    versions = [match.group() for match in _VERSION.finditer(outside)]
+    name = _clean(_VERSION.sub(' ', outside))
+    if not name:
+        versions = []
+        name = _clean(outside)
+    if not name:
+        return complete_name.strip() or complete_name, [], []
+    return (name.replace(_APPLE, ']['), versions,
+            [part.strip() for part in parts if part.strip()])
+
+
+def split_gamename(complete_name: str) -> tuple[str, str]:
+    """Return ``(name, detail)`` of a MAME description; never raises.
+
+    ``name`` is the text outside the ``(...)``/``[...]`` groups with the
+    versions removed, never empty for a non-empty description. ``detail``
+    joins the versions (name order) and then the group contents with
+    ``", "``.
+    """
+
+    name, versions, parts = _parse(complete_name)
+    detail = ', '.join(parts)
+    if versions:
+        detail = ' '.join(versions) + (' ' + detail if detail else '')
+    return name, detail
+
+
+def searchable_name(complete_name: str) -> str:
+    """Return the name of a description with its versions appended, for search ranking."""
+
+    name, versions, _parts = _parse(complete_name)
+    return ' '.join([name, *versions])
 
 
 def make_time_nice(timestamp, now=None):

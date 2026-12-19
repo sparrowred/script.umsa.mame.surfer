@@ -12,7 +12,7 @@ import time
 from typing import Any
 
 from .dat_parser import DRIVER_WIP, driver_lookup_keys
-from .game_labels import make_time_nice
+from .game_labels import make_time_nice, split_gamename
 from .logging import log
 from .music_lists import MUSIC_LISTS
 from .set_ranking import (
@@ -90,7 +90,6 @@ def best_machine_for_set(machines, swl_name, detail, swl_machine_id):
     if swl_name == "famicom_flop":
         best_machine = machines[1]
 
-    # The detail is NULL in umsa.db for some sets.
     detail_text = (detail or '').lower()
     for country_sorted in sorted(COUNTRIES.keys()):
         for country in COUNTRIES[country_sorted]:
@@ -131,13 +130,13 @@ def machine_alternatives(machines, machine_name, detail, swl_machine_id):
     return tuple(machine['setname'] for machine in sorted(others, key=rank))
 
 
-def _cached_alternatives(cache, machines, machine_name, set_row):
-    """Return :func:`machine_alternatives` for ``set_row``, remembered in ``cache``."""
+def _cached_alternatives(cache, machines, machine_name, set_row, detail):
+    """Return :func:`machine_alternatives` for ``set_row`` and its ``detail``, remembered in ``cache``."""
 
-    key = (set_row['swl'], machine_name, set_row['detail'], set_row['system_id'])
+    key = (set_row['swl'], machine_name, detail, set_row['system_id'])
     if key not in cache:
         cache[key] = machine_alternatives(
-            machines, machine_name, set_row['detail'], set_row['system_id'])
+            machines, machine_name, detail, set_row['system_id'])
     return cache[key]
 
 
@@ -521,6 +520,7 @@ class SoftwareDetails:
             for machine in diff_software:
 
                 set_ids.append(str(machine['id']))
+                detail = split_gamename(machine['gamename'])[1]
                 resulting_machine = ''
                 last_played = status_dict(status_rows.get(machine['id']))
 
@@ -541,7 +541,7 @@ class SoftwareDetails:
                             repo.get_machines(machine['swl'])[0])
                     best_machine = best_machine_for_set(
                         swl_machines[machine['swl']], machine['swl'],
-                        machine['detail'], machine['system_id'])
+                        detail, machine['system_id'])
                     if best_machine:
                         machine_name = best_machine['setname']
                         machine_label = best_machine['label2']
@@ -553,7 +553,7 @@ class SoftwareDetails:
                         machine_name, machine_label = (
                             machine_names[machine['system_id']])
                     alternatives = _cached_alternatives(
-                        swl_alternatives, swl_machines[machine['swl']], machine_name, machine)
+                        swl_alternatives, swl_machines[machine['swl']], machine_name, machine, detail)
                     # Driver of the machine the set runs on, else of the
                     # default system of the software list.
                     driver = best_machine.get('source') if best_machine else None
@@ -581,7 +581,7 @@ class SoftwareDetails:
                     'favorite': machine['id'] in favorites,
                     'name': machine['name'],
                     'gamename': machine['gamename'],
-                    'detail': machine['detail'],
+                    'detail': detail,
                     'source': machine['source'],
                     'driver': set_drivers[machine['id']],
                     'year': machine['year'],

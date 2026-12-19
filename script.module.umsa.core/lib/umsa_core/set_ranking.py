@@ -1,16 +1,16 @@
 """Ranking of the sets of a software and the choice of the preselected set.
 
-Region and quality come from the free text ``sets.detail`` of umsa.db, so both
-are heuristics on whole words. Sets inside a machine are ordered by
-:func:`set_rank`, the machines by :func:`machine_order_key`, and
-:func:`default_position` picks the set that opens when nothing was played.
+Region and quality come from the set detail (group texts and versions, see
+:func:`umsa_core.game_labels.split_gamename`), so both are heuristics on whole
+words. Sets inside a machine are ordered by :func:`set_rank`, the machines by
+:func:`machine_order_key`, and :func:`default_position` picks the set that opens when nothing was played.
 """
 
 from __future__ import annotations
 
 import re
 
-# Option value -> (whole-word tokens of sets.detail, fallback option).
+# Option value -> (whole-word tokens of the set detail, fallback option).
 REGIONS = {
     "USA": (("usa", "us", "america", "ntsc-u"), "World"),
     "Europe": (("europe", "euro", "eur", "pal"), "World"),
