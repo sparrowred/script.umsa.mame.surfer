@@ -32,7 +32,7 @@ from umsa_core.background_call import CallCancelled
 from umsa_core.dat_parser import DAT_HISTORY
 from umsa_core.launch.emulator_choice import BUILTIN_EMULATORS
 from umsa_core.marp_list import PAGE_SIZE, MarpList, append_page, dump_stored, next_window, parse_stored
-from umsa_core.media_files import art_file_name, media_kind, read_text
+from umsa_core.media_files import art_file_name, media_kind, read_text, text_fallback
 from umsa_core.music.kinds import KIND_SID, KIND_SPC
 from umsa_core.pdf_pages import extract_page_images
 from umsa_core.support import marp_search
@@ -467,10 +467,11 @@ def _show_media_text(ctx, art, set_info, label):
 
     roots = ctx.settings.artwork_source_roots()
     location = archive_location(art, roots) if art.get('archive_member') else None
+    fallback = text_fallback(art.get('source'))
     if location is not None:
-        text = read_text(archive=location[0], member=location[1])
+        text = read_text(archive=location[0], member=location[1], fallback=fallback)
     else:
-        text = read_text(path=resolve_artwork_path(art, set_info, roots))
+        text = read_text(path=resolve_artwork_path(art, set_info, roots), fallback=fallback)
     ctx.services.dialog.textviewer(label, text)
 
 

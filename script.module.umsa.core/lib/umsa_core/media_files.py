@@ -5,6 +5,7 @@ Kodi-free: file names, archive members and URLs in, plain text and ids out.
 
 from __future__ import annotations
 
+import codecs
 import os
 import re
 import zipfile
@@ -12,6 +13,8 @@ import zlib
 from contextlib import contextmanager
 from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlparse
+
+from .gb64.names import SOURCE as GB64_SOURCE
 
 VIDEO_EXTENSIONS = ('.mp4', '.mkv', '.avi', '.webm', '.mov')
 AUDIO_EXTENSIONS = ('.mp3', '.ogg', '.flac', '.wav', '.mp2')
@@ -21,6 +24,11 @@ SID_EXTENSIONS = ('.sid',)
 MEDIA_KINDS = ('video', 'audio', 'image', 'text', 'pdf')
 
 _HTML_EXTENSIONS = ('.htm', '.html')
+_DOS_FALLBACK = 'cp437'
+_GB64_FALLBACK = 'cp1252'
+_META_SCAN_BYTES = 2048
+_META_CHARSET = re.compile(
+    rb'<meta\b[^>]*?charset\s*=\s*["\']?\s*([A-Za-z0-9_.:-]+)', re.IGNORECASE)
 _TRUNCATED = '\n[truncated]'
 _YOUTUBE_ID = re.compile(r'^[A-Za-z0-9_-]{6,20}$')
 _YOUTUBE_HOSTS = ('youtube.com', 'www.youtube.com', 'm.youtube.com')
@@ -106,11 +114,35 @@ def _html_to_text(html: str) -> str:
     return re.sub(r'\n{3,}', '\n\n', text).strip('\n')
 
 
-def _decode(data: bytes, truncated: bool = False) -> str:
-    """Decode UTF-8 (BOM allowed), else cp437 as DOS manuals use it.
+def text_fallback(source: str | None) -> str:
+    """Return the code page of a source's texts that are not UTF-8.
+
+    ``cp1252`` for GameBase64, ``cp437`` (DOS manuals) for every other source.
+    """
+
+    return _GB64_FALLBACK if source == GB64_SOURCE else _DOS_FALLBACK
+
+
+def _declared_charset(data: bytes) -> str | None:
+    """Return the codec named by a ``<meta charset>`` in the head of HTML bytes, or ``None``."""
+
+    match = _META_CHARSET.search(data[:_META_SCAN_BYTES])
+    if match is None:
+        return None
+    try:
+        name = codecs.lookup(match.group(1).decode('ascii')).name
+    except LookupError:
+        return None
+    # UTF-8 is tried first anyway; a UTF-16/32 label cannot be right in ASCII bytes
+    return None if name.startswith('utf') else name
+
+
+def _decode(data: bytes, truncated: bool = False, fallback: str = _DOS_FALLBACK) -> str:
+    """Decode UTF-8 (BOM allowed), else ``fallback``.
 
     In ``truncated`` data an incomplete UTF-8 sequence at the very end is
-    dropped instead of switching the whole text to cp437.
+    dropped instead of switching the whole text to the fallback. Bytes the
+    fallback does not define become U+FFFD.
     """
 
     try:
@@ -122,7 +154,7 @@ def _decode(data: bytes, truncated: bool = False) -> str:
                 return data[:error.start].decode('utf-8-sig')
             except UnicodeDecodeError:
                 pass
-        return data.decode('cp437')
+        return data.decode(fallback, errors='replace')
 
 
 @contextmanager
@@ -141,10 +173,12 @@ def damaged_member_as_bad_zip(member):
 
 
 def read_text(path: str | None = None, archive: str | None = None,
-              member: str | None = None, limit: int = 1_000_000) -> str:
+              member: str | None = None, limit: int = 1_000_000,
+              fallback: str = _DOS_FALLBACK) -> str:
     """Return the text of a file or of an archive member (nothing is extracted).
 
-    UTF-8 is tried first, else cp437. Line ends become ``\\n``, a DOS ``\\x1a``
+    UTF-8 is tried first, then ``fallback``; an HTML page that declares
+    another charset in a ``<meta>`` tag uses that instead of ``fallback``. Line ends become ``\\n``, a DOS ``\\x1a``
     end mark and what follows are dropped, HTML loses its tags. Text longer
     than ``limit`` bytes is cut and ends with ``[truncated]``.
 
@@ -153,6 +187,8 @@ def read_text(path: str | None = None, archive: str | None = None,
         archive: ZIP archive that holds ``member``.
         member: Name of the member in ``archive``.
         limit: Largest number of bytes that is read and shown.
+        fallback: Codec used when the text is not UTF-8 (see
+            :func:`text_fallback`).
 
     Raises:
         ValueError: Neither ``path`` nor ``archive`` and ``member`` are given.
@@ -177,11 +213,14 @@ def read_text(path: str | None = None, archive: str | None = None,
         name = path
     truncated = len(data) > limit
     data = data[:limit]
-    text = _decode(data, truncated).replace('\r\n', '\n').replace('\r', '\n')
+    is_html = os.path.splitext(name or '')[1].lower() in _HTML_EXTENSIONS
+    if is_html:
+        fallback = _declared_charset(data) or fallback
+    text = _decode(data, truncated, fallback).replace('\r\n', '\n').replace('\r', '\n')
     end_mark = text.find('\x1a')
     if end_mark >= 0:
         text = text[:end_mark]
-    if os.path.splitext(name or '')[1].lower() in _HTML_EXTENSIONS:
+    if is_html:
         text = _html_to_text(text)
     if truncated:
         text += _TRUNCATED

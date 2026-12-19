@@ -2,8 +2,10 @@
 
 Kodi-free: copies the JPEG images of a PDF into numbered files and, with
 Pillow, converts plain Flate bitmaps to JPEG. The PDF is not rendered: text,
-vector graphics and other image codecs give no pages, which ``ManualPages``
-reports by comparing the images with the page count of the PDF.
+vector graphics and other image codecs give no pages. Where the page tree and
+the resources of every page can be read, the images are written in page order
+and ``ManualPages`` counts the pages that got an image; otherwise the images
+are written in object order and compared with the page count of the PDF.
 """
 
 from __future__ import annotations
@@ -30,6 +32,7 @@ _OBJECT = re.compile(rb'(\d+)\s+\d+\s+obj\b\s*')
 _DICT_TOKEN = re.compile(rb'<<|>>')
 _STREAM = re.compile(rb'\s*stream\r?\n')
 _REFERENCE = re.compile(rb'(\d+)\s+\d+\s+R')
+_KIDS = re.compile(rb'/Kids\s*\[([^\]]*)\]')
 _SMASK = re.compile(rb'/SMask\s+(\d+)\s+\d+\s+R')
 _FILTER = re.compile(rb'/Filter\s*(/\w+|\[[^\]]*\])')
 _COLOR_SPACE = re.compile(rb'/ColorSpace\s*(/\w+|\d+\s+\d+\s+R|\[[^\]]*\])')
@@ -45,15 +48,23 @@ class ManualPages:
 
     Attributes:
         page_count: Pages of the PDF; ``None`` when it cannot be read.
+        pages_with_image: Pages of the PDF that got at least one file (a
+            spread has two files on one page); ``None`` when the page tree
+            could not be read and the files follow the object order.
     """
 
     pages: list[str]
     page_count: int | None = None
+    pages_with_image: int | None = None
 
     @property
     def complete(self) -> bool:
         """Return whether every page of the PDF has an image."""
-        return self.page_count is None or len(self.pages) >= self.page_count
+        if self.page_count is None:
+            return True
+        if self.pages_with_image is not None:
+            return self.pages_with_image >= self.page_count
+        return len(self.pages) >= self.page_count
 
 
 @dataclass
@@ -95,23 +106,41 @@ def extract_page_images(
     pages: list[str] = []
     with open(pdf_path, 'rb') as handle, \
             mmap.mmap(handle.fileno(), 0, access=mmap.ACCESS_READ) as data:
-        images, offsets, page_count = _scan(data)
+        images, offsets, page_count, tree = _scan(data)
         masks = {number for image in images for number in _SMASK.findall(image.info)}
-        for image in images:
-            if str(image.number).encode() in masks or re.search(rb'/ImageMask\s+true', image.info):
-                continue
-            path = os.path.join(target_dir, f'{prefix}{len(pages) + 1:04d}.jpg')
-            if _write_page(data, offsets, image, path, min_bytes):
-                pages.append(path)
-    return ManualPages(pages, page_count)
+        by_page = _images_by_page(data, offsets, images, tree, page_count)
+        groups = by_page if by_page is not None else [[image] for image in images]
+        with_image = 0
+        for group in groups:
+            written = False
+            for image in group:
+                if (str(image.number).encode() in masks
+                        or re.search(rb'/ImageMask\s+true', image.info)):
+                    continue
+                path = os.path.join(target_dir, f'{prefix}{len(pages) + 1:04d}.jpg')
+                if _write_page(data, offsets, image, path, min_bytes):
+                    pages.append(path)
+                    written = True
+            with_image += written
+    return ManualPages(pages, page_count, with_image if by_page is not None else None)
+
+
+@dataclass
+class _PageTree:
+    """Page and ``/Pages`` dictionaries by object number, and the root ``/Pages`` object."""
+
+    nodes: dict[int, bytes]
+    root: int | None = None
+    root_count: int | None = None
 
 
 def _scan(data):
-    """Return the image objects, the object offsets and the page count of the PDF."""
+    """Return the image objects, the object offsets, the page count and the page tree."""
 
     images = []
     offsets = {}
     page_count = None
+    tree = _PageTree({})
     pos = 0
     while True:
         match = _OBJECT.search(data, pos)
@@ -130,6 +159,7 @@ def _scan(data):
         count = _pages_count(info)
         if count is not None:
             page_count = max(page_count or 0, count)
+        _note_tree_node(tree, number, info, count)
         stream = _STREAM.match(data, info_end)
         if stream is None:
             continue
@@ -142,7 +172,96 @@ def _scan(data):
         elif re.search(rb'/Type\s*/ObjStm\b', info):
             for count in _object_stream_counts(info, data[stream.end():stream_end]):
                 page_count = max(page_count or 0, count)
-    return images, offsets, page_count
+    return images, offsets, page_count, tree
+
+
+def _note_tree_node(tree, number, info, count):
+    """Remember ``info`` when it is a ``/Page`` or ``/Pages`` dictionary."""
+
+    if count is not None:
+        if tree.root_count is None or count > tree.root_count:
+            tree.root, tree.root_count = number, count
+        tree.nodes[number] = info
+    elif re.search(rb'/Type\s*/Page\b', info):
+        tree.nodes[number] = info
+
+
+def _images_by_page(data, offsets, images, tree, page_count):
+    """Return the image objects of every page in page order, or ``None``.
+
+    ``None`` when the page tree or the resources of a page cannot be read
+    (page dictionaries in an object stream, missing objects, a loop in
+    ``/Kids``, resources inherited from a parent) or do not add up to
+    ``page_count`` pages.
+    """
+
+    if tree.root is None or tree.root_count != page_count:
+        return None
+    order = _page_order(tree)
+    if not order or len(order) != page_count:
+        return None
+    by_number = {image.number: image for image in images}
+    result = []
+    for number in order:
+        numbers = _page_xobjects(data, offsets, tree.nodes[number])
+        if numbers is None:
+            return None
+        result.append([by_number[n] for n in dict.fromkeys(numbers) if n in by_number])
+    return result
+
+
+def _page_order(tree):
+    """Return the object numbers of the pages in reading order, or ``None`` for a broken tree."""
+
+    order = []
+    visited = set()
+    stack = [tree.root]
+    while stack:
+        number = stack.pop()
+        info = tree.nodes.get(number)
+        if info is None or number in visited:
+            return None
+        visited.add(number)
+        if _pages_count(info) is None:
+            order.append(number)
+            continue
+        kids = _KIDS.search(info)
+        if kids is None:
+            return None
+        stack.extend(reversed([int(n) for n in _REFERENCE.findall(kids.group(1))]))
+    return order
+
+
+def _dict_value(data, offsets, text, key):
+    """Return the dictionary behind ``/<key>`` in ``text`` (inline or one reference), else ``None``."""
+
+    match = re.search(rb'/' + key + rb'(?![\w])\s*', text)
+    if match is None:
+        return None
+    pos = match.end()
+    if text[pos:pos + 2] == b'<<':
+        end = _dict_end(text, pos)
+        return text[pos:end] if end >= 0 else None
+    reference = _REFERENCE.match(text, pos)
+    offset = offsets.get(int(reference.group(1))) if reference else None
+    if offset is None or data[offset:offset + 2] != b'<<':
+        return None
+    end = _dict_end(data, offset)
+    return bytes(data[offset:end]) if end >= 0 else None
+
+
+def _page_xobjects(data, offsets, info):
+    """Return the object numbers in the ``/XObject`` resources of a page, else ``None``."""
+
+    resources = _dict_value(data, offsets, info, b'Resources')
+    if resources is None:
+        return None
+    if not re.search(rb'/XObject(?![\w])', resources):
+        return []
+    xobjects = _dict_value(data, offsets, resources, b'XObject')
+    if xobjects is None:
+        return None
+    return [int(n) for n in _REFERENCE.findall(xobjects)]
 
 
 def _dict_end(data, start):
