@@ -293,9 +293,9 @@ class VgmPlayback:
         """
         port = self.vgm_socket.bound_port
         port_str = str(port) if port is not None else None
-        self.player.prepare_vgm_run(self._emurun, vgm, sec2run, intro, plan, info, port_str)
         ok = False
         try:
+            self.player.prepare_vgm_run(self._emurun, vgm, sec2run, intro, plan, info, port_str)
             ok = self._run_vgm_process()
             return ok
         except Exception as error:  # noqa: BLE001 - a worker must not die silently
@@ -323,19 +323,15 @@ class VgmPlayback:
         connected = self._accept_vgm_conn()
         if connected:
             self.player.start_info_ticker()
-        if process:
-            my_rc, timed_out = self._wait_vgm_process(process, connected)
-            log(f'UMSA Emu: MAME vgmplay returncode = {my_rc}', level='debug')
-            if timed_out:
-                return False
-            if not connected and my_rc != 0 and not self._vgm_stop.is_set():
-                log(
-                    f'UMSA Emu: MAME vgmplay failed before the Lua script '
-                    f'connected (returncode {my_rc})', level='warning')
-                return False
-        else:
-            log(f'UMSA Emu: MAME vgmplay has not returned a process: {self._start_process}',
-                level='debug')
+        my_rc, timed_out = self._wait_vgm_process(process, connected)
+        log(f'UMSA Emu: MAME vgmplay returncode = {my_rc}', level='debug')
+        if timed_out:
+            return False
+        if not connected and my_rc != 0 and not self._vgm_stop.is_set():
+            log(
+                f'UMSA Emu: MAME vgmplay failed before the Lua script '
+                f'connected (returncode {my_rc})', level='warning')
+            return False
         return True
 
     def _report_vgm_error(self, error: BaseException) -> None:
@@ -361,6 +357,9 @@ class VgmPlayback:
             if not self._start_vgm_server():
                 self.playvgm = False
                 return False
+            # Set before the worker runs: a stop right after this start must
+            # see a running playback (the worker clears it at its end).
+            self.playvgm = True
             thread = Thread(target=self.play_vgm_thread,
                 args=(vgm, sec2run, intro), kwargs={'info': info, 'plan': plan})
             try:
@@ -368,6 +367,7 @@ class VgmPlayback:
             except RuntimeError as error:
                 log(f'UMSA Emu: play vgm {vgm} - worker did not start: {error}',
                     level='warning')
+                self.playvgm = False
                 self._close_vgm_sockets()
                 return False
             self.pvgm_thread = thread

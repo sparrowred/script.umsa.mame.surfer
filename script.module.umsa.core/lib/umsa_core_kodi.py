@@ -6,6 +6,7 @@ The only module of the Core add-on that imports Kodi.
 import dataclasses
 import json
 import os
+import threading
 from typing import Callable, List, Optional, Tuple
 from urllib.parse import quote
 
@@ -417,6 +418,27 @@ def _tune_item(collection, tune: int) -> "xbmcgui.ListItem":
     return item
 
 
+# JSON-RPC id of Kodi's music playlist (``xbmc.PLAYLIST_MUSIC``).
+_MUSIC_PLAYLIST_ID = 0
+
+
+def _remove_music_playlist_item(position: int) -> bool:
+    """Remove the item at ``position`` of the music playlist; return whether Kodi did.
+
+    JSON-RPC ``Playlist.Remove`` goes through Kodi's playlist player, which
+    moves its current position along and never removes the playing item;
+    ``xbmc.PlayList.remove`` would leave the position pointing one item too far.
+    """
+
+    answer = _execute_jsonrpc(
+        "Playlist.Remove", {"playlistid": _MUSIC_PLAYLIST_ID, "position": position})
+    if answer.get("result") == "OK":
+        return True
+    log(f"UMSA kodi: music playlist item {position} not removed: {answer.get('error')}",
+        level='warning')
+    return False
+
+
 class KodiMusicBackend:
     """Play tunes of the music session through Kodi's player (for a SID: ``audiodecoder.sidplay``).
 
@@ -431,6 +453,8 @@ class KodiMusicBackend:
     def __init__(self, player: "xbmc.Player", playlist_factory: Callable[[int], "xbmc.PlayList"]):
         self._player = player
         self._playlist_factory = playlist_factory
+        # start() refills the playlist that append() extends (ticker thread).
+        self._lock = threading.Lock()
 
     def start(self, collection, tune: int, max_seconds: float, single: bool = False) -> None:
         """Fill the music playlist with every tune and play from ``tune`` on.
@@ -438,18 +462,28 @@ class KodiMusicBackend:
         With ``single`` the playlist holds only ``tune``.
         """
 
-        playlist = self._playlist_factory(xbmc.PLAYLIST_MUSIC)
-        playlist.clear()
-        numbers = [tune] if single else range(1, collection.songs + 1)
-        for number in numbers:
-            playlist.add(collection.kodi_url(number), _tune_item(collection, number))
-        self._player.play(playlist, startpos=0 if single else tune - 1)
+        with self._lock:
+            playlist = self._playlist_factory(xbmc.PLAYLIST_MUSIC)
+            playlist.clear()
+            numbers = [tune] if single else range(1, collection.songs + 1)
+            for number in numbers:
+                playlist.add(collection.kodi_url(number), _tune_item(collection, number))
+            self._player.play(playlist, startpos=0 if single else tune - 1)
 
     def append(self, collection, tune: int) -> None:
-        """Add ``tune`` to the end of the music playlist; the playing item goes on."""
+        """Add ``tune`` to the end of the music playlist; the playing item goes on.
 
-        self._playlist_factory(xbmc.PLAYLIST_MUSIC).add(
-            collection.kodi_url(tune), _tune_item(collection, tune))
+        The items before the playing one are removed first, so the playlist
+        holds only the playing and the queued tune: a skip back plays no old
+        title the session no longer knows.
+        """
+
+        with self._lock:
+            playlist = self._playlist_factory(xbmc.PLAYLIST_MUSIC)
+            for _ in range(max(0, playlist.getposition())):
+                if not _remove_music_playlist_item(0):
+                    break
+            playlist.add(collection.kodi_url(tune), _tune_item(collection, tune))
 
     def playing_tune(self, collection) -> Optional[int]:
         """Return the tune of ``collection`` that Kodi plays, ``None`` for any other file."""
@@ -683,7 +717,8 @@ def publish_music_state(state) -> None:
     """Publish a ``MusicState`` on the shared window: ``UMSA.Music.Active/Kind`` and the VGM info.
 
     The info and the Kodi-player flag go through :func:`publish_vgm_info`; an
-    empty info clears them (:func:`clear_vgm_info`).
+    empty info or an inactive state clears them (:func:`clear_vgm_info`), so a
+    late info of an ended playback does not show again.
     """
 
     window = xbmcgui.Window(SHARED_WINDOW_ID)
@@ -695,7 +730,7 @@ def publish_music_state(state) -> None:
         window.setProperty(MUSIC_KIND_PROPERTY, state.kind)
     else:
         window.clearProperty(MUSIC_KIND_PROPERTY)
-    if state.info:
+    if state.active and state.info:
         publish_vgm_info(state.info, kodi_player=state.kodi_player)
     else:
         clear_vgm_info()

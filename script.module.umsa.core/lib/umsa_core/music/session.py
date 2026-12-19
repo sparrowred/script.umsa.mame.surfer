@@ -386,12 +386,15 @@ class MusicSession:
                 continue
             remaining = (play_seconds(collection.length_of(tune), run.max_seconds)
                          - backend.elapsed())
+            info = format_vgm_status(collection.title_of(tune), remaining)
+            # The token is checked as late as possible; on_info runs outside
+            # the lock (it publishes on Kodi's window), so a stop can still
+            # come in between: the adapter drops the info of an inactive state.
             with self._lock:
                 if token != self._token:
                     return False
                 self._current = (collection, tune)
-            title = collection.title_of(tune)
-            run.on_info(format_vgm_status(title, remaining))
+            run.on_info(info)
             # right after a change of tune the time can still be the old one
             if remaining <= 0 and tune == seen:
                 if run.single and self._queued is None:
