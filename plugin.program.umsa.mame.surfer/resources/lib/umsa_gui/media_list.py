@@ -22,7 +22,7 @@ from umsa_core.artwork import (
 )
 from umsa_core.background_call import CallCancelled
 from umsa_core.dat_parser import find_recommended
-from umsa_core.exodos_artwork import SOURCE as EXODOS_SOURCE
+from umsa_core.exodos.artwork import SOURCE as EXODOS_SOURCE
 from umsa_core.game_labels import split_gamename
 from umsa_core.game_repository import parse_recommended_games
 from umsa_core.marp_list import parse_stored

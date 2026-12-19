@@ -12,14 +12,16 @@ import os
 import posixpath
 from collections import Counter
 
-from .exodos_artwork import SOURCE, PhaseResult, UnitWriter
-from .exodos_names import (
+from ..logging import log
+from ..scan_inventory import PROGRESS_EVERY
+from .artwork import SOURCE, PhaseResult, UnitWriter
+from .names import (
     BOX_FRONT_CATEGORY,
     IMAGE_EXTENSIONS,
     IMAGE_TYPES,
     TITLE_CATEGORY,
 )
-from .exodos_sources import (
+from .sources import (
     STATE_CANCELLED,
     STATE_COMPLETE,
     STATE_INCOMPLETE,
@@ -27,8 +29,6 @@ from .exodos_sources import (
     file_crc32_and_size,
     image_inventory,
 )
-from .logging import log
-from .scan_inventory import PROGRESS_EVERY
 
 
 def _category(item):
@@ -246,7 +246,7 @@ def scan_images(root, index, art_repo, root_key, report, is_cancelled):
 
     Args:
         root: The eXoDOS folder.
-        index: The :class:`~umsa_core.exodos_names.ExodosIndex`.
+        index: The :class:`~umsa_core.exodos.names.ExodosIndex`.
         art_repo: The artwork repository.
         root_key: Root key of ``root``.
         report: ``report(percent, what)`` progress callback. The image phase
@@ -254,7 +254,7 @@ def scan_images(root, index, art_repo, root_key, report, is_cancelled):
         is_cancelled: Predicate that returns ``True`` to stop.
 
     Returns:
-        The :class:`~umsa_core.exodos_artwork.PhaseResult`.
+        The :class:`~umsa_core.exodos.artwork.PhaseResult`.
     """
 
     result = PhaseResult()

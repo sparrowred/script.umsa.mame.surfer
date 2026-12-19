@@ -13,7 +13,7 @@ from .artwork_repository import create_artwork_tables
 from .artwork_scanner import ArtworkScanner
 from .dat_repository import create_dat_tables
 from .dat_scanner import DatScanner
-from .exodos_scanner import ExodosScanner
+from .exodos.scanner import ExodosScanner
 from .gb64.scanner import GB64Scanner
 from .mame_xml import scan_machine_index
 from .scan_coordinator import ScanBusyError, ScanLockContext, scan_coordinator

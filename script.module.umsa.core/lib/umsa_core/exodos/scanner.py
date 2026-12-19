@@ -15,19 +15,19 @@ import time
 from contextlib import contextmanager
 from datetime import datetime
 
-from .artwork import root_key_for_path
-from .artwork_repository import ArtworkRepository, create_artwork_tables
-from .dat_repository import DatRepository, create_dat_tables
-from .exodos_artwork import PhaseResult, delete_other_roots
-from .exodos_images import scan_images
-from .exodos_media import scan_media
-from .exodos_names import ExodosIndex
-from .exodos_parser import parse_exodos_metadata
-from .exodos_sources import STATE_CANCELLED, STATE_SKIPPED, open_metadata_xml
-from .logging import log
-from .scan_coordinator import ScanBusyError, ScanLockContext, scan_coordinator
-from .scan_log import ScanLog
-from .sqlite import connect_sqlite, connect_sqlite_readonly
+from ..artwork import root_key_for_path
+from ..artwork_repository import ArtworkRepository, create_artwork_tables
+from ..dat_repository import DatRepository, create_dat_tables
+from ..logging import log
+from ..scan_coordinator import ScanBusyError, ScanLockContext, scan_coordinator
+from ..scan_log import ScanLog
+from ..sqlite import connect_sqlite, connect_sqlite_readonly
+from .artwork import PhaseResult, delete_other_roots
+from .images import scan_images
+from .media import scan_media
+from .names import ExodosIndex
+from .parser import parse_exodos_metadata
+from .sources import STATE_CANCELLED, STATE_SKIPPED, open_metadata_xml
 
 METADATA_FILE = "MS-DOS.xml"
 METADATA_PROGRESS_END = 10

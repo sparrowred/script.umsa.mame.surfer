@@ -626,7 +626,7 @@ class DatRepository:
     def replace_exodos(self, games, source: dict) -> int:
         """Replace the eXoDOS rows, the game mapping and the source row; return the games stored.
 
-        ``games`` are objects like :class:`umsa_core.exodos_parser.ExodosGame`;
+        ``games`` are objects like :class:`umsa_core.exodos.parser.ExodosGame`;
         ``source`` holds the ``dat_source`` columns except ``origin``. The dat
         rows of origin ``exodos``, ``exodos_game`` and the ``dat_source`` row
         change in one savepoint; on failure every old row stays.

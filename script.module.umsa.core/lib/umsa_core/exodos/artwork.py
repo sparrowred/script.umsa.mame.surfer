@@ -6,8 +6,8 @@ log prefix.
 
 from __future__ import annotations
 
-from . import scan_units
-from .scan_units import PhaseResult, split_unit
+from .. import scan_units
+from ..scan_units import PhaseResult, split_unit
 
 SOURCE = "exodos"
 _LABEL = "UMSA exodos artwork"

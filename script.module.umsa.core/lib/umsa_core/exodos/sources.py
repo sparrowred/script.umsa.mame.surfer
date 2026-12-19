@@ -14,8 +14,8 @@ from functools import partial
 from typing import IO
 from zipfile import BadZipFile, ZipFile
 
-from .logging import log
-from .scan_inventory import (
+from ..logging import log
+from ..scan_inventory import (
     PROGRESS_EVERY,
     STATE_CANCELLED,
     STATE_COMPLETE,

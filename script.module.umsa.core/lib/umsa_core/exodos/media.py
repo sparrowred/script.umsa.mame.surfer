@@ -2,7 +2,7 @@
 
 One scan unit per archive (its root-relative path); the unpacked files of a game
 without an archive form the unit ``unpacked:<short name>``. The type of a file
-comes from its folder (:func:`umsa_core.exodos_names.media_type`).
+comes from its folder (:func:`umsa_core.exodos.names.media_type`).
 """
 
 from __future__ import annotations
@@ -10,9 +10,11 @@ from __future__ import annotations
 import os
 import posixpath
 
-from .exodos_artwork import SOURCE, PhaseResult, UnitWriter, split_unit
-from .exodos_names import extras_short, media_type
-from .exodos_sources import (
+from ..logging import log
+from ..scan_inventory import PROGRESS_EVERY
+from .artwork import SOURCE, PhaseResult, UnitWriter, split_unit
+from .names import extras_short, media_type
+from .sources import (
     GAMEDATA_DIR,
     STATE_CANCELLED,
     STATE_COMPLETE,
@@ -23,8 +25,6 @@ from .exodos_sources import (
     unpacked_extras,
     unpacked_media,
 )
-from .logging import log
-from .scan_inventory import PROGRESS_EVERY
 
 UNPACKED_PREFIX = "unpacked:"
 
@@ -241,7 +241,7 @@ def scan_media(root, index, art_repo, root_key, report, is_cancelled):
 
     Args:
         root: The eXoDOS folder.
-        index: The :class:`~umsa_core.exodos_names.ExodosIndex`.
+        index: The :class:`~umsa_core.exodos.names.ExodosIndex`.
         art_repo: The artwork repository.
         root_key: Root key of ``root``.
         report: ``report(percent, what)`` progress callback. GameData progress
@@ -249,7 +249,7 @@ def scan_media(root, index, art_repo, root_key, report, is_cancelled):
         is_cancelled: Predicate that returns ``True`` to stop.
 
     Returns:
-        The :class:`~umsa_core.exodos_artwork.PhaseResult`.
+        The :class:`~umsa_core.exodos.artwork.PhaseResult`.
     """
 
     result = PhaseResult()
