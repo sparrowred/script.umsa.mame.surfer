@@ -129,6 +129,21 @@ def required_zips(index, machine) -> list:
     return names
 
 
+def required_rom_zips(index, machine) -> list:
+    """Return the :func:`required_zips` of ``machine`` that have a zip: machines without ROMs left out.
+
+    Many console drivers (``nes``, ``genesis``, ``a2600``) have no ROMs, so
+    no ROM set holds a zip of them.
+    """
+
+    names = []
+    for name in required_zips(index, machine):
+        row = index.get_mame_machine(name)
+        if row is not None and row['has_roms']:
+            names.append(name)
+    return names
+
+
 def required_disks(index, machine) -> list:
     """Return ``(set, disk name)`` of the CHDs ``machine`` itself needs.
 

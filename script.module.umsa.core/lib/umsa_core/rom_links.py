@@ -1,7 +1,8 @@
 """Download sources of missing ROMs: the file ``romlinks.txt`` of the Core profile.
 
 One line per collection, the URLs separated by ``;``; the archive path of the
-set is appended to a URL as it is (``%2F`` in a URL is an encoded ``/``)::
+set is URL-encoded (``/`` kept) and appended to a URL (``%2F`` in a URL is an
+encoded ``/``)::
 
     mame:https://example.org/roms/;https://mirror.example.org/mame/
     swl:
@@ -17,7 +18,7 @@ from dataclasses import dataclass
 from urllib.parse import quote
 
 from .logging import log
-from .mame_xml import required_zips
+from .mame_xml import required_rom_zips
 from .rom_cache import find_in_rompath, software_chain
 from .rom_finder import NONMAME, relative_name
 
@@ -111,8 +112,8 @@ def download_plan(emurun, links, layout, rom_paths=(), index=None, machine=None)
     """Return the :class:`RomDownload` list that fills the missing files of the set of ``emurun``.
 
     The set itself first (when its archive is in neither ``rom_paths`` nor
-    the cache), then for MAME the parent, BIOS and device sets of the
-    machine index ``index`` (without an index the parent ``set_clone``),
+    the cache), then for MAME the parent, BIOS and device sets with ROMs of
+    the machine index ``index`` (without an index the parent ``set_clone``),
     for a software list its parents and required software (``hashpath`` in
     ``emurun.hash_paths``) and, with ``machine`` (a MAME start), the missing
     sets of that machine. Everything goes where the ROM cache puts it
@@ -141,7 +142,7 @@ def download_plan(emurun, links, layout, rom_paths=(), index=None, machine=None)
         return plan
 
     def add_machine_sets(name, own_source):
-        names = required_zips(index, name) if index is not None else [name]
+        names = required_rom_zips(index, name) if index is not None else [name]
         for other in names:
             rel = f'{other}.zip'
             target = layout.archive_path(

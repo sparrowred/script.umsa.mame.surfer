@@ -1948,3 +1948,7 @@ msgstr ""
 msgctxt "#32830"
 msgid "{0}: ROM download failed"
 msgstr ""
+
+msgctxt "#32831"
+msgid "Downloading {0} missing parent/BIOS file(s) into the ROM cache"
+msgstr ""

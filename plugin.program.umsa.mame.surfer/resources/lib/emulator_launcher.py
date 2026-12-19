@@ -46,9 +46,11 @@ class LaunchCtx:
             the text list after a recorded run.
         offer_default: Called once after a finished run with the emulator, the
             run time in seconds and whether the run succeeded.
-        offer_rom_download: Called when no file of the set was found, with the
-            MAME machine of a software-list start with MAME (else ``None``);
-            ``True`` when a download runs and the launch ends here.
+        offer_rom_download: Called with the MAME machine of a software-list
+            start with MAME (else ``None``) and ``set_found``: when no file of
+            the set was found, and for MAME also when only its parent, BIOS or
+            device sets may be missing; ``True`` when a download runs and the
+            launch ends here.
     """
 
     actset: dict = None
@@ -77,7 +79,7 @@ class LaunchCtx:
     on_shutdown: Callable[[], None] = lambda: None
     detached: bool = False
     offer_default: Callable[[dict, int, bool], None] = lambda emu, seconds, ok: None
-    offer_rom_download: Callable[[Any], bool] = lambda machine: False
+    offer_rom_download: Callable[..., bool] = lambda machine, set_found=False: False
 
 
 def _close_emu_dialog(ctx: LaunchCtx, reason: str) -> None:
@@ -196,28 +198,33 @@ def _mame_machine(actset: dict) -> Any:
     return actset.get('machine_name')
 
 
-def _rom_download_started(ctx: LaunchCtx, launch_id, machine) -> bool:
-    """Offer the download when no file of the set was found; True ends the launch.
+def _rom_download_started(ctx: LaunchCtx, launch_id, machine, dependencies=False) -> bool:
+    """Offer the download of the missing files of the set; True ends the launch.
 
-    MAME starts without its set as before when nothing can be downloaded.
+    Without a file of the set the download of the set is offered;
+    ``dependencies`` (MAME) also offers missing parent, BIOS and device sets
+    of a set whose own file is there. The start goes on as before when
+    nothing can be downloaded.
     """
 
     emurun = ctx.emulation.emurun
-    if emurun.zips or emurun.chds:
+    set_found = bool(emurun.zips or emurun.chds)
+    if set_found and not dependencies:
         return False
-    if not ctx.offer_rom_download(machine):
+    if not ctx.offer_rom_download(machine, set_found=set_found):
         return False
-    log(f'UMSA gui: launch={launch_id} no ROM of {emurun.swl_name!r}/{emurun.set_name!r}, '
-        f'download started', level='info')
+    missing = 'parent/BIOS sets' if set_found else 'ROM'
+    log(f'UMSA gui: launch={launch_id} no {missing} of {emurun.swl_name!r}/'
+        f'{emurun.set_name!r}, download started', level='info')
     ctx.stop_screensaver()
     _close_emu_dialog(ctx, 'ROM download')
     return True
 
 
 def _mame_ready(ctx: LaunchCtx, launch_id) -> bool:
-    """Offer the download of a missing set, then the save states; False ends the launch."""
+    """Offer the download of a missing set or its parent/BIOS, then the save states; False ends the launch."""
 
-    if _rom_download_started(ctx, launch_id, _mame_machine(ctx.actset)):
+    if _rom_download_started(ctx, launch_id, _mame_machine(ctx.actset), dependencies=True):
         return False
     if not _choose_savestate(ctx):
         log(f'UMSA gui: launch={launch_id} save state selection cancelled', level='debug')

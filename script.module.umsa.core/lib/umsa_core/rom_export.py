@@ -13,7 +13,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterable, Sequence
 
 from .abort import Wait
-from .mame_xml import required_disks, required_zips
+from .mame_xml import required_disks, required_rom_zips
 from .rom_cache import copy_to_cache, find_in_rompath, is_cached
 from .rom_list import MARK_COPY, MARK_DECIDE, ReviewEntry
 
@@ -127,7 +127,7 @@ def plan_export(entries: Iterable[ReviewEntry], games, index) -> ExportPlan:
     """Return the files needed by the ``+`` entries.
 
     Every arcade set of a software is exported (all clones) with
-    :func:`umsa_core.mame_xml.required_zips` and
+    :func:`umsa_core.mame_xml.required_rom_zips` and
     :func:`umsa_core.mame_xml.required_disks`. ``games`` is a
     :class:`umsa_core.game_repository.GameRepository`, ``index`` the machine
     index (:func:`umsa_core.mame_xml.open_index`). A key umsa.db does not know
@@ -156,17 +156,12 @@ def plan_export(entries: Iterable[ReviewEntry], games, index) -> ExportPlan:
 def _plan_set(plan, seen_jobs, index, set_name, source) -> None:
     """Add the jobs of one set to ``plan``."""
 
-    names = required_zips(index, set_name)
-    if not names:
+    if index.get_mame_machine(set_name) is None:
         plan.unindexed.append(set_name)
         return
     plan.sets += 1
-    jobs = []
-    for name in names:
-        machine = index.get_mame_machine(name)
-        # A machine without ROMs has no zip.
-        if machine is not None and machine['has_roms']:
-            jobs.append(ExportJob('zip', set_name, name, source))
+    jobs = [ExportJob('zip', set_name, name, source)
+            for name in required_rom_zips(index, set_name)]
     for file_set, disk in required_disks(index, set_name):
         jobs.append(ExportJob('chd', set_name, file_set, source, disk))
     for job in jobs:
