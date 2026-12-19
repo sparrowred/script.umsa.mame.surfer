@@ -1,13 +1,13 @@
 """Shared base of the eXoDOS artwork phases: result, unit writer and root cleanup.
 
-Thin wrappers over :mod:`umsa_core.scan_units` that fix the eXoDOS source and
+Thin wrappers over :mod:`umsa_core.scan.units` that fix the eXoDOS source and
 log prefix.
 """
 
 from __future__ import annotations
 
-from .. import scan_units
-from ..scan_units import PhaseResult, split_unit
+from ..scan import units as scan_units
+from ..scan.units import PhaseResult, split_unit
 
 SOURCE = "exodos"
 _LABEL = "UMSA exodos artwork"

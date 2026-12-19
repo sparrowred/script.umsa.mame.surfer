@@ -13,7 +13,7 @@ import posixpath
 from collections import Counter
 
 from ..logging import log
-from ..scan_inventory import PROGRESS_EVERY
+from ..scan.inventory import PROGRESS_EVERY
 from .artwork import SOURCE, PhaseResult, UnitWriter
 from .names import (
     BOX_FRONT_CATEGORY,

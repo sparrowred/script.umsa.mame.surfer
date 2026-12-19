@@ -15,7 +15,7 @@ from typing import IO
 from zipfile import BadZipFile, ZipFile
 
 from ..logging import log
-from ..scan_inventory import (
+from ..scan.inventory import (
     PROGRESS_EVERY,
     STATE_CANCELLED,
     STATE_COMPLETE,

@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from zipfile import ZipFile
 
-from ..scan_inventory import Inventory, walk_inventory
+from ..scan.inventory import Inventory, walk_inventory
 from ..sid_tunes import C64MUSIC_DIR, SongLengths, parse_songlengths
 from .names import (
     COVER_DIR,

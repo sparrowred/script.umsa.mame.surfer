@@ -13,21 +13,21 @@ import sqlite3
 import time
 from datetime import datetime
 
-from .dat_parser import (
+from ..dat_parser import (
     DatFileReport,
     driver_lookup_keys,
     parse_dat,
     parse_history,
 )
-from .dat_repository import (
+from ..dat_repository import (
     ORIGIN_MAME_SUPPORT,
     DatRepository,
     create_dat_tables,
 )
-from .logging import log
-from .scan_coordinator import ScanBusyError, ScanLockContext, scan_coordinator
-from .scan_log import ScanLog
-from .sqlite import connect_sqlite, connect_sqlite_readonly
+from ..logging import log
+from ..sqlite import connect_sqlite, connect_sqlite_readonly
+from .coordinator import ScanBusyError, ScanLockContext, scan_coordinator
+from .log import ScanLog
 
 
 class _DatCancellationCheckError(Exception):

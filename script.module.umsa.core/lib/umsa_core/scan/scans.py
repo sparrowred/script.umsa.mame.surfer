@@ -9,14 +9,14 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 
-from .artwork_repository import create_artwork_tables
+from ..artwork_repository import create_artwork_tables
+from ..dat_repository import create_dat_tables
+from ..exodos.scanner import ExodosScanner
+from ..gb64.scanner import GB64Scanner
+from ..mame_xml import scan_machine_index
 from .artwork_scanner import ArtworkScanner
-from .dat_repository import create_dat_tables
+from .coordinator import ScanBusyError, ScanLockContext, scan_coordinator
 from .dat_scanner import DatScanner
-from .exodos.scanner import ExodosScanner
-from .gb64.scanner import GB64Scanner
-from .mame_xml import scan_machine_index
-from .scan_coordinator import ScanBusyError, ScanLockContext, scan_coordinator
 
 
 class ScanState:

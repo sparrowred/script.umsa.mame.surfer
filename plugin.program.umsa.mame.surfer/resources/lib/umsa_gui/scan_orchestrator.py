@@ -12,7 +12,7 @@ import xbmcgui
 from umsa_core import ShutdownRequested
 from umsa_core.database import DBMod
 from umsa_core.default_filter import new_filter_entries
-from umsa_core.scan_progress import run_scan_with_progress
+from umsa_core.scan.progress import run_scan_with_progress
 from umsa_core.umsa_db_download import (
     UmsaDbDownloadError,
     download_and_update_umsa_db,

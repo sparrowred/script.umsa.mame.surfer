@@ -3,7 +3,7 @@
 ``umsa.db`` is read-only, with ``artwork.db`` and ``dat.db`` attached
 read-only as ``art`` and ``dat``; ``status.db`` is migrated when it is opened.
 ``DBMod`` owns only connections; queries live in the repositories behind its
-accessor properties, scans in :class:`umsa_core.scans.Scans`.
+accessor properties, scans in :class:`umsa_core.scan.scans.Scans`.
 """
 
 import os

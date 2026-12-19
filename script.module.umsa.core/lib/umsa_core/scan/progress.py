@@ -5,8 +5,8 @@ from __future__ import annotations
 import threading
 import traceback
 
-from .abort import ShutdownRequested, resolve_wait
-from .logging import log
+from ..abort import ShutdownRequested, resolve_wait
+from ..logging import log
 
 SHUTDOWN_JOIN_TIMEOUT = 3.0
 
@@ -23,7 +23,7 @@ def run_scan_with_progress(state, name, scan, progress, title, sleep,
     for at most ``SHUTDOWN_JOIN_TIMEOUT`` seconds.
 
     Args:
-        state: The :class:`umsa_core.scans.ScanState` the scan reports to.
+        state: The :class:`umsa_core.scan.scans.ScanState` the scan reports to.
         name: Names the scan in the log.
         scan: Callable without arguments, e.g. ``lambda: scans.dats(datdir)``.
         progress: Called as ``progress(percent, title, message)``.

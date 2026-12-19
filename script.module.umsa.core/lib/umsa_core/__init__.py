@@ -17,7 +17,7 @@ from .data_paths import CoreDataPaths
 from .logging import log, set_log
 from .paths import load_batocera_mapping
 from .process import ProcessLaunchError, ProcessRunner, ProcessState, ProcessStatus
-from .scan_coordinator import (
+from .scan.coordinator import (
     ScanBusyError,
     ScanLockContext,
     scan_coordinator,

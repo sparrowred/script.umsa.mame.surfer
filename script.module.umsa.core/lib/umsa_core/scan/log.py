@@ -13,7 +13,7 @@ import time
 from datetime import datetime
 from os import PathLike
 
-from .logging import log
+from ..logging import log
 
 
 def _one_line(text) -> str:

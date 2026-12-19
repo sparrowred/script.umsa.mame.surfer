@@ -12,13 +12,13 @@ import sqlite3
 import threading
 import time
 
-from .artwork import root_key_for_path
-from .artwork_repository import ArtworkRepository
-from .logging import log
-from .scan_coordinator import ScanBusyError, ScanLockContext, scan_coordinator
-from .scan_inventory import PROGRESS_EVERY
-from .scan_log import ScanLog
-from .sqlite import connect_sqlite, connect_sqlite_readonly
+from ..artwork import root_key_for_path
+from ..artwork_repository import ArtworkRepository
+from ..logging import log
+from ..sqlite import connect_sqlite, connect_sqlite_readonly
+from .coordinator import ScanBusyError, ScanLockContext, scan_coordinator
+from .inventory import PROGRESS_EVERY
+from .log import ScanLog
 
 # Bounded retry for transient filesystem/network errors while listing artwork
 # directories (for example an SMB share briefly dropping out), kept small so

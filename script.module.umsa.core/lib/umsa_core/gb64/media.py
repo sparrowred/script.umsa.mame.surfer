@@ -19,8 +19,8 @@ from zipfile import BadZipFile
 
 from ..logging import log
 from ..media_files import media_kind
-from ..scan_inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, STATE_MISSING
-from ..scan_units import PhaseResult, UnitWriter
+from ..scan.inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, STATE_MISSING
+from ..scan.units import PhaseResult, UnitWriter
 from ..sid_tunes import C64MUSIC_DIR
 from .names import (
     COVER_DIR,
@@ -47,7 +47,7 @@ _GAMES = "GAMES"
 
 @dataclass
 class MediaResult(PhaseResult):
-    """A :class:`~umsa_core.scan_units.PhaseResult` with the Extras folders found.
+    """A :class:`~umsa_core.scan.units.PhaseResult` with the Extras folders found.
 
     The counters per Extras folder are in ``skipped`` as ``"<folder>: files"``,
     ``"<folder>: rows"`` and ``"<folder>: skipped .<ext>"``.

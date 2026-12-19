@@ -13,8 +13,8 @@ import posixpath
 from dataclasses import dataclass, field
 
 from ..logging import log
-from ..scan_inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE
-from ..scan_units import PhaseResult, UnitWriter
+from ..scan.inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE
+from ..scan.units import PhaseResult, UnitWriter
 from .names import (
     COVER_DIR,
     SCREENSHOT_DIR,
@@ -34,7 +34,7 @@ _COVER_LABEL = COVER_DIR[-1]
 
 @dataclass
 class ArtworkResult(PhaseResult):
-    """A :class:`~umsa_core.scan_units.PhaseResult` with the GB64 counters.
+    """A :class:`~umsa_core.scan.units.PhaseResult` with the GB64 counters.
 
     Attributes:
         references: Games with a screenshot reference.

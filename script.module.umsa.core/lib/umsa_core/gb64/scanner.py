@@ -24,10 +24,10 @@ from ..artwork import root_key_for_path
 from ..artwork_repository import ArtworkRepository, create_artwork_tables
 from ..dat_repository import DatRepository, create_dat_tables
 from ..logging import log
-from ..scan_coordinator import ScanBusyError, ScanLockContext, scan_coordinator
-from ..scan_inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, probe_root
-from ..scan_log import ScanLog
-from ..scan_units import delete_other_roots
+from ..scan.coordinator import ScanBusyError, ScanLockContext, scan_coordinator
+from ..scan.inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, probe_root
+from ..scan.log import ScanLog
+from ..scan.units import delete_other_roots
 from ..sqlite import connect_sqlite, connect_sqlite_readonly
 from .artwork import scan_gb64_artwork
 from .media import MediaResult, SidReport, scan_gb64_media

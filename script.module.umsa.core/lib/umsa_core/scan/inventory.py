@@ -11,7 +11,7 @@ import os
 import stat
 from dataclasses import dataclass, field
 
-from .logging import log
+from ..logging import log
 
 # Inventory outcomes. Only ``complete`` (possibly empty) allows stale-unit
 # cleanup; every other value means the source was not read in full.

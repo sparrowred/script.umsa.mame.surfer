@@ -11,7 +11,7 @@ import os
 import posixpath
 
 from ..logging import log
-from ..scan_inventory import PROGRESS_EVERY
+from ..scan.inventory import PROGRESS_EVERY
 from .artwork import SOURCE, PhaseResult, UnitWriter, split_unit
 from .names import extras_short, media_type
 from .sources import (

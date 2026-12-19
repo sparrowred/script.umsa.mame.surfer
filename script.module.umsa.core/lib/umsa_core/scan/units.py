@@ -12,8 +12,8 @@ import sqlite3
 from collections import Counter
 from dataclasses import dataclass, field
 
-from .logging import log
-from .scan_inventory import STATE_COMPLETE
+from ..logging import log
+from .inventory import STATE_COMPLETE
 
 _UNIT_SEPARATORS = re.compile(r"[\\/]+")
 

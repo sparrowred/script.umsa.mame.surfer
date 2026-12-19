@@ -19,8 +19,8 @@ from ..artwork import root_key_for_path
 from ..artwork_repository import ArtworkRepository, create_artwork_tables
 from ..dat_repository import DatRepository, create_dat_tables
 from ..logging import log
-from ..scan_coordinator import ScanBusyError, ScanLockContext, scan_coordinator
-from ..scan_log import ScanLog
+from ..scan.coordinator import ScanBusyError, ScanLockContext, scan_coordinator
+from ..scan.log import ScanLog
 from ..sqlite import connect_sqlite, connect_sqlite_readonly
 from .artwork import PhaseResult, delete_other_roots
 from .images import scan_images
