@@ -14,7 +14,6 @@ from .archive_cache import (
     MEDIA_CACHE_NEEDED,
     MEDIA_CACHE_VIDEOS,
     ArchiveCache,
-    kodi_reads_zip,
 )
 from .logging import log
 from .media_files import art_file_name, media_kind
@@ -177,11 +176,23 @@ def _source_root(art: dict[str, Any], source_roots: dict[str, str]) -> str:
     return current_root
 
 
+# Kodi's URL parser cuts a ``zip://`` path at these: ``#`` starts a fragment,
+# ``?`` the options, ``;`` the parameters and ``|`` the protocol options.
+_KODI_URL_UNSAFE = frozenset('#?;|')
+
+
+def _kodi_url_safe(member: str) -> bool:
+    """Return whether ``member`` survives Kodi's URL parser in a ``zip://`` path."""
+
+    return _KODI_URL_UNSAFE.isdisjoint(member)
+
+
 def kodi_zip_url(archive: str, member: str) -> str:
     """Return the Kodi ``zip://`` URL of ``member`` in the ZIP ``archive``.
 
     The URL-encoded archive path is the host part:
     ``/tmp/x/a.zip`` gives ``zip://%2ftmp%2fx%2fa.zip/member.mp4``.
+    ``member`` must not contain ``#?;|`` (see :func:`_kodi_url_safe`).
     """
 
     return f"zip://{quote(archive, safe='')}/{member}"
@@ -222,17 +233,48 @@ def _extract_member(archive_cache: ArchiveCache, archive_full: str, member: str)
         return ''
 
 
+def _archive_member_path(archive_cache: ArchiveCache | None, archive_full: str,
+                         member: str) -> str:
+    """Return the path or URL under which Kodi opens ``member`` of an archive.
+
+    The cache serves the member (extracted, or a copy that exists) when Kodi
+    cannot read the archive, when the name would be cut by Kodi's URL parser
+    and, in the modes that copy readable members, when a copy exists (else a
+    background copy is queued). ``''`` when no URL is possible or the
+    extraction fails.
+    """
+
+    if archive_cache is not None and not archive_cache.kodi_reads_zip(archive_full):
+        return _extract_member(archive_cache, archive_full, member)
+    if not _kodi_url_safe(member):
+        if archive_cache is None:
+            log(f"UMSA artwork: {member} in {archive_full} has no zip:// URL and "
+                "no cache is available", level='debug')
+            return ''
+        return _extract_member(archive_cache, archive_full, member)
+    if (archive_cache is not None
+            and archive_cache.mode in (MEDIA_CACHE_ARCHIVES, MEDIA_CACHE_ALWAYS)
+            and _safe_relative(member)):
+        local = archive_cache.cached(archive_full, member)
+        if local:
+            return local
+        archive_cache.warm(archive_full, member)
+    return kodi_zip_url(archive_full, member)
+
+
 def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
                          source_roots: dict[str, str],
                          archive_cache: ArchiveCache | None = None) -> str:
     """Return the full path of an artwork row, or ``''`` if it cannot be resolved.
 
     A ZIP member gives a Kodi ``zip://`` path, unless an ``archive_cache`` is
-    given and Kodi cannot read the archive (ZIP64 before Kodi 22): then the member is
+    given and Kodi cannot read the archive (ZIP64 before Kodi 22) or the member
+    name contains ``#?;|``, which Kodi's URL parser cuts: then the member is
     extracted into the cache and its file path is returned (``''`` when that
-    fails). With a cache the call may do file I/O. The row's ``root_key`` must
-    match the configured root of its source; a ``relative_path`` that is
-    absolute or contains ``..`` gives ``''``.
+    fails; ``''`` too for such a member without a cache). With a cache the call
+    may do file I/O. The row's ``root_key`` must match the configured root of
+    its source; a ``relative_path`` that is absolute or contains ``..`` gives
+    ``''``.
 
     The cache mode decides what else comes from the cache. A copy that exists
     is returned; otherwise the call queues a background copy (``warm``) and
@@ -266,17 +308,7 @@ def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
     if archive_member:
         if relative_path:
             archive_full = os.path.join(current_root, relative_path)
-            if archive_cache is not None and not kodi_reads_zip(
-                    archive_full, archive_cache.kodi_reads_zip64):
-                return _extract_member(archive_cache, archive_full, archive_member)
-            if (archive_cache is not None
-                    and archive_cache.mode in (MEDIA_CACHE_ARCHIVES, MEDIA_CACHE_ALWAYS)
-                    and _safe_relative(archive_member)):
-                local = archive_cache.cached(archive_full, archive_member)
-                if local:
-                    return local
-                archive_cache.warm(archive_full, archive_member)
-            return kodi_zip_url(archive_full, archive_member)
+            return _archive_member_path(archive_cache, archive_full, archive_member)
         return ''
 
     if relative_path:

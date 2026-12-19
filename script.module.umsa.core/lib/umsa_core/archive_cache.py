@@ -9,6 +9,7 @@ on its mode it also serves readable members and single files from the cache
 
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import shutil
@@ -33,7 +34,7 @@ MEDIA_CACHE_VIDEOS = 3
 MEDIA_CACHE_MODES = (
     MEDIA_CACHE_NEEDED, MEDIA_CACHE_ARCHIVES, MEDIA_CACHE_ALWAYS, MEDIA_CACHE_VIDEOS)
 
-# The stat of a source file (or that it is missing) is remembered this long, so
+# The stat of a source file is remembered this long, so
 # showing a software again does not stat a network share again.
 STAT_MEMO_SECONDS = 600
 
@@ -49,6 +50,17 @@ STALE_PART_SECONDS = 3600
 # Pruning stops below this share of the size limit, so the next extraction
 # does not prune again.
 PRUNE_TARGET = 0.9
+
+# Entries used within this window are never pruned. An SPC album, or the
+# subtunes of one SID, play from a single entry for much longer than ten
+# minutes without anyone touching it again.
+KEEP_RECENT_SECONDS = 3600
+
+# A fill prunes only when this long has passed since the last prune of the
+# cache, or when it wrote more than ``PRUNE_WRITTEN_SHARE`` of the size limit
+# since then: listing a large cache costs milliseconds in the window thread.
+PRUNE_INTERVAL_SECONDS = 60
+PRUNE_WRITTEN_SHARE = 0.05
 
 # End-of-central-directory record (22 bytes) plus the longest ZIP comment.
 _TAIL_BYTES = 65557
@@ -85,6 +97,12 @@ class ArchiveCache:
     ``MEDIA_CACHE_*`` values and tells the artwork resolver what to serve from
     the cache.
 
+    The ``stat`` of a source (size and modification time name its cache files)
+    is remembered for ``STAT_MEMO_SECONDS`` when it succeeds: an archive that
+    changes within that window is noticed at the next expiry of the memo, in
+    :meth:`extract` as in :meth:`cached` and :meth:`warm`. A failed ``stat`` is
+    not remembered; the next call checks again.
+
     ``publish(part, target)`` moves a finished file to its place (default
     :func:`os.replace`). A Kodi process passes a rename through Kodi's VFS:
     Kodi caches the listing of a folder it has read (for example when it
@@ -92,7 +110,8 @@ class ArchiveCache:
     back until it restarts.
     """
 
-    def __init__(self, cache_dir, max_bytes, keep_recent_s=600, clock=time.time,
+    def __init__(self, cache_dir, max_bytes, keep_recent_s=KEEP_RECENT_SECONDS,
+                 clock=time.time,
                  kodi_reads_zip64=False, mode=MEDIA_CACHE_NEEDED, publish=None) -> None:
         self._cache_dir = cache_dir
         self._max_bytes = max_bytes
@@ -114,6 +133,10 @@ class ArchiveCache:
         # open archives of the background worker, touched only by its thread
         self._worker_archives: OrderedDict = OrderedDict()
         self._stopped = False
+        # guards the two prune counters only, never held while pruning
+        self._prune_lock = threading.Lock()
+        self._last_prune: float | None = None
+        self._written_since_prune = 0
 
     @property
     def kodi_reads_zip64(self) -> bool:
@@ -124,6 +147,18 @@ class ArchiveCache:
     def mode(self) -> int:
         """The ``MEDIA_CACHE_*`` mode."""
         return self._mode
+
+    def kodi_reads_zip(self, archive_path) -> bool:
+        """Return whether Kodi's ``zip://`` reads the archive (ZIP64 as this cache knows it).
+
+        Like :func:`kodi_reads_zip`, but the stat of the archive comes from the
+        memo shared with :meth:`extract`.
+        """
+
+        key = self._source_key(archive_path)
+        if key is None:
+            return False
+        return _kodi_reads_zip_for(archive_path, key[1], key[2], self._kodi_reads_zip64)
 
     def extract(self, archive_path, member) -> str:
         """Return the path of ``member`` extracted from ``archive_path``.
@@ -148,7 +183,10 @@ class ArchiveCache:
         time: none waits for the copy of another.
         """
 
-        key = _key_of(archive_path, os.stat(archive_path))
+        key = self._source_key(archive_path)
+        if key is None:
+            raise FileNotFoundError(
+                errno.ENOENT, os.strerror(errno.ENOENT), archive_path)
         target = self._target(key, member)
         if self._reuse(target):
             return target
@@ -190,7 +228,7 @@ class ArchiveCache:
         """Return the cached copy of a file or member, ``None`` if there is none.
 
         Never copies. The cached copy is touched like in :meth:`extract`. The
-        stat of ``path`` is remembered for ``STAT_MEMO_SECONDS``.
+        stat of ``path`` is remembered for ``STAT_MEMO_SECONDS`` (when it succeeds).
         """
 
         key = self._source_key(path)
@@ -205,7 +243,7 @@ class ArchiveCache:
         One daemon worker per cache copies in the order of the calls. A request
         for something already pending is ignored, and so is one that finds the
         queue full, the cache closed or a source that is missing (the stat is
-        remembered, see :meth:`cached`).
+        not remembered when it fails, see :meth:`cached`).
         """
 
         if self._source_key(path) is None:
@@ -265,7 +303,7 @@ class ArchiveCache:
         except BaseException:
             _remove_tree_quietly(part)
             raise
-        self.prune()
+        self._prune_after_fill(_tree_size(target))
         return target
 
     def prune(self) -> int:
@@ -275,7 +313,9 @@ class ArchiveCache:
         least recently used entries until it is at 90 % of it; a folder (an
         :meth:`extract_tree` result) counts with the sum of its file sizes
         and the age of the folder. Entries used within ``keep_recent_s`` stay
-        (a playing video), as do ``.part`` entries of a running extraction.
+        (a playing video or album), as do ``.part`` entries of a running
+        extraction. Always runs; the fill methods call it through
+        :meth:`_prune_after_fill`, which throttles it.
         Returns the bytes removed.
         """
 
@@ -428,12 +468,38 @@ class ArchiveCache:
         finally:
             if not done:
                 _remove_quietly(part)
-        self.prune()
+        try:
+            written = os.path.getsize(target)
+        except OSError:
+            written = 0
+        self._prune_after_fill(written)
+
+    def _prune_after_fill(self, written) -> None:
+        """Prune after a fill of ``written`` bytes, unless one ran recently.
+
+        The first fill prunes. Later ones prune after ``PRUNE_INTERVAL_SECONDS``
+        or when ``PRUNE_WRITTEN_SHARE`` of the size limit was written since the
+        last prune.
+        """
+
+        now = self._clock()
+        with self._prune_lock:
+            self._written_since_prune += written
+            due = (self._last_prune is None
+                   or now - self._last_prune >= PRUNE_INTERVAL_SECONDS
+                   or self._written_since_prune > PRUNE_WRITTEN_SHARE * self._max_bytes)
+            if due:
+                self._last_prune = now
+                self._written_since_prune = 0
+        if due:
+            self.prune()
 
     def _source_key(self, path):
         """Return ``(abspath, size, mtime_ns)`` of ``path``, ``None`` if it cannot be read.
 
-        Both results are remembered for ``STAT_MEMO_SECONDS``.
+        A success is remembered for ``STAT_MEMO_SECONDS``. A failure is not
+        (a share that is not mounted yet may be back a moment later): it drops
+        the memo entry and the next call stats again.
         """
 
         now = time.monotonic()
@@ -444,7 +510,9 @@ class ArchiveCache:
         try:
             key = _key_of(path, os.stat(path))
         except OSError:
-            key = None
+            with self._stat_lock:
+                self._stat_memo.pop(path, None)
+            return None
         with self._stat_lock:
             if len(self._stat_memo) >= _MAX_STAT_MEMO:
                 self._stat_memo.clear()
@@ -579,12 +647,18 @@ def kodi_reads_zip(archive_path, zip64_ok=False) -> bool:
         stat = os.stat(archive_path)
     except OSError:
         return False
-    key = (archive_path, stat.st_size, stat.st_mtime_ns, zip64_ok)
+    return _kodi_reads_zip_for(archive_path, stat.st_size, stat.st_mtime_ns, zip64_ok)
+
+
+def _kodi_reads_zip_for(archive_path, size, mtime_ns, zip64_ok) -> bool:
+    """Return :func:`kodi_reads_zip` for an archive whose stat the caller already has."""
+
+    key = (archive_path, size, mtime_ns, zip64_ok)
     result = _kodi_reads_memo.get(key)
     if result is None:
         try:
             with open(archive_path, "rb") as handle:
-                handle.seek(max(0, stat.st_size - _TAIL_BYTES))
+                handle.seek(max(0, size - _TAIL_BYTES))
                 tail = handle.read(_TAIL_BYTES)
         except OSError:
             return False
