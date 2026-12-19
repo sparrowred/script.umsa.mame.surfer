@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import Protocol
 
 from umsa_core.abort import Wait
-from umsa_core.music_process import KILL_GRACE_SECONDS
+from umsa_core.music.process_player import KILL_GRACE_SECONDS
 from umsa_core.sid_tunes import play_seconds
 
 REAP_POLL_SECONDS = 0.1

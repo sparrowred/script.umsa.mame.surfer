@@ -8,11 +8,11 @@ short-lived connection to the databases of the Core data directory.
 import os
 import sqlite3
 
-from .data_paths import CoreDataPaths
-from .game_repository import vgm_sets_by_ids
-from .logging import log
-from .sqlite import connect_sqlite
-from .status_repository import StatusRepository
+from ..data_paths import CoreDataPaths
+from ..logging import log
+from ..sqlite import connect_sqlite
+from ..status_repository import StatusRepository
+from .db import vgm_sets_by_ids
 
 
 def favorite_tracks(tracklist, members):

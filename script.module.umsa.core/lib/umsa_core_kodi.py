@@ -27,10 +27,8 @@ from umsa_core.music.favorites import (
     NOTICE_FAVORITE_EXISTS,
     NOTICE_FAVORITE_REMOVED,
 )
+from umsa_core.music.kinds import KIND_SID, KIND_SPC, KIND_VGM
 from umsa_core.music.playlist import (
-    KIND_SID,
-    KIND_SPC,
-    KIND_VGM,
     NOTICE_FAVORITE_FAILED,
     NOTICE_NO_FAVORITES,
     NOTICE_NOTHING_FOUND,

@@ -33,9 +33,9 @@ from umsa_core.media_files import (
     media_kind,
     youtube_video_id,
 )
-from umsa_core.music.playlist import KIND_SID, KIND_SPC, KIND_VGM
+from umsa_core.music.kinds import KIND_SID, KIND_SPC, KIND_VGM
+from umsa_core.music.vgm_favorites import favorite_tracks
 from umsa_core.music_lists import VGMPLAY_LIST
-from umsa_core.vgm_favorites import favorite_tracks
 from umsa_core.vgm_header import track_member, vgm_track_lengths
 
 from . import (

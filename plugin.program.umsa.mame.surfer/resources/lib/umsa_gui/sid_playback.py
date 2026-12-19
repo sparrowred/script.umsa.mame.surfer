@@ -10,7 +10,7 @@ import os
 from dataclasses import dataclass
 
 from umsa_core import log
-from umsa_core.music.playlist import KIND_SID
+from umsa_core.music.kinds import KIND_SID
 from umsa_core.music.sid import SidTune, format_minutes, header_fields, relative_sid_path
 
 from . import error_notify, music_client

@@ -17,19 +17,20 @@ from collections import deque
 from zipfile import BadZipFile, ZipFile
 
 from umsa_core import calculate_playback_plan, parse_vgm_header
-from umsa_core.game_repository import (
+from umsa_core.logging import log
+from umsa_core.music.db import (
     random_sid_batch,
     random_spc_batch,
     sid_set_ids,
     spc_set_ids,
 )
-from umsa_core.logging import log
 from umsa_core.music.favorites import (
     NOTICE_FAVORITE_ADDED,
     NOTICE_FAVORITE_EXISTS,
     NOTICE_FAVORITE_REMOVED,
     toggle_favorite,
 )
+from umsa_core.music.kinds import KIND_SESSION, KIND_SID, KIND_SPC, KIND_VGM
 from umsa_core.music.sid import load_random_sid, relative_sid_path
 from umsa_core.music.sources import RandomTuneSource
 from umsa_core.music.spc import (
@@ -38,10 +39,8 @@ from umsa_core.music.spc import (
     sets_with_archive,
     spc_member_tune,
 )
-from umsa_core.music.vgm_zip import load_random_vgm
-from umsa_core.vgm_favorites import load_sid_favorites
-from umsa_core.vgm_header import SHORT_VGM_SECONDS, format_vgm_title, is_short_vgm
-from umsa_core.vgm_random import (
+from umsa_core.music.vgm_favorites import load_sid_favorites
+from umsa_core.music.vgm_random import (
     VGM_MODE_ALL,
     VGM_MODE_FAVORITES,
     VGM_MODE_SKIP_SHORT,
@@ -49,12 +48,10 @@ from umsa_core.vgm_random import (
     choose_vgm_track,
     pick_vgm_candidate,
 )
+from umsa_core.music.vgm_zip import load_random_vgm
+from umsa_core.vgm_header import SHORT_VGM_SECONDS, format_vgm_title, is_short_vgm
 
 __all__ = (
-    'KIND_SESSION',
-    'KIND_SID',
-    'KIND_SPC',
-    'KIND_VGM',
     'NOTICE_FAVORITE_ADDED',
     'NOTICE_FAVORITE_EXISTS',
     'NOTICE_FAVORITE_FAILED',
@@ -86,19 +83,12 @@ PREFETCH_DEPTH = 1
 PREFETCH_WAIT_SECONDS = 10.0
 PREFETCH_POLL_SECONDS = 0.5
 # the formats of the playlist, in this order
-KIND_VGM = 'vgm'
-KIND_SID = 'sid'
-KIND_SPC = 'spc'
 PLAYLIST_KINDS = (KIND_VGM, KIND_SID, KIND_SPC)
 # the events of ``notice(event, **data)`` and ``error(reason, error=None)``
 NOTICE_STARTING = 'starting'
 NOTICE_NO_FAVORITES = 'no_favorites'
 NOTICE_NOTHING_FOUND = 'nothing_found'
 NOTICE_FAVORITE_FAILED = 'favorite_failed'
-
-
-# what plays now: a track of Core's MAME playback, or a tune of the session
-KIND_SESSION = 'session'
 
 
 def _spawn_thread(target, *args):

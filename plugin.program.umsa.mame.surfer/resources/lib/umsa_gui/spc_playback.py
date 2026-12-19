@@ -11,7 +11,7 @@ from dataclasses import dataclass
 
 from umsa_core import ShutdownRequested, log
 from umsa_core.background_call import CallCancelled
-from umsa_core.music.playlist import KIND_SPC
+from umsa_core.music.kinds import KIND_SPC
 from umsa_core.music.sid import format_minutes
 from umsa_core.music.spc import prepare_spc_set
 from umsa_core_kodi import KodiRarReader

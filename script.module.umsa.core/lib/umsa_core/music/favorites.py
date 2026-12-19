@@ -1,10 +1,10 @@
 """Save or remove a favourite VGM track, SID tune or SPC track of the music playback.
 
-Every call opens its own status.db connection (``umsa_core.vgm_favorites``), so
+Every call opens its own status.db connection (``umsa_core.music.vgm_favorites``), so
 it may run on any thread.
 """
 
-from ..vgm_favorites import (
+from ..music.vgm_favorites import (
     add_vgm_favorite,
     remove_vgm_favorite,
     toggle_sid_favorite,

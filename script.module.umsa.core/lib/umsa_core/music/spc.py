@@ -15,9 +15,9 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from umsa_core.abort import ShutdownRequested, Wait
-from umsa_core.game_repository import random_spc_batch
 from umsa_core.logging import log
-from umsa_core.rsn_archive import (
+from umsa_core.music.db import random_spc_batch
+from umsa_core.music.rsn_archive import (
     archiver_candidates,
     empty_folder,
     extract_rsn,
@@ -25,8 +25,8 @@ from umsa_core.rsn_archive import (
     list_rsn,
     rsn_path,
 )
+from umsa_core.music.vgm_favorites import load_spc_favorites
 from umsa_core.spc_tunes import SpcTag, format_spc_title, parse_id666, read_id666, spc_members
-from umsa_core.vgm_favorites import load_spc_favorites
 from umsa_core.vgm_header import SHORT_VGM_SECONDS
 
 # random members tried when the chosen ones are jingles
@@ -204,7 +204,7 @@ class RarReader(Protocol):
     """Access to the members of an RSN (RAR) archive without unpacking it, e.g. Kodi's ``vfs.rar``.
 
     ``None`` instead of a reader means there is none (the command line);
-    then only the archive programs of ``umsa_core.rsn_archive`` unpack. A
+    then only the archive programs of ``umsa_core.music.rsn_archive`` unpack. A
     method may raise; the caller treats that like a failure and falls back
     to the archive program.
     """

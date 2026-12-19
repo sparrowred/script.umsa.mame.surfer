@@ -7,8 +7,8 @@ the shared window. Nothing is played in the frontend.
 
 from __future__ import annotations
 
-from umsa_core.game_repository import random_sid_batch
-from umsa_core.music.playlist import KIND_SID, KIND_SPC, KIND_VGM
+from umsa_core.music.db import random_sid_batch
+from umsa_core.music.kinds import KIND_SID, KIND_SPC, KIND_VGM
 from umsa_core.window_properties import (
     MUSIC_COMMAND_PLAY_PLAYLIST,
     MUSIC_COMMAND_PLAY_TUNES,

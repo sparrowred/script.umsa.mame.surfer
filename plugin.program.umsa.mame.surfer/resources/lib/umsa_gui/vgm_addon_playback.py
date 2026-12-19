@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from umsa_core.music.playlist import KIND_VGM
+from umsa_core.music.kinds import KIND_VGM
 
 from . import music_client
 

@@ -11,10 +11,10 @@ import shutil
 import time
 from typing import Callable
 
-from .abort import Wait, resolve_wait
-from .logging import log
-from .process import ProcessLaunchError, ProcessRunner, ProcessState
-from .spc_tunes import spc_members
+from ..abort import Wait, resolve_wait
+from ..logging import log
+from ..process import ProcessLaunchError, ProcessRunner, ProcessState
+from ..spc_tunes import spc_members
 
 RSN_EXTENSIONS = (".rsn", ".RSN")
 

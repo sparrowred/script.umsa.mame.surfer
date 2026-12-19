@@ -19,19 +19,17 @@ from zipfile import BadZipFile
 
 from umsa_core import calculate_playback_plan, parse_vgm_header
 from umsa_core.emurun import EmuRun
-from umsa_core.game_repository import random_sid_batch
 from umsa_core.logging import log
 from umsa_core.mame_ini import load_mame_options
+from umsa_core.music.db import random_sid_batch
 from umsa_core.music.favorites import (
     NOTICE_FAVORITE_ADDED,
     NOTICE_FAVORITE_REMOVED,
     toggle_favorite,
 )
+from umsa_core.music.kinds import KIND_SID, KIND_SPC, KIND_VGM
 from umsa_core.music.playlist import (
     FAVORITE_ROWS,
-    KIND_SID,
-    KIND_SPC,
-    KIND_VGM,
     NOTICE_FAVORITE_FAILED,
     NOTICE_STARTING,
     VGM_RETRY_SECONDS,

@@ -12,7 +12,7 @@ import os
 from dataclasses import dataclass
 
 from umsa_core.artwork import copies_media, local_media_path, resolve_artwork_path
-from umsa_core.dat_repository import read_sid_lengths
+from umsa_core.music.db import read_sid_lengths
 from umsa_core.sid_tunes import (
     C64MUSIC_DIR,
     format_sid_title,

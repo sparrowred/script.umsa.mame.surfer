@@ -11,7 +11,7 @@ import threading
 import time
 from typing import Callable
 
-from .process import ProcessRunner, ProcessState, ProcessStatus
+from ..process import ProcessRunner, ProcessState, ProcessStatus
 
 # a stopped process gets this long to end before it is killed
 KILL_GRACE_SECONDS = 2.0

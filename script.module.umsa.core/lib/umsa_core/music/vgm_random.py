@@ -13,8 +13,8 @@ from random import choice, randint
 from typing import Any, Callable
 from zipfile import ZipFile
 
-from umsa_core.game_repository import random_vgm_batch
-from umsa_core.vgm_favorites import load_vgm_favorites
+from umsa_core.music.db import random_vgm_batch
+from umsa_core.music.vgm_favorites import load_vgm_favorites
 from umsa_core.vgm_header import is_short_vgm
 
 VGM_RANDOM_BATCH_SIZE = 100
