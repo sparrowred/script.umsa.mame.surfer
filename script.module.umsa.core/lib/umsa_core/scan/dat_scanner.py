@@ -167,8 +167,7 @@ class DatScanner:
                     ('malformed lines', report.malformed)):
                 if lines:
                     scan_log.section(
-                        f"{report.file}: {heading}", lines,
-                        limit=12 if heading == 'sets not found' else None)
+                        f"{report.file}: {heading}", lines, limit=12)
         if scan_log.write():
             summary['log'] = scan_log.path
 

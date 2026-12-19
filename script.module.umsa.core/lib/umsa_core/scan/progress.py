@@ -87,5 +87,5 @@ def run_scan_with_progress(state, name, scan, progress, title, sleep,
         # A shutdown joined with a bound already.
         if not shutting_down:
             scan_thread.join()
-    progress(100, title, 'saving')
+    progress(100, title, 'done')
     return result.get('value')

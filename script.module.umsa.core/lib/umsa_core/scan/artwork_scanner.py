@@ -320,7 +320,8 @@ class ArtworkScanner:
 
         Returns:
             Summary of discovered, processed, skipped and inserted units,
-            errors, cancellation, abort, discovery completeness and lock state.
+            units of software lists unknown to umsa.db (``unknown_lists``,
+            not errors), errors, cancellation, abort, discovery completeness and lock state.
         """
 
         summary = {
@@ -329,6 +330,7 @@ class ArtworkScanner:
             'skipped': 0,
             'inserted': 0,
             'errors': 0,
+            'unknown_lists': 0,
             'cancelled': False,
             'aborted': False,
             'discovery_incomplete': False,
@@ -382,6 +384,7 @@ class _ArtworkScanRun:
             'skipped': 0,
             'inserted': 0,
             'errors': 0,
+            'unknown_lists': 0,
             'cancelled': False,
             'aborted': False,
             'discovery_incomplete': False,
@@ -393,6 +396,7 @@ class _ArtworkScanRun:
         self._configured_roots = []
         self._unavailable_types = {}
         self._errors = 0
+        self._unknown_lists = {}
         self._discovery_incomplete = False
         self._aborted = False
         self._abort_reason = None
@@ -748,17 +752,20 @@ class _ArtworkScanRun:
                 cached_swl_name = swl_name
             swl_id, swl_dict = cached_softlist
             if swl_id is None:
-                self._errors += 1
-                log(f"UMSA artwork scan: software list '{swl_name}' missing "
-                    f"from UMSA database for unit '{relative}' "
+                self._summary['unknown_lists'] += 1
+                self._unknown_lists[swl_name] = (
+                    self._unknown_lists.get(swl_name, 0) + 1)
+                log(f"UMSA artwork scan: software list '{swl_name}' unknown "
+                    f"to UMSA database, skipping unit '{relative}' "
                     f"(source '{source}'), preserving existing artwork",
-                    level='error')
+                    level='debug')
+                # a newer umsa.db may know the list: keep the unit retryable
                 self._set_unit_error(
                     source, root_key, relative,
                     f"software list '{swl_name}' missing")
                 self._report(
                     self._unit_percent(index, 1),
-                    f"{relative}: software list missing")
+                    f"{relative}: software list unknown")
                 continue
 
             try:
@@ -860,7 +867,15 @@ class _ArtworkScanRun:
             f"Units: discovered {self._summary['discovered']}, "
             f"processed {self._summary['processed']}, "
             f"skipped {self._summary['skipped']}, "
-            f"inserted {self._summary['inserted']}, errors {self._errors}")
+            f"inserted {self._summary['inserted']}, "
+            f"unknown lists {self._summary['unknown_lists']}, "
+            f"errors {self._errors}")
+        if self._unknown_lists:
+            scan_log.section(
+                "software lists unknown to umsa.db",
+                [f"{name}: {count} unit(s)"
+                 for name, count in sorted(self._unknown_lists.items())],
+                limit=12)
         if scan_log.write():
             self._summary['log'] = scan_log.path
         self._log_written = True

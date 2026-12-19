@@ -54,7 +54,9 @@ class DatFileReport:
             discarded and of kept blocks.
         unmatched_drivers: ``$drv`` names without a ``sets.source``.
         malformed: ``"line <n>: <text>"`` for lines the parser had to repair
-            and entries without ``$end``.
+            and entries without ``$end`` (``"... (no $end)"`` at the end of
+            the file, ``"... (no $end before line <n>)"`` when the next entry
+            starts first).
     """
 
     file: str
@@ -221,7 +223,7 @@ def find_recommended(set_dats) -> str:
 
 def _is_entry_start(line: str) -> bool:
     """Return whether ``line`` starts an entry (``$<swl>=<sets>``)."""
-    return line[0] == '$' and '=' in line
+    return line.startswith('$') and '=' in line
 
 
 def read_dat_header(lines: Iterable[str]) -> tuple:
@@ -355,7 +357,10 @@ def parse_dat(fobj: Iterable[str], all_sets: Mapping[str, int], datfile: str,
 
     The ``$`` tag lines are not part of the text; empty lines collapse into
     one paragraph break. A line ``$end<rest>`` ends the entry and ``<rest>``
-    is read as a new line. A driver block yields a :data:`DRIVER_WIP` entry;
+    is read as a new line. An entry start line inside an open entry means its
+    ``$end`` is missing: the entry is reported in ``report.malformed``, ended
+    there, and the line starts the next entry. A driver block yields a
+    :data:`DRIVER_WIP` entry;
     ``sysinfo.dat`` stubs are dropped. Streams: only the current entry is
     kept in memory.
 
@@ -392,6 +397,12 @@ def parse_dat(fobj: Iterable[str], all_sets: Mapping[str, int], datfile: str,
         if line == '$end':
             yield from _finish_block(block, label, all_sets, report, drivers)
             block = None
+        elif _is_entry_start(line):
+            report.malformed.append(
+                f"line {block.line}: {block.header} "
+                f"(no $end before line {number})")
+            yield from _finish_block(block, label, all_sets, report, drivers)
+            block = _Block(number, line)
         else:
             _add_line(block, line)
 
