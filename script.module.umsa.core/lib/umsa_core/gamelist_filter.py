@@ -22,17 +22,20 @@ from .software_search import SoftwareSearch
 # a few filter variants).
 _RANDOM_ID_CACHE_SIZE = 4
 
+# Every order ends with software.id: names are not unique, and the unique last
+# key keeps the position and the Prev/Next pages exact.
 _ORDER_SQL = {
-    "name": "software.name",
-    "year": "year.name, software.name",
-    "publisher": "maker.name, software.name",
+    "name": "software.name, software.id",
+    "year": "year.name, software.name, software.id",
+    "publisher": "maker.name, software.name, software.id",
 }
 _ORDER_FALLBACK = "software.name"
+_FALLBACK_KEYS = ("software.name", "software.id")
 # Sort key columns per order; Prev/Next pages along exactly these columns.
 _ORDER_KEYS = {
-    "name": ("software.name",),
-    "year": ("year.name", "software.name"),
-    "publisher": ("maker.name", "software.name"),
+    "name": ("software.name", "software.id"),
+    "year": ("year.name", "software.name", "software.id"),
+    "publisher": ("maker.name", "software.name", "software.id"),
 }
 # Rows per Prev/Next page.
 PAGE_SIZE = 100
@@ -236,15 +239,15 @@ def _order_of(state):
     order = _ORDER_SQL.get(state.order)
     if order is None:
         state.order = _ORDER_FALLBACK
-        order = _ORDER_FALLBACK
-    return order, _ORDER_KEYS.get(state.order, (_ORDER_FALLBACK,))
+        order = _ORDER_FALLBACK + ", software.id"
+    return order, _ORDER_KEYS.get(state.order, _FALLBACK_KEYS)
 
 
 def _key_values(keys, boundary):
     """Return the values of the sort ``keys`` of a boundary row."""
 
     values = {"software.name": boundary[0], "year.name": boundary[1],
-              "maker.name": boundary[2]}
+              "maker.name": boundary[2], "software.id": boundary[3]}
     return [values[k] for k in keys]
 
 
@@ -481,8 +484,7 @@ def execute_statement(connection: sqlite3.Connection, state: GamelistFilter,  # 
     cursor = connection.cursor()
     try:
         boundary = _fetch_boundary(cursor, set_id, software_id)
-        sname = None if boundary is None else boundary[0]
-        if prevnext and sname is None:
+        if prevnext and boundary is None:
             log("UMSA database: execute_statement: no software name for "
                 f"{prevnext}, empty result", level='debug')
             return [], 0, 0
@@ -544,8 +546,10 @@ def execute_statement(connection: sqlite3.Connection, state: GamelistFilter,  # 
             result_count = len(slist)
             # A current software outside the (filtered) list starts the
             # window at the top.
-            index = next(
-                (i for i, row in enumerate(slist) if row['name'] == sname), 0)
+            index = 0
+            if boundary is not None:
+                index = next(
+                    (i for i, row in enumerate(slist) if row['id'] == boundary[3]), 0)
             start = _window_start(index, len(slist))
             slist, pos = _window_rows(
                 slist[start:start + PAGE_SIZE], start, len(slist), index)
