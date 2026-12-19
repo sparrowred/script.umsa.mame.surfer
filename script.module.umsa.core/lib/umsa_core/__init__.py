@@ -19,7 +19,6 @@ from .paths import load_batocera_mapping
 from .process import ProcessLaunchError, ProcessRunner, ProcessState, ProcessStatus
 from .scan.coordinator import (
     ScanBusyError,
-    ScanLockContext,
     scan_coordinator,
 )
 from .settings import FILTER_CATEGORIES, SharedSettings
@@ -43,7 +42,6 @@ __all__ = [
     "ProcessState",
     "ProcessStatus",
     "ScanBusyError",
-    "ScanLockContext",
     "SharedSettings",
     "ShutdownRequested",
     "VGMHeader",

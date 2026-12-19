@@ -24,7 +24,7 @@ from ..artwork import root_key_for_path
 from ..artwork_repository import ArtworkRepository, create_artwork_tables
 from ..dat_repository import DatRepository, create_dat_tables
 from ..logging import log
-from ..scan.coordinator import ScanBusyError, ScanLockContext, scan_coordinator
+from ..scan.coordinator import try_scan_lock
 from ..scan.inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, probe_root
 from ..scan.log import ScanLog
 from ..scan.units import delete_other_roots
@@ -138,18 +138,12 @@ class GB64Scanner:
             ``None``).
         """
 
-        try:
-            lock_ctx = ScanLockContext(scan_coordinator)
-            lock_ctx.__enter__()
-        except ScanBusyError:
-            log("UMSA gb64 scan: rejected, another scan is already running",
-                level='warning')
-            return _new_summary(busy=True)
-
-        try:
+        with try_scan_lock() as locked:
+            if not locked:
+                log("UMSA gb64 scan: rejected, another scan is already running",
+                    level='warning')
+                return _new_summary(busy=True)
             return _ScanRun(self, gb64_root, cancel_event).execute()
-        finally:
-            lock_ctx.__exit__(None, None, None)
 
 
 class _ScanRun:

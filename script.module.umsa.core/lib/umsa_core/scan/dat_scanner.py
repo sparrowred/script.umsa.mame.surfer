@@ -26,12 +26,13 @@ from ..dat_repository import (
 )
 from ..logging import log
 from ..sqlite import connect_sqlite, connect_sqlite_readonly
-from .coordinator import ScanBusyError, ScanLockContext, scan_coordinator
+from .coordinator import CancellationCheckError, is_cancelled, try_scan_lock
 from .log import ScanLog
 
-
-class _DatCancellationCheckError(Exception):
-    """Raised when the host cancellation predicate itself fails."""
+# dat.db is rebuilt (VACUUM) after a scan when more than this share of its
+# pages is free: replacing the DAT rows each scan leaves free pages behind and
+# a VACUUM copies the whole file, so it is not worth it for a few pages.
+VACUUM_FREE_RATIO = 0.25
 
 
 def _source_row(report: DatFileReport, scanned_at: str) -> dict:
@@ -85,14 +86,43 @@ class DatScanner:
     def _cancelled(self, cancel_event):
         """Return ``True`` when the host or the cancel event requested a stop."""
 
-        if cancel_event is not None and cancel_event.is_set():
-            return True
-        try:
-            return bool(self._is_cancelled())
-        except Exception as exc:
+        def log_failure(exc):
             log(f"UMSA dat scan: cancellation predicate failed ({exc}); "
                 "aborting without publishing", level='error')
-            raise _DatCancellationCheckError(str(exc)) from exc
+
+        return is_cancelled(cancel_event, self._is_cancelled, log_failure)
+
+    def _stop_requested(self, cancel_event):
+        """Return whether a stop was requested; a failing predicate counts as a stop."""
+
+        try:
+            return self._cancelled(cancel_event)
+        except CancellationCheckError:
+            return True
+
+    @staticmethod
+    def _vacuum_if_fragmented(db_conn, repo):
+        """Rebuild dat.db when more than ``VACUUM_FREE_RATIO`` of its pages are free.
+
+        Runs on the scan connection after the commit of the published scan.
+        A failure (for example the file is busy because the GUI reads it) is
+        logged and ignored; it never fails the scan.
+        """
+
+        try:
+            pages, free, page_size = repo.page_stats()
+            if not pages or free / pages <= VACUUM_FREE_RATIO:
+                return
+            if db_conn.in_transaction:
+                db_conn.commit()
+            repo.vacuum()
+            pages_after, free_after, _size = repo.page_stats()
+            log(f"UMSA dat scan: vacuumed dat.db from "
+                f"{pages * page_size // 1048576} MB ({free} free pages) to "
+                f"{pages_after * page_size // 1048576} MB ({free_after} free "
+                "pages)", level='info')
+        except Exception as exc:  # noqa: BLE001 - a failed VACUUM must never fail the scan
+            log(f"UMSA dat scan: dat.db not vacuumed ({exc})", level='info')
 
     def _load_set_mapping(self):
         """Load the set mapping and the known driver names from ``umsa.db``.
@@ -214,19 +244,13 @@ class DatScanner:
             'log': None,
         }
 
-        try:
-            lock_ctx = ScanLockContext(scan_coordinator)
-            lock_ctx.__enter__()
-        except ScanBusyError:
-            log("UMSA dat scan: rejected, another scan is already running",
-                level='warning')
-            summary['busy'] = True
-            return summary
-
-        try:
+        with try_scan_lock() as locked:
+            if not locked:
+                log("UMSA dat scan: rejected, another scan is already running",
+                    level='warning')
+                summary['busy'] = True
+                return summary
             return self._scan_locked(datdir, cancel_event, summary)
-        finally:
-            lock_ctx.__exit__(None, None, None)
 
     def _scan_locked(self, datdir, cancel_event, summary):  # noqa: C901, PLR0912, PLR0915 - scan loop with abort handling
         """Run the DAT scan while the shared lock is held by the caller."""
@@ -293,7 +317,7 @@ class DatScanner:
                         summary['cancelled'] = True
                         log("UMSA dat scan: cancelled before file")
                         break
-                except _DatCancellationCheckError:
+                except CancellationCheckError:
                     summary['aborted'] = True
                     summary['errors'] += 1
                     break
@@ -339,7 +363,7 @@ class DatScanner:
                     self._report(
                         int(processed / total * 100) if total else 100, datfile
                     )
-                except _DatCancellationCheckError:
+                except CancellationCheckError:
                     summary['aborted'] = True
                     summary['errors'] += 1
                     try:
@@ -385,6 +409,9 @@ class DatScanner:
             if summary['published'] and self._machine_index is not None:
                 summary['machine_index'] = self._machine_index(
                     repo, self._progress or (lambda *_: None), self._is_cancelled)
+
+            if summary['published'] and not self._stop_requested(cancel_event):
+                self._vacuum_if_fragmented(db_conn, repo)
 
             return summary
         finally:

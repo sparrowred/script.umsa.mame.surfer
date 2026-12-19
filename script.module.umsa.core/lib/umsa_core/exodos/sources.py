@@ -26,7 +26,6 @@ from ..scan.inventory import (
     STATE_SKIPPED,  # noqa: F401 - re-export
     Inventory,
     SourceFile,
-    _posix_relative,
     probe_root,  # noqa: F401 - re-export
     walk_inventory,
 )
@@ -210,31 +209,27 @@ def unpacked_media(root, is_cancelled, progress=None) -> Inventory:
     return result
 
 
-def unpacked_extras(root, short_name) -> list:
+def unpacked_extras(root, short_name, is_cancelled=lambda: False) -> list | None:
     """Return the files below ``!dos/<short_name>/Extras``, recursive, without sizes.
 
     ``relative`` is relative to the root. A game without an Extras folder
-    gives ``[]``.
+    gives ``[]``, a cancelled walk ``None``. A folder that fails transiently
+    is retried (see :func:`~umsa_core.scan.inventory.walk_inventory`).
 
     Raises:
-        OSError: If the folder cannot be read.
+        OSError: If a folder still cannot be read after the retries.
     """
 
     base = os.path.join(root, *DOS_DIR, short_name, EXTRAS_DIR)
     if not os.path.isdir(base):
         return []
-
-    def onerror(exc):
-        raise exc
-
-    files = []
-    for dirpath, _dirnames, filenames in os.walk(base, onerror=onerror):
-        for name in filenames:
-            path = os.path.join(dirpath, name)
-            files.append(SourceFile(
-                _posix_relative(path, root), os.path.relpath(path, root),
-                None, None, None))
-    return files
+    inventory = _walk_inventory(base, root, is_cancelled, relative_to=root,
+                                with_size=False)
+    if inventory.state == STATE_CANCELLED:
+        return None
+    if inventory.state != STATE_COMPLETE:
+        raise OSError(f"cannot read {base!r} ({inventory.state})")
+    return inventory.files
 
 
 def file_crc32_and_size(path) -> tuple[int, int]:

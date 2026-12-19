@@ -19,7 +19,7 @@ from ..artwork import root_key_for_path
 from ..artwork_repository import ArtworkRepository, create_artwork_tables
 from ..dat_repository import DatRepository, create_dat_tables
 from ..logging import log
-from ..scan.coordinator import ScanBusyError, ScanLockContext, scan_coordinator
+from ..scan.coordinator import try_scan_lock
 from ..scan.log import ScanLog
 from ..sqlite import connect_sqlite, connect_sqlite_readonly
 from .artwork import PhaseResult, delete_other_roots
@@ -104,18 +104,12 @@ class ExodosScanner:
             attempted) and ``log`` (path of ``exodosscan.log`` or ``None``).
         """
 
-        try:
-            lock_ctx = ScanLockContext(scan_coordinator)
-            lock_ctx.__enter__()
-        except ScanBusyError:
-            log("UMSA exodos scan: rejected, another scan is already running",
-                level='warning')
-            return _new_summary(busy=True)
-
-        try:
+        with try_scan_lock() as locked:
+            if not locked:
+                log("UMSA exodos scan: rejected, another scan is already running",
+                    level='warning')
+                return _new_summary(busy=True)
             return self._scan_locked(exodos_path, cancel_event)
-        finally:
-            lock_ctx.__exit__(None, None, None)
 
     def _load_sets(self):
         """Return ``{sets.name: id}`` of software list ``exodos`` from umsa.db."""

@@ -15,7 +15,7 @@ from ..exodos.scanner import ExodosScanner
 from ..gb64.scanner import GB64Scanner
 from ..mame_xml import scan_machine_index
 from .artwork_scanner import ArtworkScanner
-from .coordinator import ScanBusyError, ScanLockContext, scan_coordinator
+from .coordinator import try_scan_lock
 from .dat_scanner import DatScanner
 
 
@@ -56,14 +56,10 @@ class ScanState:
         lock is re-entrant per thread.
         """
 
-        lock_ctx = ScanLockContext(scan_coordinator)
-        try:
-            lock_ctx.__enter__()
-        except ScanBusyError:
-            yield False
-            return
-
-        try:
+        with try_scan_lock() as locked:
+            if not locked:
+                yield False
+                return
             self.percent = 0
             self.what = start_what
             self.running = True
@@ -71,8 +67,6 @@ class ScanState:
                 yield True
             finally:
                 self.running = False
-        finally:
-            lock_ctx.__exit__(None, None, None)
 
 
 class Scans:

@@ -2,16 +2,18 @@
 
 Shared by the eXoDOS and GameBase64 scans. ``walk_inventory`` lists a tree once
 (optionally without a ``stat`` per file, which costs a network round trip each
-on a share).
+on a share) and retries a folder that fails transiently.
 """
 
 from __future__ import annotations
 
 import os
 import stat
+import time
 from dataclasses import dataclass, field
 
 from ..logging import log
+from .fs_retry import ListingCancelled, list_dir_with_retry
 
 # Inventory outcomes. Only ``complete`` (possibly empty) allows stale-unit
 # cleanup; every other value means the source was not read in full.
@@ -92,6 +94,45 @@ def _posix_relative(path, start) -> str:
     return os.path.relpath(path, start).replace(os.sep, "/")
 
 
+def _wait_unless_cancelled(seconds, is_cancelled) -> bool:
+    """Sleep ``seconds`` in short slices; return ``True`` when cancelled meanwhile."""
+
+    deadline = time.monotonic() + seconds
+    while True:
+        if is_cancelled():
+            return True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        time.sleep(min(0.1, remaining))
+
+
+def _split_entries(entries) -> tuple:
+    """Return ``(file names, sub-folder names)`` of the entries of one folder.
+
+    Like ``os.walk``: an entry whose type cannot be read counts as a file and
+    a link to a folder is not entered.
+    """
+
+    names = []
+    subdirs = []
+    for entry in entries:
+        try:
+            is_dir = entry.is_dir()
+        except OSError:
+            is_dir = False
+        if not is_dir:
+            names.append(entry.name)
+            continue
+        try:
+            is_link = entry.is_symlink()
+        except OSError:
+            is_link = False
+        if not is_link:
+            subdirs.append(entry.name)
+    return names, subdirs
+
+
 def walk_inventory(base, root, is_cancelled, relative_to=None, *,
                    with_size=True, progress=None,
                    label="scan sources") -> Inventory:
@@ -99,12 +140,19 @@ def walk_inventory(base, root, is_cancelled, relative_to=None, *,
 
     ``relative`` of a file is relative to ``relative_to`` (default ``base``),
     ``stored_path`` relative to ``root``. Cancellation is checked per file:
-    one folder can hold very many.
+    one folder can hold very many, and also while a retry waits.
+
+    Every folder is listed with the bounded retry of
+    :func:`~umsa_core.scan.fs_retry.list_dir_with_retry`, so a share that
+    drops out for a moment costs a delay, not the scan. A folder that still
+    fails after the retries (or a file whose size cannot be read) makes the
+    inventory ``incomplete``: its files are missing, so the source must not be
+    cleaned up.
 
     With ``with_size=False`` no file is examined with ``stat`` (one network
     round trip each on a share) and ``size`` stays ``None``. ``progress(count)``
     is called every ``PROGRESS_EVERY`` listed files and once at the end.
-    ``label`` prefixes the log line of a read error.
+    ``label`` prefixes the log lines of retries and read errors.
     """
 
     result = Inventory(label=base)
@@ -118,14 +166,30 @@ def walk_inventory(base, root, is_cancelled, relative_to=None, *,
     start = relative_to or base
     failed = False
 
-    def onerror(exc):
+    def onerror(exc, where):
         """Mark the walk incomplete and log the error."""
         nonlocal failed
         failed = True
         log(f"{label}: cannot read "
-            f"'{getattr(exc, 'filename', base)}': {exc}", level="error")
+            f"'{getattr(exc, 'filename', None) or where}': {exc}", level="error")
 
-    for dirpath, _dirnames, filenames in os.walk(base, onerror=onerror):
+    def wait(seconds):
+        return _wait_unless_cancelled(seconds, is_cancelled)
+
+    folders = [base]
+    while folders:
+        dirpath = folders.pop()
+        try:
+            entries = list_dir_with_retry(
+                dirpath, wait, scandir=os.scandir, what="folder", log_prefix=label)
+        except ListingCancelled:
+            result.state = STATE_CANCELLED
+            return result
+        except OSError as exc:
+            onerror(exc, dirpath)
+            continue
+        filenames, subdirs = _split_entries(entries)
+        folders.extend(os.path.join(dirpath, name) for name in reversed(subdirs))
         if is_cancelled():
             result.state = STATE_CANCELLED
             return result
@@ -141,7 +205,7 @@ def walk_inventory(base, root, is_cancelled, relative_to=None, *,
                 try:
                     size = os.path.getsize(path)
                 except OSError as exc:
-                    onerror(exc)
+                    onerror(exc, path)
                     continue
             result.files.append(SourceFile(
                 _posix_relative(path, start), os.path.relpath(path, root),

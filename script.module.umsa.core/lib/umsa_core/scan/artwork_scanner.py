@@ -6,7 +6,6 @@ dependencies in (importing ``database`` here would be circular). Every run
 that acquires the scan lock writes ``artscan.log`` with its status and duration.
 """
 
-import errno
 import os
 import sqlite3
 import threading
@@ -16,72 +15,15 @@ from ..artwork import root_key_for_path
 from ..artwork_repository import ArtworkRepository
 from ..logging import log
 from ..sqlite import connect_sqlite, connect_sqlite_readonly
-from .coordinator import ScanBusyError, ScanLockContext, scan_coordinator
+from .coordinator import CancellationCheckError, is_cancelled, try_scan_lock
+from .fs_retry import (
+    ListingCancelled,
+    classify_listing_error,
+    format_os_error,
+    list_dir_with_retry,
+)
 from .inventory import PROGRESS_EVERY
 from .log import ScanLog
-
-# Bounded retry for transient filesystem/network errors while listing artwork
-# directories (for example an SMB share briefly dropping out), kept small so
-# the UI stays responsive. ``_ART_LIST_ATTEMPTS`` counts the first try; each
-# entry of ``_ART_LIST_RETRY_DELAYS`` is the wait in seconds before a retry.
-_ART_LIST_ATTEMPTS = 3
-_ART_LIST_RETRY_DELAYS = (0.5, 1.0)
-
-# File-handle exhaustion (EMFILE/ENFILE) is *not* a network timeout. Retrying
-# it like one just keeps the process pinned at its descriptor limit, so it gets
-# a single short recovery attempt and then aborts the scan.
-_ART_LIST_RESOURCE_RECOVERY_DELAY = 0.5
-
-
-def _art_errno_values(*names):
-    """Return the errno values of ``names``, skipping names missing on this platform."""
-
-    return frozenset(
-        code for code in (getattr(errno, name, None) for name in names)
-        if code is not None
-    )
-
-
-# Transient network/filesystem conditions: retried a few times.
-_ART_LIST_TRANSIENT_ERRNOS = _art_errno_values(
-    "EAGAIN", "EWOULDBLOCK", "EINTR", "ETIMEDOUT",
-    "ECONNRESET", "ECONNABORTED",
-    "ENETRESET", "ENETDOWN", "ENETUNREACH",
-    "EHOSTDOWN", "EHOSTUNREACH",
-    "ESTALE", "EIO", "EREMOTEIO",
-)
-
-# Resource exhaustion: the process or the system is out of file handles. A
-# single short recovery retry is allowed, then the scan aborts cleanly.
-_ART_LIST_RESOURCE_ERRNOS = _art_errno_values("EMFILE", "ENFILE")
-
-# Raw Win32 error codes (``OSError.winerror``); no portable module exposes
-# them. Consulted only when ``winerror`` is present, with ``errno`` as the
-# fallback; the numbering is unrelated to the POSIX errno sets.
-_WINERROR_RESOURCE = frozenset({
-    4,     # ERROR_TOO_MANY_OPEN_FILES
-    8,     # ERROR_NOT_ENOUGH_MEMORY
-    14,    # ERROR_OUTOFMEMORY
-    1450,  # ERROR_NO_SYSTEM_RESOURCES
-    1816,  # ERROR_NOT_ENOUGH_QUOTA
-})
-_WINERROR_TRANSIENT = frozenset({
-    51,    # ERROR_REM_NOT_LIST
-    53,    # ERROR_BAD_NETPATH
-    54,    # ERROR_NETWORK_BUSY
-    55,    # ERROR_DEV_NOT_EXIST
-    59,    # ERROR_UNEXP_NET_ERR
-    64,    # ERROR_NETNAME_DELETED
-    67,    # ERROR_BAD_NET_NAME
-    121,   # ERROR_SEM_TIMEOUT
-    1117,  # ERROR_IO_DEVICE
-    1231,  # ERROR_NETWORK_UNREACHABLE
-    1232,  # ERROR_HOST_UNREACHABLE
-})
-
-
-class _ArtworkCancellationCheckError(Exception):
-    """Raised when the host cancellation predicate itself fails."""
 
 
 class _ArtworkScanResourceError(Exception):
@@ -92,63 +34,6 @@ class _ArtworkScanResourceError(Exception):
         self.what = what
         self.path = path
         self.exc = exc
-
-
-def _classify_listing_error(exc):
-    """Classify an exception as ``'resource'``, ``'transient'`` or ``None``.
-
-    Windows ``winerror`` takes precedence over ``errno`` when both are present,
-    because the errno mapping can be lossy. Everything else (missing paths,
-    wrong structure, permissions, programming errors) is ``None`` and must not
-    be retried.
-    """
-
-    winerror = getattr(exc, "winerror", None)
-    if winerror is not None:
-        if winerror in _WINERROR_RESOURCE:
-            return "resource"
-        if winerror in _WINERROR_TRANSIENT:
-            return "transient"
-
-    err = getattr(exc, "errno", None)
-    if err is not None:
-        if err in _ART_LIST_RESOURCE_ERRNOS:
-            return "resource"
-        if err in _ART_LIST_TRANSIENT_ERRNOS:
-            return "transient"
-
-    return None
-
-
-def _format_os_error(exc):
-    """Return a concise diagnostic string for an exception, incl. winerror."""
-
-    if not isinstance(exc, OSError):
-        return str(exc)
-
-    parts = []
-    err = getattr(exc, "errno", None)
-    if err is not None:
-        try:
-            message = os.strerror(err)
-        except (ValueError, OverflowError):
-            message = str(exc)
-        parts.append(f"errno {err} ({message})")
-    winerror = getattr(exc, "winerror", None)
-    if winerror is not None:
-        parts.append(f"winerror {winerror}")
-    if not parts:
-        parts.append(str(exc))
-    return ", ".join(parts)
-
-
-def _art_list_retry_delay(attempt):
-    """Return the delay in seconds before retry ``attempt`` (0-based, clamped)."""
-
-    delays = _ART_LIST_RETRY_DELAYS
-    if attempt < len(delays):
-        return delays[attempt]
-    return delays[-1]
 
 
 def _is_dir(entry):
@@ -282,7 +167,7 @@ class ArtworkScanner:
             return self._stat(unit_path).st_mtime
         except (OSError, ValueError) as exc:
             log(f"UMSA artwork scan: cannot stat '{unit_path}' "
-                f"({_format_os_error(exc)}); unit is scanned again",
+                f"({format_os_error(exc)}); unit is scanned again",
                 level='debug')
             return None
 
@@ -295,12 +180,7 @@ class ArtworkScanner:
     def _cancelled(self, cancel_event):
         """Return ``True`` when the host or the cancel event requested a stop."""
 
-        if cancel_event is not None and cancel_event.is_set():
-            return True
-        try:
-            return self._is_cancelled()
-        except Exception as exc:
-            raise _ArtworkCancellationCheckError(str(exc)) from exc
+        return is_cancelled(cancel_event, self._is_cancelled)
 
     def scan(self, paths=None, source=None, only_types=None, resume=True,
              cancel_event=None):
@@ -338,22 +218,16 @@ class ArtworkScanner:
             'log': None,
         }
 
-        try:
-            lock_ctx = ScanLockContext(scan_coordinator)
-            lock_ctx.__enter__()
-        except ScanBusyError:
-            log("UMSA artwork scan: rejected, another scan is already running",
-                level='warning')
-            summary['busy'] = True
-            return summary
-
-        try:
+        with try_scan_lock() as locked:
+            if not locked:
+                log("UMSA artwork scan: rejected, another scan is already running",
+                    level='warning')
+                summary['busy'] = True
+                return summary
             result = self._scan_locked(
                 paths, source, only_types, resume, cancel_event)
             result['busy'] = False
             return result
-        finally:
-            lock_ctx.__exit__(None, None, None)
 
     def _scan_locked(self, paths=None, source=None, only_types=None, resume=True,
                      cancel_event=None):
@@ -438,11 +312,11 @@ class _ArtworkScanRun:
             self._abort_reason = "the filesystem ran out of file handles"
             self._errors += 1
             log(f"UMSA artwork scan: aborted after listing {exc.what} "
-                f"'{exc.path}' failed ({_format_os_error(exc.exc)}); "
+                f"'{exc.path}' failed ({format_os_error(exc.exc)}); "
                 "completed units kept, unfinished unit not marked done",
                 level='error')
             return self._finish()
-        except _ArtworkCancellationCheckError as exc:
+        except CancellationCheckError as exc:
             self._aborted = True
             self._abort_reason = "the cancellation predicate failed"
             self._errors += 1
@@ -508,63 +382,31 @@ class _ArtworkScanRun:
         return self._scanner._cancelled(self._cancel_event)
 
     def _listing(self, path, what, classify_dirs=False):
-        """Scan one directory with the existing bounded retry policy."""
+        """Scan one directory with the bounded retry of :mod:`fs_retry`."""
 
-        last_exc = None
-        attempts = 0
-        resource_retried = False
-        max_attempts = _ART_LIST_ATTEMPTS + 1
-        while attempts < max_attempts:
-            attempts += 1
-            try:
-                with self._scanner._scandir(path) as entries:
-                    result = []
-                    for entry in entries:
-                        if classify_dirs:
-                            is_directory, error = _is_dir(entry)
-                            result.append((entry.name, is_directory, error))
-                        else:
-                            result.append(entry.name)
-                    return result
-            except OSError as exc:
-                last_exc = exc
-                kind = _classify_listing_error(exc)
-                if kind == "resource":
-                    if resource_retried or attempts >= max_attempts:
-                        log(f"UMSA artwork scan: aborting scan, file handles "
-                            f"still exhausted listing {what} '{path}' "
-                            f"({_format_os_error(exc)})", level='error')
-                        raise _ArtworkScanResourceError(what, path, exc) from exc
-                    resource_retried = True
-                    log(f"UMSA artwork scan: file handles exhausted listing "
-                        f"{what} '{path}' ({_format_os_error(exc)}); single "
-                        f"recovery retry in "
-                        f"{_ART_LIST_RESOURCE_RECOVERY_DELAY:.1f}s",
-                        level='warning')
-                    if self._cancel_event.wait(_ART_LIST_RESOURCE_RECOVERY_DELAY):
-                        log(f"UMSA artwork scan: cancelled while waiting to "
-                            f"retry listing {what} '{path}'", level='warning')
-                        return None
-                    continue
-                if kind != "transient":
-                    break
-                if attempts >= _ART_LIST_ATTEMPTS:
-                    break
-                delay = _art_list_retry_delay(attempts - 1)
-                log(f"UMSA artwork scan: transient error listing {what} "
-                    f"'{path}' ({_format_os_error(exc)}); retry "
-                    f"{attempts + 1}/{_ART_LIST_ATTEMPTS} in {delay:.1f}s",
-                    level='warning')
-                if self._cancel_event.wait(delay):
-                    log(f"UMSA artwork scan: cancelled while waiting to "
-                        f"retry listing {what} '{path}'", level='warning')
-                    return None
-            except Exception as exc:  # noqa: BLE001 - an unreadable folder is logged and skipped
-                last_exc = exc
-                break
+        try:
+            entries = list_dir_with_retry(
+                path, self._cancel_event.wait, scandir=self._scanner._scandir,
+                what=what, log_prefix="UMSA artwork scan")
+        except ListingCancelled:
+            return None
+        except OSError as exc:
+            if classify_listing_error(exc) == "resource":
+                raise _ArtworkScanResourceError(what, path, exc) from exc
+            last_exc = exc
+        except Exception as exc:  # noqa: BLE001 - an unreadable folder is logged and skipped
+            last_exc = exc
+        else:
+            if not classify_dirs:
+                return [entry.name for entry in entries]
+            result = []
+            for entry in entries:
+                is_directory, error = _is_dir(entry)
+                result.append((entry.name, is_directory, error))
+            return result
 
         log(f"UMSA artwork scan: cannot list {what} '{path}' "
-            f"({_format_os_error(last_exc)}); skipping", level='warning')
+            f"({format_os_error(last_exc)}); skipping", level='warning')
         return None
 
     def _discover(self):
@@ -611,7 +453,7 @@ class _ArtworkScanRun:
                 self._discovery_incomplete = True
                 log(f"UMSA artwork scan: could not determine whether "
                     f"'{entry_path}' is a directory for source "
-                    f"'{source_name}' ({_format_os_error(error)}); "
+                    f"'{source_name}' ({format_os_error(error)}); "
                     "skipping entry", level='warning')
         art_types.sort()
         log(f"UMSA artwork scan: root '{path}' source '{source_name}' "
@@ -683,7 +525,7 @@ class _ArtworkScanRun:
                 self._discovery_incomplete = True
                 log(f"UMSA artwork scan: could not determine whether "
                     f"'{entry_path}' is a directory "
-                    f"({_format_os_error(error)}); skipping entry",
+                    f"({format_os_error(error)}); skipping entry",
                     level='warning')
 
         if art_type in subdirs:

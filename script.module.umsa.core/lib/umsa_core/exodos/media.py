@@ -208,11 +208,14 @@ def _scan_unpacked(inventory, ctx, matched, present) -> bool:
             return False
         unit = UNPACKED_PREFIX + short
         try:
-            files = by_set.get(set_id, []) + unpacked_extras(root, short)
+            extras = unpacked_extras(root, short, is_cancelled)
         except OSError as exc:
             writer.record_error(unit, exc)
             report_progress(done)
             continue
+        if extras is None:
+            return False
+        files = by_set.get(set_id, []) + extras
         rows = []
         for item in files:
             kind = media_type(item.relative)

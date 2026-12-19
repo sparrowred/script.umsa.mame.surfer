@@ -39,8 +39,12 @@ def create_dat_tables(db_cursor: sqlite3.Cursor) -> None:
 
     Idempotent; data is never discarded. Missing ``origin``/``driver`` columns
     are added and rows without an origin get one inferred from ``file``.
+    Permanent staging tables of older versions are dropped (the staging
+    tables are ``TEMP`` tables now).
     """
 
+    for table in ("dat_staging", "dat_staging_set"):
+        db_cursor.execute(f"DROP TABLE IF EXISTS main.{table}")
     db_cursor.execute(
         """
         CREATE TABLE IF NOT EXISTS dat(
@@ -492,7 +496,12 @@ class DatRepository:
     def create_staging_tables(
         self, db_cursor: sqlite3.Cursor | None = None
     ) -> None:
-        """Create the staging tables used by a DAT scan, if not present."""
+        """Create the ``TEMP`` staging tables of a DAT scan, if not present.
+
+        A ``TEMP`` table lives in the connection only: staging, publishing and
+        clearing must use this repository's connection, and nothing of it
+        reaches the file of dat.db.
+        """
 
         _guard_staging_coordinated()
         close = False
@@ -502,7 +511,7 @@ class DatRepository:
         try:
             db_cursor.execute(
                 """
-                CREATE TABLE IF NOT EXISTS dat_staging(
+                CREATE TEMP TABLE IF NOT EXISTS dat_staging(
                     stage_id  INTEGER PRIMARY KEY AUTOINCREMENT,
                     file      VARCHAR(50),
                     entry     TEXT,
@@ -510,17 +519,16 @@ class DatRepository:
                 )
                 """
             )
-            _ensure_columns(db_cursor, "dat_staging", ("driver",))
             db_cursor.execute(
                 """
-                CREATE TABLE IF NOT EXISTS dat_staging_set(
+                CREATE TEMP TABLE IF NOT EXISTS dat_staging_set(
                     stage_id  INTEGER,
                     id        INTEGER
                 )
                 """
             )
             db_cursor.execute(
-                "CREATE INDEX IF NOT EXISTS idx_dat_staging_set_stage_id "
+                "CREATE INDEX IF NOT EXISTS temp.idx_dat_staging_set_stage_id "
                 "ON dat_staging_set(stage_id)"
             )
         finally:
@@ -810,6 +818,28 @@ class DatRepository:
             return split_lengths(row[0]) if row is not None else None
         finally:
             cursor.close()
+
+    def page_stats(self) -> tuple[int, int, int]:
+        """Return ``(page_count, freelist_count, page_size)`` of dat.db."""
+
+        cursor = self._conn.cursor()
+        try:
+            values = []
+            for pragma in ("page_count", "freelist_count", "page_size"):
+                cursor.execute(f"PRAGMA {pragma}")
+                values.append(cursor.fetchone()[0])
+            return values[0], values[1], values[2]
+        finally:
+            cursor.close()
+
+    def vacuum(self) -> None:
+        """Rebuild dat.db without its free pages.
+
+        Needs a connection without an open transaction and no other reader of
+        the file; ``sqlite3.OperationalError`` when the file is busy.
+        """
+
+        self._conn.execute("VACUUM")
 
     def publish_staged(self, origin: str, sources=None) -> int:
         """Replace the rows of ``origin`` with the staged data; return the count.

@@ -2,16 +2,18 @@
 
 Acquisition is non-blocking (a scan that cannot take it returns ``busy``) and
 re-entrant per thread; only the outermost release frees it. The lock does not
-coordinate separate processes.
+coordinate separate processes. The cancellation check shared by the scanners
+lives here too.
 """
 
 from __future__ import annotations
 
 import threading
+from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from typing_extensions import Self
+    from typing import Callable, Iterator
 
 
 class ScanCoordinator:
@@ -70,23 +72,51 @@ class ScanBusyError(Exception):
         self.message = message
 
 
-class ScanLockContext:
-    """Context manager that holds the shared scan lock for one workflow.
+@contextmanager
+def try_scan_lock(coordinator: ScanCoordinator | None = None) -> Iterator[bool]:
+    """Try to take the scan lock for the block; yield whether it was taken.
 
-    Raises :class:`ScanBusyError` on entry when another thread owns the lock.
+    Yields ``False`` (and never raises :class:`ScanBusyError`) when another
+    thread owns the lock. Re-entrant per thread; the lock is released on exit,
+    also when the block raises.
     """
 
-    def __init__(self, coordinator: ScanCoordinator | None = None) -> None:
-        self._coordinator = coordinator or scan_coordinator
-        self._acquired = False
+    held = coordinator or scan_coordinator
+    if not held.acquire():
+        yield False
+        return
+    try:
+        yield True
+    finally:
+        held.release()
 
-    def __enter__(self) -> Self:
-        if not self._coordinator.acquire():
-            raise ScanBusyError()
-        self._acquired = True
-        return self
 
-    def __exit__(self, exc_type, exc_val, exc_tb) -> None:
-        if self._acquired:
-            self._coordinator.release()
-            self._acquired = False
+class CancellationCheckError(Exception):
+    """Raised when the host cancellation predicate itself fails."""
+
+
+def is_cancelled(
+    cancel_event: threading.Event | None,
+    predicate: Callable[[], object],
+    on_error: Callable[[Exception], None] | None = None,
+) -> bool:
+    """Return whether the cancel event or the host predicate asks the scan to stop.
+
+    Args:
+        cancel_event: Optional event; a set event wins without asking ``predicate``.
+        predicate: Host predicate; a truthy result cancels.
+        on_error: Called with the exception when ``predicate`` raises, so the
+            scanner can log it in its own words.
+
+    Raises:
+        CancellationCheckError: When ``predicate`` raises.
+    """
+
+    if cancel_event is not None and cancel_event.is_set():
+        return True
+    try:
+        return bool(predicate())
+    except Exception as exc:
+        if on_error is not None:
+            on_error(exc)
+        raise CancellationCheckError(str(exc)) from exc
