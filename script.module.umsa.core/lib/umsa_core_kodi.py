@@ -160,8 +160,9 @@ def clear_stale_screensaver_state() -> None:
     The screensaver clears ``Running``, ``Mode`` and ``Manual`` when it ends.
     After a hard kill they stay set until Kodi restarts: every later start
     reports another active instance and Kodi's idle screensaver stays
-    inhibited. The frontend calls this once when it starts - no UMSA
-    screensaver is alive then (its dialogs are modal and take every input).
+    inhibited. The frontend calls this once when it starts. A screensaver
+    that starts the frontend clears its flags first; a flag found here
+    belongs to a killed screensaver.
     """
     window = xbmcgui.Window(SHARED_WINDOW_ID)
     names = (

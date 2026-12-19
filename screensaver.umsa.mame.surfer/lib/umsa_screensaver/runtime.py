@@ -83,6 +83,13 @@ class ScreensaverRuntime:
                 f"UMSA Screensaver: starting GUI for software {software_id}",
                 xbmc.LOGDEBUG,
             )
+            # The frontend starts asynchronously and treats flags it finds as
+            # left behind by a killed screensaver; the "finally" of _run clears
+            # them again (idempotent).
+            window = xbmcgui.Window(WINDOW_ID)
+            window.clearProperty(MODE_PROPERTY)
+            window.clearProperty(RUNNING_PROPERTY)
+            set_screensaver_manual(False)
             xbmc.executebuiltin(
                 f"RunScript({FRONTEND_ADDON_ID},select_software,{software_id})")
 

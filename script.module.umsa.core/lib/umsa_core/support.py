@@ -4,7 +4,9 @@ Idea: https://replay.marpirc.net/txt/scores3.htm lists all MAME arcade sets
 with replays, also scores and players (only the first 3).
 """
 
+import contextlib
 import os
+import shutil
 from io import BytesIO
 from re import findall, fullmatch
 from urllib.parse import urlencode
@@ -142,6 +144,24 @@ def marp_search(short_name='', long_name='', version='', first_rank=1, last_rank
         })
     return ret
 
+def _extract_member(zip_obj, name, final):
+    """Write the zip member ``name`` to ``final`` through a ``.part`` file.
+
+    The part file is replaced atomically, so an interrupted write never
+    leaves a truncated file under the final name. It is removed on failure.
+    """
+
+    part = final + ".part"
+    try:
+        with zip_obj.open(name) as source, open(part, "wb") as target:
+            shutil.copyfileobj(source, target)
+        os.replace(part, final)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.remove(part)
+        raise
+
+
 def marp_download(zip_url, path):
     """Return the ``.inp`` name of a MARP recording, downloaded into ``path`` if missing.
 
@@ -150,6 +170,7 @@ def marp_download(zip_url, path):
     Raises:
         ValueError: the downloaded zip holds no ``.inp`` file.
         URLError, BadZipFile: network and zip errors propagate.
+        OSError: the recording could not be written.
     """
 
     inp_name = os.path.split(zip_url)[1].replace('.zip', '.inp')
@@ -160,8 +181,7 @@ def marp_download(zip_url, path):
         with BytesIO(archive_data) as buffer, ZipFile(buffer) as zip_obj:
             for name in zip_obj.namelist():
                 if not name.endswith('/') and name.lower().endswith('.inp'):
-                    zip_obj.extract(name, path)
-                    os.rename(os.path.join(path, name), os.path.join(path, inp_name))
+                    _extract_member(zip_obj, name, os.path.join(path, inp_name))
                     extracted = True
                     break
         if not extracted:

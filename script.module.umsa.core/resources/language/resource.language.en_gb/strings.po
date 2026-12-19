@@ -224,7 +224,7 @@ msgid "The MAME program (mame or mame.exe). Empty: UMSA looks for mame in the PA
 msgstr ""
 
 msgctxt "#30201"
-msgid "Leave empty to search automatically: next to the MAME executable, then ~/.mame/mame.ini (Linux/macOS)."
+msgid "Leave empty to search automatically: next to the MAME executable, then ~/Library/Application Support/mame/mame.ini (macOS), ~/.mame/mame.ini (Linux/macOS) and /etc/mame/mame.ini (Linux)."
 msgstr ""
 
 msgctxt "#30202"
@@ -320,7 +320,7 @@ msgid "Aspect ratio of your screen, used to place the artwork correctly."
 msgstr ""
 
 msgctxt "#30226"
-msgid "Copy the ROMs and CHDs of every started game into the ROM temp folder and start from there (other emulators and Kodi RetroPlayer, not MAME). Off: only archives an emulator cannot read are extracted there."
+msgid "Copy the ROMs and CHDs of every started game into the ROM temp folder and start from there. MAME uses it with the machine index of the DAT scan; without the index MAME starts from its rompath. Off: only archives an emulator cannot read are extracted there."
 msgstr ""
 
 msgctxt "#30227"
@@ -360,7 +360,7 @@ msgid "Command line SID player (sidplayfp). When set it plays the SID music inst
 msgstr ""
 
 msgctxt "#30236"
-msgid "gme-pulse, or ffplay or mpv (both only when built with libgme). When set it plays SPC music instead of the Kodi add-on audiodecoder.gme. Leave empty to use the add-on."
+msgid "gme-pulse, or ffplay or mpv (both only when built with libgme). When set it plays SPC music instead of the Kodi add-ons audiodecoder.snesapu (preferred) and audiodecoder.gme. Leave empty to use the add-ons."
 msgstr ""
 
 msgctxt "#30237"
@@ -376,11 +376,11 @@ msgid "7z or unrar. Only needed when Kodi's vfs.rar add-on is missing and no 7z/
 msgstr ""
 
 msgctxt "#30240"
-msgid "Region tried after region 1 when the software has no set of region 1. Leave empty to use only the regions before."
+msgid "Region tried after region 1 when the software has no set of region 1. None: only the regions before are used."
 msgstr ""
 
 msgctxt "#30241"
-msgid "Region tried after region 2. Leave empty to use only the regions before."
+msgid "Region tried after region 2. None: only the regions before are used."
 msgstr ""
 
 msgctxt "#30242"
