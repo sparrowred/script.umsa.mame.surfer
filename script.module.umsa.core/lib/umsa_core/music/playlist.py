@@ -504,6 +504,9 @@ class MusicPlaylist:
         return RandomTuneSource(
             lambda: self._pool_candidates(kind), open_file, skip_short=skip_short)
 
+    def _has_vgm_archive(self, row):
+        return self._find_vgm_archive(row['name']) is not None
+
     def _make_vgm_source(self, mode):
         """Return the :class:`RandomTuneSource` of a VGM ``mode`` for the session.
 
@@ -516,7 +519,7 @@ class MusicPlaylist:
         state = VgmPickState()
 
         def candidates():
-            candidate = pick_vgm_candidate(db_path, mode, state)
+            candidate = pick_vgm_candidate(db_path, mode, state, self._has_vgm_archive)
             return [] if candidate is None else [(candidate, None)]
 
         def open_file(row):
@@ -920,7 +923,7 @@ class MusicPlaylist:
 
         db_path = self._settings.settings_folder
         mode = self._vgm_mode()
-        candidate = pick_vgm_candidate(db_path, mode, self._vgm_state)
+        candidate = pick_vgm_candidate(db_path, mode, self._vgm_state, self._has_vgm_archive)
         if candidate is None:
             return None
         archive = self._find_vgm_archive(candidate['name'])

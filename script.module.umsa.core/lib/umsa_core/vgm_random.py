@@ -10,7 +10,7 @@ from collections import deque
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 from random import choice, randint
-from typing import Any
+from typing import Any, Callable
 from zipfile import ZipFile
 
 from umsa_core.game_repository import random_vgm_batch
@@ -39,13 +39,18 @@ class VgmPickState:
     last_favorite: tuple | None = None
 
 
-def pick_vgm_candidate(db_path: str, mode: str, state: VgmPickState) -> dict[str, Any] | None:
+def pick_vgm_candidate(db_path: str, mode: str, state: VgmPickState,
+                       has_archive: Callable[[dict], bool] | None = None,
+                       ) -> dict[str, Any] | None:
     """Return the next candidate set of the random playback, ``None`` when there is none.
 
     Favourites mode: a random favourite, not the last one when there are
     others; the list is read for every pick, so a favourite removed meanwhile
-    is not picked again (the playlist drops it from its queue). Other modes: the next set of a batch of random sets
-    from umsa.db, which is read again when it is used up.
+    is not picked again (the playlist drops it from its queue). Other modes:
+    the next set of a batch of random sets from umsa.db, which is read again
+    when it is used up; with ``has_archive(set)`` only the sets whose zip is
+    there are kept, so a collection with few zips does not end the picking.
+    ``None`` also when a whole batch has no zip.
     """
 
     if mode == VGM_MODE_FAVORITES:
@@ -59,7 +64,10 @@ def pick_vgm_candidate(db_path: str, mode: str, state: VgmPickState) -> dict[str
         state.last_favorite = (picked['id'], picked['member'])
         return picked
     if not state.candidates:
-        state.candidates.extend(random_vgm_batch(db_path, VGM_RANDOM_BATCH_SIZE))
+        batch = random_vgm_batch(db_path, VGM_RANDOM_BATCH_SIZE)
+        if has_archive is not None:
+            batch = [row for row in batch if has_archive(row)]
+        state.candidates.extend(batch)
     return state.candidates.popleft() if state.candidates else None
 
 
