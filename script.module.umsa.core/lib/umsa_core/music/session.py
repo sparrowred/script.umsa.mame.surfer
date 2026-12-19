@@ -62,6 +62,19 @@ class TuneCollection(Protocol):
         """Return the file the command line player gets for ``tune``."""
 
 
+def tune_of_url_in(paths, url):
+    """Return the 1-based tune whose path equals ``url`` or is its prefix followed by ``/``.
+
+    A decoder with track support may report a track path below the file; that
+    counts as the file. Empty paths (a tune that was not made local) never match.
+    """
+
+    for tune, path in enumerate(paths, start=1):
+        if path and (url == path or url.startswith(path + '/')):
+            return tune
+    return None
+
+
 def _ms(seconds):
     """Return ``seconds`` as whole milliseconds for a ``Wait``."""
 

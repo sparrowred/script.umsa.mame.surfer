@@ -26,6 +26,7 @@ from umsa_core.music.rsn_archive import (
     list_rsn,
     rsn_path,
 )
+from umsa_core.music.session import tune_of_url_in
 from umsa_core.music.vgm_favorites import load_spc_favorites
 from umsa_core.spc_tunes import SpcTag, format_spc_title, parse_id666, read_id666, spc_members
 from umsa_core.vgm_header import SHORT_VGM_SECONDS
@@ -110,11 +111,7 @@ class SpcSet:
         that counts as the file.
         """
 
-        for tune in range(1, self.songs + 1):
-            path = self.process_file(tune)
-            if url == path or url.startswith(path + '/'):
-                return tune
-        return None
+        return tune_of_url_in((self.process_file(tune) for tune in range(1, self.songs + 1)), url)
 
 
 @dataclass(frozen=True)
@@ -246,28 +243,40 @@ def _reader_on(reader):
     return reader if reader is not None and reader.available() else None
 
 
-def _unpack(archive, target, settings, wait, reader):
+def _unpack_with(archive, target, settings, wait, reader, member=None):
     """Fill ``target`` with the ``.spc`` files of ``archive``: the reader first, then a program.
+
+    Only ``member`` is copied or unpacked when it is given.
 
     Raises:
         LookupError: Neither way unpacked a track.
         ShutdownRequested: The host stops while copying.
     """
 
+    what = repr(archive) if member is None else f"{member!r} of {archive!r}"
     if _reader_on(reader) is not None:
         try:
-            if reader.copy_all(archive, target, wait):
+            if member is None:
+                copied = reader.copy_all(archive, target, wait)
+            else:
+                copied = reader.copy_member(archive, member, target, wait)
+            if copied:
                 return
         except ShutdownRequested:
             raise
         except Exception as error:  # noqa: BLE001 - any vfs.rar failure falls back to the archive program
-            log(f"UMSA music: vfs.rar failed for {archive!r}: {error}", level='warning')
-        log(f"UMSA music: vfs.rar gave no tracks of {archive!r}", level='debug')
+            log(f"UMSA music: vfs.rar failed for {what}: {error}", level='warning')
+        log(f"UMSA music: vfs.rar gave no tracks of {what}", level='debug')
         empty_folder(target)
     candidates = archiver_candidates(settings.archiver_exe)
-    if candidates and extract_rsn(archive, target, candidates, wait=wait):
-        return
-    raise LookupError(f"no way to unpack {archive!r}")
+    if candidates:
+        if member is None:
+            extracted = extract_rsn(archive, target, candidates, wait=wait)
+        else:
+            extracted = extract_rsn_member(archive, member, target, candidates, wait=wait)
+        if extracted:
+            return
+    raise LookupError(f"no way to unpack {what}")
 
 
 def _members_below(folder):
@@ -310,7 +319,7 @@ def prepare_spc_set(set_info, settings, cache, wait, reader=None):
     if archive is None:
         raise FileNotFoundError(f"{set_info['name']}.rsn")
     folder = cache.extract_tree(
-        archive, lambda part: _unpack(archive, part, settings, wait, reader))
+        archive, lambda part: _unpack_with(archive, part, settings, wait, reader))
     members = _members_below(folder)
     if not members:
         raise LookupError(f"no track in {archive!r}")
@@ -366,8 +375,8 @@ def _read_member_tag(archive, member, reader):
         return SpcTag(stem, '', '', '', 0, 0.0)
 
 
-def _rsn_track(row, archive, listing, member, skip_short, reader):
-    """Return the :class:`RsnTrack` of ``member``, ``None`` for a jingle when ``skip_short``.
+def _rsn_track(row, archive, listing, member, reader):
+    """Return the :class:`RsnTrack` of ``member``.
 
     Raises:
         LookupError: ``member`` is not in ``listing``; no number outside the
@@ -377,32 +386,10 @@ def _rsn_track(row, archive, listing, member, skip_short, reader):
     if member not in listing:
         raise LookupError(f"{member!r} is not in {archive!r}")
     number = listing.index(member) + 1
-    track = RsnTrack(
+    return RsnTrack(
         set_id=row['id'], set_name=row['name'], gamename=row['gamename'],
         archive=archive, member=member, number=number, count=len(listing),
         tag=_read_member_tag(archive, member, reader))
-    if skip_short and 0 < track.length_of(1) < SHORT_VGM_SECONDS:
-        return None
-    return track
-
-
-def _random_rsn_track(row, archive, listing, skip_short, rng, reader):
-    """Return an :class:`RsnTrack` of a random member of ``listing``.
-
-    Tries up to ``SPC_MEMBER_TRIES`` members; with ``skip_short`` a jingle
-    makes it try another one.
-
-    Raises:
-        _OnlyJingles: Every tried member is a jingle.
-    """
-
-    for member in rng.sample(list(listing), min(SPC_MEMBER_TRIES, len(listing))):
-        track = _rsn_track(row, archive, listing, member, skip_short, reader)
-        if track is not None:
-            return track
-        log(f"UMSA music: SPC {row['name']} {member!r} is a jingle, trying another",
-            level='debug')
-    raise _OnlyJingles(f"only jingles tried in {row['name']}")
 
 
 def _list_members(archive, settings, wait, reader):
@@ -434,30 +421,6 @@ def _list_members(archive, settings, wait, reader):
     return members
 
 
-def _unpack_member(archive, member, target, settings, wait, reader):
-    """Fill ``target`` with the one ``member``: the reader first, then an archive program.
-
-    Raises:
-        LookupError: Neither way unpacked the member.
-        ShutdownRequested: The host stops while copying.
-    """
-
-    if _reader_on(reader) is not None:
-        try:
-            if reader.copy_member(archive, member, target, wait):
-                return
-        except ShutdownRequested:
-            raise
-        except Exception as error:  # noqa: BLE001 - any vfs.rar failure falls back to the archive program
-            log(f"UMSA music: vfs.rar failed for {member!r} of {archive!r}: {error}",
-                level='warning')
-        empty_folder(target)
-    candidates = archiver_candidates(settings.archiver_exe)
-    if candidates and extract_rsn_member(archive, member, target, candidates, wait=wait):
-        return
-    raise LookupError(f"no way to unpack {member!r} of {archive!r}")
-
-
 def prepare_spc_member(set_info, member, settings, cache, wait, reader=None):
     """Make one member of an SPC set local and read its tag.
 
@@ -475,7 +438,8 @@ def prepare_spc_member(set_info, member, settings, cache, wait, reader=None):
     if archive is None:
         raise FileNotFoundError(f"{set_info['name']}.rsn")
     folder = cache.extract_tree(
-        archive, lambda part: _unpack_member(archive, member, part, settings, wait, reader),
+        archive,
+        lambda part: _unpack_with(archive, part, settings, wait, reader, member),
         part_name=member)
     members = _members_below(folder)
     if not members:
@@ -489,8 +453,8 @@ class _OnlyJingles(LookupError):
     """Every tried member of a set is a jingle."""
 
 
-def _random_member(row, members, settings, cache, wait, skip_short, rng, reader):
-    """Return a one-member set of a random member of ``members``.
+def _random_try(row, members, rng, load, skip_short):
+    """Return ``load(member)`` of a random member of ``members``.
 
     Tries up to ``SPC_MEMBER_TRIES`` members; with ``skip_short`` a jingle
     makes it try another one.
@@ -500,9 +464,9 @@ def _random_member(row, members, settings, cache, wait, skip_short, rng, reader)
     """
 
     for member in rng.sample(list(members), min(SPC_MEMBER_TRIES, len(members))):
-        spc = prepare_spc_member(row, member, settings, cache, wait, reader)
-        if not (skip_short and 0 < spc.length_of(1) < SHORT_VGM_SECONDS):
-            return spc
+        track = load(member)
+        if not (skip_short and 0 < track.length_of(1) < SHORT_VGM_SECONDS):
+            return track
         log(f"UMSA music: SPC {row['name']} {member!r} is a jingle, trying another",
             level='debug')
     raise _OnlyJingles(f"only jingles tried in {row['name']}")
@@ -524,8 +488,10 @@ def _load_direct_rsn(row, settings, skip_short, rng, reader):
         return None
     member = row.get('member')
     if member:
-        return _rsn_track(row, archive, listing, member, False, reader)
-    return _random_rsn_track(row, archive, listing, skip_short, rng, reader)
+        return _rsn_track(row, archive, listing, member, reader)
+    return _random_try(
+        row, listing, rng, lambda name: _rsn_track(row, archive, listing, name, reader),
+        skip_short)
 
 
 def load_random_spc(row, settings, cache, wait, rng=random, skip_short=False,
@@ -563,7 +529,10 @@ def load_random_spc(row, settings, cache, wait, rng=random, skip_short=False,
             raise FileNotFoundError(f"{row['name']}.rsn")
         members = _list_members(archive, settings, wait, reader)
         if members:
-            return _random_member(row, members, settings, cache, wait, skip_short, rng, reader)
+            return _random_try(
+                row, members, rng,
+                lambda name: prepare_spc_member(row, name, settings, cache, wait, reader),
+                skip_short)
     except _OnlyJingles:
         raise
     except LookupError as error:

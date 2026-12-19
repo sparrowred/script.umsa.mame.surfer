@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from zipfile import ZipFile
 
 from umsa_core.logging import log
+from umsa_core.music.session import tune_of_url_in
 from umsa_core.vgm_header import calculate_playback_plan, format_vgm_title, parse_vgm_header
 
 
@@ -100,10 +101,7 @@ class VgmZipSet:
         that counts as the file.
         """
 
-        for tune, track_url in enumerate(self.urls, start=1):
-            if track_url and (url == track_url or url.startswith(track_url + '/')):
-                return tune
-        return None
+        return tune_of_url_in(self.urls, url)
 
 
 def vgm_url(archive, member, cache):

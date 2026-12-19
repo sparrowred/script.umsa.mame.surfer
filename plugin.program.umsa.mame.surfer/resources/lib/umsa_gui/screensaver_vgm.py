@@ -5,13 +5,14 @@ music info of the running playback and turns the player keys into commands of
 the music service (``music_client``).
 """
 
-import threading
 from dataclasses import dataclass
+from functools import partial
 from random import randint
 
 import xbmc
 import xbmcaddon
 import xbmcgui
+from umsa_core.music.threads import spawn_thread
 from umsa_core.screensaver_request import REQUEST_MODE_ROTATION, encode_request
 from umsa_core.window_properties import (
     MUSIC_ACTIVE_PROPERTY,
@@ -185,11 +186,7 @@ def choose_playlist_music(ctx, replace_current=False):
         selected_formats, include_jingles, favorites_only, gamelist)
 
 
-def _spawn_thread(target, *args):
-    """Run ``target(*args)`` in a daemon thread."""
-
-    threading.Thread(
-        target=target, args=args, name="umsa-start-music", daemon=True).start()
+_spawn_thread = partial(spawn_thread, name="umsa-start-music")
 
 
 def _start_when_idle(ctx, kinds, include_jingles, favorites_only, gamelist):

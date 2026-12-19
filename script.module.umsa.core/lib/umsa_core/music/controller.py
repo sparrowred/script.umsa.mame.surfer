@@ -14,6 +14,7 @@ import sqlite3
 import sys
 import threading
 from dataclasses import dataclass, field
+from functools import partial
 from typing import Any, Callable
 from zipfile import BadZipFile, ZipFile
 
@@ -39,6 +40,7 @@ from umsa_core.music.playlist import (
 )
 from umsa_core.music.sid import load_random_sid, relative_sid_path
 from umsa_core.music.spc import prepare_spc_set
+from umsa_core.music.threads import spawn_thread
 from umsa_core.music.vgm_zip import load_vgm_zip_set
 from umsa_core.music_lists import VGMPLAY_LIST
 from umsa_core.settings import VGM_BACKEND_MAME, resolve_mame_exe, resolve_mame_setup
@@ -165,12 +167,6 @@ def vgm_playback_settings(settings, platform: str = sys.platform,
     }
 
 
-def _spawn_thread(target, *args):
-    """Run ``target(*args)`` in a daemon thread."""
-
-    threading.Thread(target=target, args=args, name="umsa-music-command", daemon=True).start()
-
-
 def _single_vgm_member(archive, request):
     """Return the member of the zip ``archive`` that a single ``play_tunes`` request names.
 
@@ -255,7 +251,7 @@ class MusicController:
         self._notice = notice
         self._emulator_running = emulator_running
         self._process_backends = dict(process_backends or {})
-        self._spawn = spawn or _spawn_thread
+        self._spawn = spawn or partial(spawn_thread, name="umsa-music-command")
         self._lock = threading.Lock()
         self._tunes_token = 0
         self._album: _VgmAlbum | None = None

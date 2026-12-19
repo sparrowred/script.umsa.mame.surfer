@@ -7,8 +7,8 @@ the shared window. Nothing is played in the frontend.
 
 from __future__ import annotations
 
-from umsa_core.music.db import random_sid_batch
-from umsa_core.music.kinds import KIND_SID, KIND_SPC, KIND_VGM
+from umsa_core.music.availability import any_kind_playable as core_any_kind_playable
+from umsa_core.music.availability import available_kinds as core_available_kinds
 from umsa_core.window_properties import (
     MUSIC_COMMAND_PLAY_PLAYLIST,
     MUSIC_COMMAND_PLAY_TUNES,
@@ -33,35 +33,16 @@ from umsa_core_kodi import (
 from . import optional_plugins
 
 
-def _vgm_playable(settings):
-    """Return whether MAME, a VGM player or the GME add-on can play VGMs."""
-
-    return bool(settings.mame_exe or settings.vgmplay_exe
-                or optional_plugins.music_players(settings).vgm_addon())
-
-
 def any_kind_playable(settings):
     """Return whether a player for any format exists, without a database query."""
 
-    players = optional_plugins.music_players(settings)
-    return bool(_vgm_playable(settings) or players.sid_playable() or players.spc_playable())
+    return core_any_kind_playable(settings, optional_plugins.music_players(settings))
 
 
 def available_kinds(settings):
-    """Return the playable music formats in VGM, SID, SPC order.
+    """Return the playable music formats in VGM, SID, SPC order."""
 
-    A SID needs a player and one SID row in the database.
-    """
-
-    players = optional_plugins.music_players(settings)
-    kinds = []
-    if _vgm_playable(settings):
-        kinds.append(KIND_VGM)
-    if players.sid_playable() and random_sid_batch(settings.settings_folder, limit=1):
-        kinds.append(KIND_SID)
-    if players.spc_playable():
-        kinds.append(KIND_SPC)
-    return tuple(kinds)
+    return core_available_kinds(settings, optional_plugins.music_players(settings))
 
 
 def _filter_of(gamelist):

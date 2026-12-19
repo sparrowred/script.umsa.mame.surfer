@@ -14,10 +14,13 @@ import sqlite3
 import threading
 import time
 from collections import deque
+from functools import partial
+from types import SimpleNamespace
 from zipfile import BadZipFile, ZipFile
 
 from umsa_core import calculate_playback_plan, parse_vgm_header
 from umsa_core.logging import log
+from umsa_core.music.availability import available_kinds
 from umsa_core.music.db import (
     random_sid_batch,
     random_spc_batch,
@@ -39,6 +42,7 @@ from umsa_core.music.spc import (
     sets_with_archive,
     spc_member_tune,
 )
+from umsa_core.music.threads import spawn_thread
 from umsa_core.music.vgm_favorites import load_sid_favorites
 from umsa_core.music.vgm_random import (
     VGM_MODE_ALL,
@@ -89,13 +93,6 @@ NOTICE_STARTING = 'starting'
 NOTICE_NO_FAVORITES = 'no_favorites'
 NOTICE_NOTHING_FOUND = 'nothing_found'
 NOTICE_FAVORITE_FAILED = 'favorite_failed'
-
-
-def _spawn_thread(target, *args):
-    """Run ``target(*args)`` in a daemon thread."""
-
-    threading.Thread(
-        target=target, args=args, name="umsa-random-music", daemon=True).start()
 
 
 def _entry_key(entry):
@@ -190,7 +187,7 @@ class MusicPlaylist:
         self.sid_playable = sid_playable
         self.spc_playable = spc_playable or (lambda: False)
         self._vgm_addon = vgm_addon or (lambda: False)
-        self._spawn = spawn or _spawn_thread
+        self._spawn = spawn or partial(spawn_thread, name="umsa-random-music")
         self._lock = threading.Lock()
         self._ahead = threading.Condition(self._lock)
         self._last_playlist = None
@@ -225,25 +222,13 @@ class MusicPlaylist:
 
         return self._active
 
-    def _vgm_playable(self):
-        """Return whether a MAME, a VGM player or the GME add-on can play VGMs."""
-
-        return bool(getattr(self._settings, "mame_exe", "")
-                    or getattr(self._settings, "vgmplay_exe", "")
-                    or self._vgm_addon())
-
     def available_kinds(self):
         """Return the playable music formats in VGM, SID, SPC order."""
 
-        kinds = []
-        if self._vgm_playable():
-            kinds.append(KIND_VGM)
-        if (self.sid_playable()
-                and random_sid_batch(self._settings.settings_folder, limit=1)):
-            kinds.append(KIND_SID)
-        if self.spc_playable():
-            kinds.append(KIND_SPC)
-        return tuple(kinds)
+        players = SimpleNamespace(
+            vgm_addon=self._vgm_addon, sid_playable=self.sid_playable,
+            spc_playable=self.spc_playable)
+        return available_kinds(self._settings, players)
 
     def start_playlist(self, kinds, include_jingles=False, favorites_only=False,
                        set_filter=None):
@@ -478,31 +463,16 @@ class MusicPlaylist:
             return [] if candidate is None else [(candidate, None)]
 
         def open_file(row):
-            archive = self._find_vgm_archive(row['name'])
-            if archive is None:
-                raise LookupError(f"{row['name']}.zip")
-            with ZipFile(archive) as zipped:
-                members = zipped.namelist()
-            number = choose_vgm_track(archive, members, mode, row)
-            if number is None:
-                raise LookupError(f"no usable track in {archive!r}")
+            chosen = self._choose_vgm_member(row, mode)
+            if chosen is None:
+                raise LookupError(f"no usable VGM track in {row['name']}.zip")
             return load_random_vgm(
                 row, self._find_vgm_archive,
-                self._archive_cache(), max_seconds, member=members[number - 1])
+                self._archive_cache(), max_seconds, member=chosen[2])
 
         def choose_tune(collection, row):
             # only the member chosen in open_file was extracted
-            number = next((tune for tune, url in enumerate(collection.urls, start=1) if url), None)
-            try:
-                if (number is not None and mode == VGM_MODE_FAVORITES
-                        and not self._menu_jingles
-                        and _is_short_member(collection.archive, collection.members[number - 1])):
-                    return None
-                return number
-            except (BadZipFile, OSError) as error:
-                log(f"UMSA music: random VGM {collection.set_name}.zip unreadable: {error}",
-                    level='warning')
-                return None
+            return next((tune for tune, url in enumerate(collection.urls, start=1) if url), None)
 
         return RandomTuneSource(candidates, open_file, choose_tune=choose_tune)
 
@@ -873,6 +843,34 @@ class MusicPlaylist:
                     return False
         return False
 
+    def _choose_vgm_member(self, candidate, mode):
+        """Return ``(archive, number, member)`` of a track of the candidate's zip, ``None`` when unusable.
+
+        ``number`` is the 1-based position in the zip. A missing or unreadable
+        zip is logged. With favourites only and no jingles a jingle is
+        refused before anything is extracted or parsed.
+        """
+
+        name = candidate['name']
+        archive = self._find_vgm_archive(name)
+        if archive is None:
+            log(f"UMSA music: random VGM {name}.zip not found", level='warning')
+            return None
+        try:
+            with ZipFile(archive) as zipped:
+                members = zipped.namelist()
+            number = choose_vgm_track(archive, members, mode, candidate)
+            if number is None:
+                return None
+            member = members[number - 1]
+            if (mode == VGM_MODE_FAVORITES and not self._menu_jingles
+                    and _is_short_member(archive, member)):
+                return None
+        except (BadZipFile, OSError) as error:
+            log(f"UMSA music: random VGM {name}.zip unreadable: {error}", level='warning')
+            return None
+        return archive, number, member
+
     def _pick_vgm(self):
         """Return ``(vgm, title, plan, track info)`` of the next VGM track, ``None`` when unusable."""
 
@@ -881,29 +879,10 @@ class MusicPlaylist:
         candidate = pick_vgm_candidate(db_path, mode, self._vgm_state, self._has_vgm_archive)
         if candidate is None:
             return None
-        archive = self._find_vgm_archive(candidate['name'])
-        if archive is None:
-            log(f"UMSA music: random VGM {candidate['name']}.zip not found", level='warning')
+        chosen = self._choose_vgm_member(candidate, mode)
+        if chosen is None:
             return None
-        try:
-            with ZipFile(archive) as zipped:
-                members = zipped.namelist()
-        except (BadZipFile, OSError) as error:
-            log(f"UMSA music: random VGM {candidate['name']}.zip unreadable: {error}",
-                level='warning')
-            return None
-        number = choose_vgm_track(archive, members, mode, candidate)
-        if number is None:
-            return None
-        member = members[number - 1]
-        if mode == VGM_MODE_FAVORITES and not self._menu_jingles:
-            try:
-                if _is_short_member(archive, member):
-                    return None
-            except (BadZipFile, OSError) as error:
-                log(f"UMSA music: random VGM {candidate['name']}.zip unreadable: {error}",
-                    level='warning')
-                return None
+        archive, number, member = chosen
         header = parse_vgm_header(archive, member, logger=log)
         plan = calculate_playback_plan(header, max_seconds=self._settings.vgm_max_duration)
         title = format_vgm_title(member, candidate['gamename'])
