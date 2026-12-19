@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import http.client
 import socket
 import ssl
 from urllib.error import HTTPError, URLError
@@ -70,8 +71,19 @@ def open_url(url: str, data: bytes | None = None, timeout: float = 10,
     Raises:
         ValueError: If ``url`` is not an ``https://`` URL.
         OSError: The ``urlopen`` errors; of the HTTP attempt when both fail,
-            chained to the HTTPS error.
+            chained to the HTTPS error. An ``http.client.HTTPException`` (a
+            broken status line or header) is raised as ``OSError``.
     """
+
+    try:
+        return _open_url(url, data=data, timeout=timeout, headers=headers)
+    except http.client.HTTPException as error:
+        raise OSError(f"{url}: {type(error).__name__}: {error}") from error
+
+
+def _open_url(url: str, data: bytes | None = None, timeout: float = 10,
+              headers: dict | None = None):
+    """Open ``url`` as :func:`open_url` does, without mapping ``HTTPException``."""
 
     if not url.startswith("https://"):
         raise ValueError(f"open_url needs an https:// URL, got {url!r}")

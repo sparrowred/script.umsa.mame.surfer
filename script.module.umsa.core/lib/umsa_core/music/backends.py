@@ -70,6 +70,8 @@ class ProcessMusicBackend:
 
         Raises:
             ProcessLaunchError: The player cannot be started.
+            NotImplementedError: ``collection`` has no local file to play
+                (``process_file``; an RSN or VGM collection).
         """
 
         self._max_seconds = max_seconds

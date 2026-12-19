@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 from typing import Callable, Iterable, Sequence
 
 from .abort import Wait
+from .logging import log
 from .mame_xml import required_disks, required_rom_zips
 from .rom_cache import copy_to_cache, find_in_rompath, is_cached
 from .rom_list import MARK_COPY, MARK_DECIDE, ReviewEntry
@@ -77,12 +78,15 @@ class ExportReport:
         current: Number of files that already had a current copy.
         planned: Destination paths a dry run would write.
         missing: ``(rel path, set that needs it)`` of files not in the rompath.
+        error: Why the run stopped early (``<destination>: <OSError>``), ``''``
+            when it went through.
     """
 
     copied: list[str] = field(default_factory=list)
     current: int = 0
     planned: list[str] = field(default_factory=list)
     missing: list[tuple] = field(default_factory=list)
+    error: str = ''
 
 
 class ExportLayout:
@@ -183,6 +187,10 @@ def run_export(plan: ExportPlan, layout: ExportLayout, rom_paths: Sequence[str],
     (:data:`umsa_core.abort.Wait`) stops a running copy with
     :class:`umsa_core.abort.ShutdownRequested`, which removes the partial
     file. ``progress(done, total, rel)`` is called before each file.
+
+    A copy that fails with ``OSError`` (target full or read-only) removes
+    its partial file and stops the run: the report holds what was done so
+    far and the reason in ``error``.
     """
 
     report = ExportReport()
@@ -203,6 +211,13 @@ def run_export(plan: ExportPlan, layout: ExportLayout, rom_paths: Sequence[str],
         elif dry_run:
             report.planned.append(destination)
         else:
-            copy_to_cache(original, destination, None, wait)
+            try:
+                copy_to_cache(original, destination, None, wait)
+            except OSError as error:
+                # The next copies would fail the same way (full or read-only target).
+                log(f'UMSA export: copy of {original} to {destination} failed: {error}',
+                    level='error')
+                report.error = f'{destination}: {error}'
+                break
             report.copied.append(destination)
     return report

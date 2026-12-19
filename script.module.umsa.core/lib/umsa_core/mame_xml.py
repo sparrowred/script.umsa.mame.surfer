@@ -313,8 +313,13 @@ def scan_machine_index(repo, hash_paths, mame_exe, working_dir='',
     source = find_source(hash_paths, mame_exe)
     if not source:
         return 'Machine index: skipped, no mame.xml in the hashpath and no MAME executable'
-    stat = os.stat(source)
-    known = repo.get_mame_source()
+    try:
+        stat = os.stat(source)
+        known = repo.get_mame_source()
+    except (OSError, sqlite3.Error) as error:
+        # The source vanished since find_source, or dat.db cannot be read.
+        log(f'UMSA mame index: cannot check {source}: {error}', level='error')
+        return f'Machine index: failed ({error}), the old index is kept'
     if known and (known['path_or_exe'], known['size'], known['mtime']) == (
             source, stat.st_size, int(stat.st_mtime)):
         return (f"Machine index: unchanged, {known['machines']} machines "

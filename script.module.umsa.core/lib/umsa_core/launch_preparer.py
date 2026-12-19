@@ -528,6 +528,13 @@ class LaunchPreparer:
         Finds the files, extracts or caches them and sets the arguments.
         ``wait`` (:data:`umsa_core.abort.Wait`) makes a CHD extraction stop on
         a shutdown request (``ShutdownRequested``).
+
+        Raises:
+            ShutdownRequested: The host asks to stop (CHD extraction, cache copy).
+            CHDExtractionCancelled: The user cancelled the CHD extraction.
+            CHDExtractionError: chdman failed.
+            CacheCopyCancelled: The user cancelled the copy into the ROM cache.
+            OSError: The ROM cache or the CHD folder link could not be written.
         """
         ret_val = True
         update_dialog(dialog, 10, 'searching roms/chds...')

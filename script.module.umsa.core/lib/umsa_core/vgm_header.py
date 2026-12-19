@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import gzip
 import math
+import os
 import struct
 import zlib
 from collections.abc import Callable
@@ -186,7 +187,10 @@ def parse_vgm_header(
         _validate_header(header)
         return header
 
-    except (BadZipFile, OSError, EOFError, struct.error, ValueError, zlib.error) as err:
+    # KeyError: no such member; NotImplementedError: unsupported compression;
+    # RuntimeError: encrypted member.
+    except (BadZipFile, OSError, EOFError, struct.error, ValueError, zlib.error,
+            KeyError, NotImplementedError, RuntimeError) as err:
         if logger is not None:
             logger(
                 f'UMSA vgm_header: vgm header parse failed for {member}: {err}',
@@ -380,7 +384,12 @@ def calculate_playback_plan(header: VGMHeader, max_seconds: int = MAX_PLAYBACK_S
 
 
 def format_vgm_title(track_filename, gamename):
-    return f'Song "{track_filename[:-4].title()}" from "{gamename}"'
+    """Return the music info title of a VGM track: ``Song "<Track>" from "<game>"``.
+
+    ``track_filename`` is the zip member; its extension is dropped and its
+    words are capitalised.
+    """
+    return f'Song "{os.path.splitext(track_filename)[0].title()}" from "{gamename}"'
 
 
 # Suffix of the gain in the music info per leveling state

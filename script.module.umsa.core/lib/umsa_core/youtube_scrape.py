@@ -7,6 +7,7 @@ not understood.
 
 from __future__ import annotations
 
+import http.client
 import json
 import re
 from dataclasses import dataclass
@@ -53,12 +54,18 @@ def search(query: str, limit: int = 20, timeout: float = 30) -> list[YoutubeHit]
     """Return the videos YouTube finds for ``query`` (at most ``limit``).
 
     Raises:
-        OSError: The request failed (network, HTTP status, timeout).
+        OSError: The request failed (network, HTTP status, timeout, a page
+            cut off while it was read).
     """
 
     url = f"{SEARCH_URL}?{urlencode({'search_query': query, 'hl': 'en', 'gl': 'US'})}"
     with open_url(url, timeout=timeout, headers=_HEADERS) as response:
-        page = response.read().decode('utf-8', errors='replace')
+        try:
+            body = response.read()
+        except http.client.HTTPException as error:
+            # IncompleteRead: the connection ended inside the page.
+            raise OSError(f"YouTube search page: {type(error).__name__}: {error}") from error
+    page = body.decode('utf-8', errors='replace')
     return parse_results(page, limit)
 
 

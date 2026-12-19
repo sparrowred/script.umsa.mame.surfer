@@ -497,9 +497,13 @@ class KodiMusicBackend:
         return collection.tune_of_url(url)
 
     def elapsed(self) -> float:
-        """Return the play time of the current tune in seconds."""
+        """Return the play time of the current tune in seconds, ``0.0`` when Kodi plays nothing."""
 
-        return self._player.getTime()
+        try:
+            return self._player.getTime()
+        except RuntimeError:
+            # Kodi raises when nothing plays (the tune ended since playing_tune).
+            return 0.0
 
     def is_playing(self) -> bool:
         """Return whether Kodi plays audio."""
@@ -610,8 +614,11 @@ class KodiRarReader:
             os.remove(destination)
         return False
 
-    def read_member_head(self, archive: str, member: str, size: int) -> Optional[bytes]:
-        """Return the first ``size`` bytes of ``member`` read through ``vfs.rar``."""
+    def read_member_head(self, archive: str, member: str, size: int) -> bytes:
+        """Return the first ``size`` bytes of ``member`` read through ``vfs.rar``.
+
+        Fewer bytes for a shorter member, ``b''`` when ``vfs.rar`` cannot read it.
+        """
 
         handle = xbmcvfs.File(f"{_rar_url(archive)}{member}")
         try:
