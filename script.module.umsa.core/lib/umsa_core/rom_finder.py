@@ -305,11 +305,9 @@ def find_nonmame_roms(emurun, nonmame_paths, exodos_shell=''):
         if relative:
             filename = os.path.join(nonmame_paths.get('whdload', ''), relative)
 
+    # Not found: zips stays empty, the caller warns.
     if os.path.isfile(filename):
         zips.append(filename)
-    else:
-        # Not found: zips stays empty, the caller warns.
-        pass
 
     emurun.zips = zips
     emurun.chds = chds

@@ -56,7 +56,6 @@ class VgmPlayer:
         self.max_vgm_duration = max_vgm_duration
 
         self.playvgm = False
-        self.playintrovgm = False
         self._vgm_stopped_notified = False
         # Session token of the current playback (VGMPLAY_TOKEN): only the
         # MAME of this playback may connect.
@@ -202,7 +201,6 @@ class VgmPlayer:
         """
         self.begin_vgm_playback()
         self.playvgm = True
-        self.playintrovgm = intro
         actual_sec = min(
             plan.seconds_to_run if plan else sec2run,
             self.max_vgm_duration,

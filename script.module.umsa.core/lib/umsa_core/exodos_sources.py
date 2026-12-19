@@ -247,9 +247,3 @@ def file_crc32_and_size(path) -> tuple[int, int]:
             crc = zlib.crc32(chunk, crc)
             size += len(chunk)
     return crc & 0xFFFFFFFF, size
-
-
-def file_crc32(path) -> int:
-    """Return the CRC32 of a file (read in chunks)."""
-
-    return file_crc32_and_size(path)[0]

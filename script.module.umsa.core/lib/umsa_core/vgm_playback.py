@@ -54,10 +54,6 @@ class VgmPlayback:
             clock: Seconds source of the volume step throttle.
         """
         self.vgm_port = vgm_port
-        self.lua_script = vgmlua_script
-        self.vgmplay_exe = vgmplay_exe
-        # Called with the exception when a VGM worker fails (GUI notification).
-        self.on_vgm_error: Callable[[BaseException], Any] | None = None
         # Whether the last playback failed (MAME broke before vgmplay.lua
         # connected, a timeout, an error); set before the stopped callback runs.
         self.last_failed = False
@@ -94,7 +90,6 @@ class VgmPlayback:
     def apply_settings(self, mame_exe, mame_dir, vgmplay_exe, rom_paths,
                        max_vgm_duration, vgm_port) -> None:
         """Take over changed settings; a running track keeps its arguments and listener."""
-        self.vgmplay_exe = vgmplay_exe
         self.vgm_port = vgm_port
         player = self.player
         player.mame_exe = mame_exe
@@ -110,14 +105,6 @@ class VgmPlayback:
     @playvgm.setter
     def playvgm(self, value):
         self.player.playvgm = value
-
-    @property
-    def playintrovgm(self):
-        return self.player.playintrovgm
-
-    @playintrovgm.setter
-    def playintrovgm(self, value):
-        self.player.playintrovgm = value
 
     def _configured_vgm_port(self) -> str | None:
         """Return the VGM control port as a string, ``None`` for the default.
@@ -302,7 +289,7 @@ class VgmPlayback:
 
         Returns ``False`` when MAME failed before vgmplay.lua connected
         (broken setup or script) or had to be stopped because it did not end
-        in time, else ``True``. Never raises; errors go to ``on_vgm_error``.
+        in time, else ``True``. Never raises; errors are logged.
         """
         port = self.vgm_socket.bound_port
         port_str = str(port) if port is not None else None
@@ -352,17 +339,10 @@ class VgmPlayback:
         return True
 
     def _report_vgm_error(self, error: BaseException) -> None:
-        """Log a failed VGM playback and hand it to ``on_vgm_error``."""
+        """Log a failed VGM playback."""
 
         log(f'UMSA VGM: playback failed: {error}\n{traceback.format_exc()}',
             level='error')
-        if self.on_vgm_error is None:
-            return
-        try:
-            self.on_vgm_error(error)
-        except Exception as callback_error:  # noqa: BLE001 - only a report
-            log(f'UMSA VGM: error callback failed: {callback_error}',
-                level='warning')
 
     def play_vgm(self, vgm, sec2run=90, intro=False, info=None, plan=None) -> bool:
         """Start a single VGM track in a thread.

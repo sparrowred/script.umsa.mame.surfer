@@ -49,13 +49,6 @@ from umsa_core.vgm_random import (
     choose_vgm_track,
     pick_vgm_candidate,
 )
-from umsa_core.window_properties import (
-    VGM_ACTION_FAVORITE,
-    VGM_ACTION_NEXT,
-    VGM_ACTION_STOP,
-    VGM_ACTION_VOLUME_DOWN,
-    VGM_ACTION_VOLUME_UP,
-)
 
 __all__ = (
     'KIND_SESSION',
@@ -241,26 +234,12 @@ class MusicPlaylist:
 
         return self._active
 
-    @property
-    def playing_kind(self):
-        """Return ``KIND_VGM`` for a MAME VGM track, ``KIND_SESSION`` for a tune of the session, else ``None``."""
-
-        return self._kind
-
     def _vgm_playable(self):
         """Return whether a MAME, a VGM player or the GME add-on can play VGMs."""
 
         return bool(getattr(self._settings, "mame_exe", "")
                     or getattr(self._settings, "vgmplay_exe", "")
                     or self._vgm_addon())
-
-    def any_kind_playable(self):
-        """Return whether a player for any format exists, without a database query.
-
-        Cheaper than :meth:`available_kinds`, which also looks for a SID row.
-        """
-
-        return bool(self._vgm_playable() or self.sid_playable() or self.spc_playable())
 
     def available_kinds(self):
         """Return the playable music formats in VGM, SID, SPC order."""
@@ -380,21 +359,6 @@ class MusicPlaylist:
         except (sqlite3.Error, OSError) as error:
             log(f"UMSA music: favourite could not be changed: {error}", level='error')
             self._error(NOTICE_FAVORITE_FAILED, error=error)
-        return True
-
-    def handle_action(self, action):
-        """Run a control action of the screensaver; return whether the playlist took it."""
-
-        if not self._active:
-            return False
-        if action == VGM_ACTION_STOP:
-            self.stop()
-        elif action == VGM_ACTION_NEXT:
-            self.next()
-        elif action == VGM_ACTION_FAVORITE:
-            self.toggle_favorite()
-        elif action in (VGM_ACTION_VOLUME_UP, VGM_ACTION_VOLUME_DOWN):
-            self.change_volume(action)
         return True
 
     def on_vgm_stopped(self):

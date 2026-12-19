@@ -708,23 +708,6 @@ class GameRepository:
         finally:
             cursor.close()
 
-    def get_machine_id(self, machine_name):
-        """Return the ``id`` row of a machine in the ``mame`` software list, or ``None``.
-
-        Returns ``sqlite3.Row`` (Core only); the id is the device variant id.
-        """
-        cursor = self._conn.cursor()
-        try:
-            cursor.execute(
-                "SELECT v.id \
-                 FROM sets v, swl \
-                 WHERE v.swllink_id = swl.id AND swl.name = ? AND v.name = ?",
-                ('mame', machine_name)
-            )
-            return cursor.fetchone()
-        finally:
-            cursor.close()
-
 
 def _find_recommended_game(games, name):
     """Return ``(hit, shortened)`` for a recommended game; ``hit`` is ``None`` if none.

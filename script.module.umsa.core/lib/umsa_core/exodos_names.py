@@ -173,12 +173,6 @@ class ExodosIndex:
                 short_names.setdefault(game.set_id, game.short_name)
         return cls(by_title, by_game_id, by_archive, by_short, short_names)
 
-    def set_for_title(self, key: str) -> int | None:
-        """Return the set id of a normalized title; ``None`` when unknown or ambiguous."""
-
-        ids = self.by_title.get(key, ())
-        return ids[0] if len(ids) == 1 else None
-
     def set_for_image(self, stem: str) -> tuple[int | None, str]:
         """Return ``(set id, reason)`` for an image file stem.
 

@@ -374,8 +374,6 @@ def _rsn_track(row, archive, listing, member, skip_short, reader):
     if member not in listing:
         raise LookupError(f"{member!r} is not in {archive!r}")
     number = listing.index(member) + 1
-    if not 1 <= number <= len(listing):
-        raise LookupError(f"track {number} outside 1..{len(listing)} of {archive!r}")
     track = RsnTrack(
         set_id=row['id'], set_name=row['name'], gamename=row['gamename'],
         archive=archive, member=member, number=number, count=len(listing),

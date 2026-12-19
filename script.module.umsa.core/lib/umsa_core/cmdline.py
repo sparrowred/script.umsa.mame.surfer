@@ -5,7 +5,6 @@ reads the parts and the shared features from the software-list XML and the
 media devices from the machine index.
 """
 
-import contextlib
 
 from .logging import log
 from .swl_xml import find_hash_file, load_software
@@ -56,8 +55,6 @@ def create_cmdline(parts, devices, setname):
                     )
                     if not first_device:
                         first_device = device[0]
-                    with contextlib.suppress(ValueError):
-                        parts_list.remove(part)
                     break
             if hit:
                 break

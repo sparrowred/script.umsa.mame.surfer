@@ -119,8 +119,7 @@ class Scans:
                 machine_index=machine_index if self._mame_source else None,
             ).scan(datdir)
 
-    def artwork(self, paths, scandir=None, source=None, cancel_event=None,
-                only_types=None, resume=True):
+    def artwork(self, paths, resume=True):
         """Scan artwork folders, resumable (:meth:`ArtworkScanner.scan`)."""
 
         with self.state.own('discovering'):
@@ -129,14 +128,7 @@ class Scans:
                 create_artwork_tables,
                 progress=self.state.report,
                 is_cancelled=self.state.is_cancelled,
-                scandir=scandir,
-            ).scan(
-                paths,
-                source=source,
-                only_types=only_types,
-                resume=resume,
-                cancel_event=cancel_event,
-            )
+            ).scan(paths, resume=resume)
 
     def exodos(self):
         """Read the eXoDOS metadata and artwork of the configured folder."""

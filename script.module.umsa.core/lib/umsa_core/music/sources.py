@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import random
 import threading
-from collections import deque
 from dataclasses import dataclass
 
 from umsa_core.vgm_header import SHORT_VGM_SECONDS
@@ -53,7 +52,6 @@ class RandomTuneSource:
         self._open_file = open_file
         self._skip_short = skip_short
         self._choose_tune_hook = choose_tune
-        self._buffer = deque()
         self._failures = 0
         self.failed = False
         self._lock = threading.RLock()
@@ -100,14 +98,10 @@ class RandomTuneSource:
         return candidates
 
     def _read_pool(self):
-        """Return the buffered candidates, or a fresh read of the pool."""
+        """Return a fresh read of the pool."""
 
         with self._lock:
-            if not self._buffer:
-                self._buffer.extend(self._candidates())
-            pool = list(self._buffer)
-            self._buffer.clear()
-            return pool
+            return list(self._candidates())
 
     def prepare_pick(self, row, tune=None):
         """Open a queued row at playback time and return its :class:`TunePick`.

@@ -56,8 +56,6 @@ COVER_ART_TYPES = ('covers', 'projectmess_covers', 'box')
 # Excludes the media types and ips.
 IMAGE_ART_TYPES = LEFT_IMAGELIST + RIGHT_IMAGELIST
 
-MEDIA_ART_TYPES = ('videosnaps', 'manuals', 'soundtrack', 'extras')
-
 
 def find_local_snapshots(snapshot_dir: str, set_info: dict) -> list[str]:
     """Return the paths of every entry in the set's MAME snapshot directory.
@@ -253,7 +251,7 @@ def resolve_artwork_path(art: dict[str, Any], set_info: dict[str, Any],
 
     source = art.get('source')
     if not source:
-        return _build_legacy_path(art, set_info, source_roots)
+        return ''
 
     current_root = _source_root(art, source_roots)
     if not current_root:
@@ -362,48 +360,6 @@ def local_media_path(art: dict[str, Any], set_info: dict[str, Any],
     except OSError as error:
         log(f"UMSA artwork: cannot copy {path}: {error}", level='warning')
         return ''
-
-
-def _build_legacy_path(art: dict[str, Any], set_info: dict[str, Any],
-                       source_roots: dict[str, str]) -> str:
-    """Return the path of an artwork dict without ``source`` (old row layout)."""
-
-    art_path_flag = art.get('path')
-    progettosnaps = source_roots.get('progettosnaps', '')
-    own_artwork = source_roots.get('own_artwork', '')
-
-    path_root = progettosnaps if art_path_flag else own_artwork
-
-    if set_info['swl_name'] == 'mame':
-        filename = os.path.join(
-            path_root, art['type'], art['type'], set_info['name'] + '.' + art['extension']
-        )
-    elif (set_info['swl_name'] == 'exodos') or (set_info['swl_name'][:5] == 'gb64_'):
-        filename = art.get('filename', '')
-    else:
-        filename = os.path.join(
-            path_root, art['type'], set_info['swl_name'],
-            f"{set_info['name']}.{art['extension']}"
-        )
-    return filename
-
-
-def build_artwork_path(art: dict, set_info: dict, progettosnaps: str, own_artwork: str) -> str:
-    """Return the full path of an artwork dict for the two MAME artwork roots.
-
-    Accepts both the current row layout (resolved by
-    :func:`resolve_artwork_path`) and the old one without ``source``.
-    """
-
-    source_roots = {
-        'progettosnaps': progettosnaps,
-        'own_artwork': own_artwork,
-    }
-
-    if art.get('source') or art.get('root_key') is not None or art.get('relative_path') is not None:
-        return resolve_artwork_path(art, set_info, source_roots)
-
-    return _build_legacy_path(art, set_info, source_roots)
 
 
 def cabinet_dir(roots: dict) -> str:

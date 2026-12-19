@@ -623,28 +623,6 @@ class DatRepository:
             )
         return new_id
 
-    def replace_origin(self, origin: str, records,
-                       allow_empty: bool = False) -> int:
-        """Replace all rows of ``origin`` in one savepoint; return the number inserted.
-
-        Each record exposes ``file``, ``entry`` and ``set_ids`` (optionally
-        ``driver``), like :class:`umsa_core.dat_parser.DatEntry`. Rows of other
-        origins are never touched; on failure the old rows are kept.
-
-        Raises:
-            ValueError: If ``records`` is empty and ``allow_empty`` is false,
-                so a failed parse or an unmatched scan never wipes the data.
-        """
-
-        entries = list(records)
-        if not entries and not allow_empty:
-            raise ValueError(
-                "refusing to replace an origin with an empty record collection"
-            )
-
-        with write_savepoint(self._conn, "umsa_dat_replace_origin") as cursor:
-            return _replace_origin_rows(cursor, origin, entries)
-
     def replace_exodos(self, games, source: dict) -> int:
         """Replace the eXoDOS rows, the game mapping and the source row; return the games stored.
 

@@ -111,20 +111,6 @@ class ArtworkRepository:
         """Return a schema-qualified table name."""
         return f"{self._schema}.{table}"
 
-    def get_artwork_for_set(self, set_id: int) -> list:
-        """Return the artwork records of one set as a list of dicts."""
-        cursor = self._conn.cursor()
-        try:
-            cursor.execute(
-                f"SELECT art_id,id,source,root_key,scan_unit,type,extension,"
-                f"relative_path,archive_member "
-                f"FROM {self._qt('art_set')} WHERE id = ?",
-                (set_id,),
-            )
-            return [dict(row) for row in cursor.fetchall()]
-        finally:
-            cursor.close()
-
     def get_artwork_record_for_set_type(
         self, set_id: int, art_type: str
     ) -> dict | None:
@@ -357,26 +343,6 @@ class ArtworkRepository:
             last_error=last_error,
             db_cursor=db_cursor,
         )
-
-    def delete_scan_unit(self, source: str, root_key: str, scan_unit: str) -> int:
-        """Delete the records and the status of one scan unit; return the rows removed.
-
-        For retiring an old scan unit once its replacement has been written.
-        """
-
-        with write_savepoint(self._conn, "umsa_art_delete_unit") as cursor:
-            cursor.execute(
-                f"DELETE FROM {self._qt('art_set')} "
-                "WHERE source=? AND root_key=? AND scan_unit=?",
-                (source, root_key, scan_unit),
-            )
-            removed = cursor.rowcount
-            cursor.execute(
-                f"DELETE FROM {self._qt('art_scan_unit')} "
-                "WHERE source=? AND root_key=? AND scan_unit=?",
-                (source, root_key, scan_unit),
-            )
-        return removed if removed is not None else 0
 
     def list_scan_units(self, source: str, root_key: str) -> list:
         """Return the sorted scan units of ``(source, root_key)``.

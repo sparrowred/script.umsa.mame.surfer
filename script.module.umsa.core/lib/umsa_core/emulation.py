@@ -33,18 +33,13 @@ from umsa_core.process import (
     LAUNCH_PERMISSION_DENIED,
     LAUNCH_PROGRAM_MISSING,
     LAUNCH_WORKING_DIR_MISSING,
-    launch_popen,
 )
 from umsa_core.rom_extractor import extract_rom
 from umsa_core.rom_finder import (
-    NONMAME,  # noqa: F401
     find_nonmame_roms,
     find_roms,
     use_cached_archive,
 )
-from umsa_core.vgm_header import format_vgm_title  # noqa: F401  (re-exported for the GUI)
-
-CHD_PROCESS_STOP_TIMEOUT = 2
 
 
 class Emulation:
@@ -53,11 +48,9 @@ class Emulation:
     def __init__(self, temp_dir='.', mame_ini_file=None, mame_dir='.', mame_exe=None,  # noqa: PLR0913 - one parameter per emulator setting
                     chdman_exe=None, nonmame=None, terminal='', rom_cache=False,
                     cache_layout=None, dat_db=None):
-        self.percent = 0 # chd convert
         self.mame_exe = mame_exe
         self.mame_dir = mame_dir
         self.chdman_exe = chdman_exe
-        self.process = None
         self.process_runner = ProcessRunner()
         self.temp_dir = temp_dir
         self.emurun = EmuRun()
@@ -123,80 +116,68 @@ class Emulation:
         return self.mame_ini.get('rompath', [])
 
     def run(self):
-        """Start the emulator of ``emurun``.
+        """Run the emulator of ``emurun`` in the terminal (Fallback mode) and wait for its end.
 
-        ``emulation_start`` 0/1 starts a process without pipes in
-        ``self.process``; 2 runs it in the terminal - on Windows in a console
-        window of its own - and blocks until it ends.
+        On Windows the program gets a console window of its own instead of a
+        terminal. The other modes go through :meth:`start_managed_process`.
 
         Raises:
             ProcessLaunchError: When the terminal fallback cannot start.
         """
 
         args = self._process_args()
-        popen_env = {}
-        if self.emurun.env is not None:
-            popen_env['env'] = self.emurun.env
-        # Watch has no pipes here: nothing reads the output of this process
-        # (captured launches go through start_managed_process).
-        if self.emurun.emulation_start in (0, 1): # Normal, Watch
-            self.process = launch_popen(
-                args, self.emurun.working_dir,
-                hide_console=self.emurun.hide_console, **popen_env)
-        elif self.emurun.emulation_start == 2: # Fallback
-            self.process = None
-            if process_module.is_windows():
-                # No terminal with -e on Windows: the program gets a console
-                # window of its own and Kodi waits, as for the terminal.
-                torun = args
-                program = args[0] if args else None
-                cwd = self.emurun.working_dir or None
-                if cwd and not os.path.isdir(cwd):
-                    raise ProcessLaunchError(
-                        f'could not start {torun!r}: working directory {cwd!r} does not exist',
-                        LAUNCH_WORKING_DIR_MISSING, cwd)
-                run_kwargs = {'cwd': cwd, **process_module.new_console_kwargs()}
-            else:
-                # Most terminals hand the -e string to a shell; shlex.join quotes
-                # every argument so names with quotes, $() or backticks stay data.
-                torun = [self.terminal, '-e', shlex.join(args)]
-                program = self.terminal
-                run_kwargs = {}
-            launch_id = self.emurun.launch_id or "unknown"
-            started_at = monotonic()
-            log(
-                f'UMSA Emulation: launch={launch_id} starting terminal '
-                f'fallback command={args!r} working_dir='
-                f'{self.emurun.working_dir!r} terminal_command={torun!r}',
-                level='debug')
-            try:
-                completed = subprocess.run(torun, check=False, **run_kwargs)
-            except OSError as error:
-                log(
-                    f'UMSA Emulation: launch={launch_id} could not start '
-                    f'terminal fallback '
-                    f'{torun!r}: {error}', level='error')
-                if isinstance(error, FileNotFoundError):
-                    reason = LAUNCH_PROGRAM_MISSING
-                elif isinstance(error, PermissionError):
-                    reason = LAUNCH_PERMISSION_DENIED
-                else:
-                    reason = LAUNCH_FAILED
+        if process_module.is_windows():
+            # No terminal with -e on Windows: the program gets a console
+            # window of its own and Kodi waits, as for the terminal.
+            torun = args
+            program = args[0] if args else None
+            cwd = self.emurun.working_dir or None
+            if cwd and not os.path.isdir(cwd):
                 raise ProcessLaunchError(
-                    f'could not start terminal fallback {torun!r}: {error}',
-                    reason, program if reason != LAUNCH_FAILED else None,
-                ) from error
-            duration = monotonic() - started_at
+                    f'could not start {torun!r}: working directory {cwd!r} does not exist',
+                    LAUNCH_WORKING_DIR_MISSING, cwd)
+            run_kwargs = {'cwd': cwd, **process_module.new_console_kwargs()}
+        else:
+            # Most terminals hand the -e string to a shell; shlex.join quotes
+            # every argument so names with quotes, $() or backticks stay data.
+            torun = [self.terminal, '-e', shlex.join(args)]
+            program = self.terminal
+            run_kwargs = {}
+        launch_id = self.emurun.launch_id or "unknown"
+        started_at = monotonic()
+        log(
+            f'UMSA Emulation: launch={launch_id} starting terminal '
+            f'fallback command={args!r} working_dir='
+            f'{self.emurun.working_dir!r} terminal_command={torun!r}',
+            level='debug')
+        try:
+            completed = subprocess.run(torun, check=False, **run_kwargs)
+        except OSError as error:
+            log(
+                f'UMSA Emulation: launch={launch_id} could not start '
+                f'terminal fallback '
+                f'{torun!r}: {error}', level='error')
+            if isinstance(error, FileNotFoundError):
+                reason = LAUNCH_PROGRAM_MISSING
+            elif isinstance(error, PermissionError):
+                reason = LAUNCH_PERMISSION_DENIED
+            else:
+                reason = LAUNCH_FAILED
+            raise ProcessLaunchError(
+                f'could not start terminal fallback {torun!r}: {error}',
+                reason, program if reason != LAUNCH_FAILED else None,
+            ) from error
+        duration = monotonic() - started_at
+        log(
+            f'UMSA Emulation: launch={launch_id} terminal fallback '
+            f'completed with exit code {completed.returncode} after '
+            f'{duration:.3f}s',
+            level='debug')
+        if completed.returncode != 0:
             log(
                 f'UMSA Emulation: launch={launch_id} terminal fallback '
-                f'completed with exit code {completed.returncode} after '
-                f'{duration:.3f}s',
-                level='debug')
-            if completed.returncode != 0:
-                log(
-                    f'UMSA Emulation: launch={launch_id} terminal fallback '
-                    f'exited with code {completed.returncode}: {torun!r}',
-                    level='error')
+                f'exited with code {completed.returncode}: {torun!r}',
+                level='error')
 
     def _process_args(self):
         """Return the command used by direct process launches."""
@@ -322,14 +303,6 @@ class Emulation:
         finally:
             self.emurun = EmuRun()
 
-    def terminate(self):
-        if self.process:
-            self.process.terminate()
-
-    def kill(self):
-        if self.process:
-            self.process.kill()
-
     def find_nonmame_roms(self, exodos_shell=''):
         """Find the archive of a non-MAME set; a downloaded one in the ROM cache counts too."""
         find_nonmame_roms(self.emurun, self.nonmame, exodos_shell)
@@ -360,9 +333,6 @@ class Emulation:
         """Return the downloads of the missing files of ``emurun`` (:meth:`LaunchPreparer.download_plan`)."""
         return self.launch_preparer.download_plan(self.emurun, links, machine)
 
-    def extract_chd(self, sleep=None, dialog=None, wait=None):
-        return extract_chd(self.emurun, self.chdman_exe, sleep, dialog, wait)
-
     def cache_archives(self, dialog=None, wait=None):
         """Copy the found archives into the ROM cache (:meth:`LaunchPreparer.cache_archives`)."""
         self.launch_preparer.cache_archives(self.emurun, dialog, wait)
@@ -370,10 +340,6 @@ class Emulation:
     def extract_rom(self):
         self.emurun.hash_paths = self.mame_ini.get('hashpath', [])
         return extract_rom(self.emurun)
-
-    def demul(self):
-        """Set the Demul arguments: ``-run=[dc,naomi,awave,...] -rom=``."""
-        return self.launch_preparer.demul(self.emurun)
 
     def other_emulator(self, emu_infos, dialog=None, sleep=None, wait=None):
         return self.launch_preparer.other_emulator(
