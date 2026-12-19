@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 from collections.abc import Mapping
@@ -101,9 +102,11 @@ def launch_popen(command: ProcessCommand, cwd: WorkingDirectory | None,
     missing permission apart. An empty program is reported as
     ``LAUNCH_PROGRAM_MISSING`` without starting anything. ``hide_console``:
     on Windows no console window for a console program (flags are OR-ed
-    into ``creationflags``).
+    into ``creationflags``). ``cwd`` ``''`` or ``None`` means the current
+    directory of Kodi.
     """
 
+    cwd = cwd or None
     if cwd and not os.path.isdir(cwd):
         raise ProcessLaunchError(
             f"could not start process {command!r}: working directory "
@@ -194,6 +197,7 @@ class ProcessRunner:
     ) -> None:
         """Start a process.
 
+        ``cwd`` ``''`` or ``None`` means the current directory of Kodi.
         ``hide_console`` starts a console program without a window (Windows),
         ``stdin_devnull`` gives it no standard input.
 
@@ -267,11 +271,24 @@ class ProcessRunner:
         if self._process is not None:
             self._process.kill()
 
+    def close(self) -> None:
+        """Close the capture files; never raises.
+
+        Idempotent and without effect on the process. Afterwards
+        :meth:`read_output` raises ``RuntimeError``.
+        """
+
+        stdout, stderr = self._stdout_file, self._stderr_file
+        self._stdout_file = None
+        self._stderr_file = None
+        _close_files(stdout, stderr)
+
     def read_output(self) -> tuple[bytes, bytes]:
         """Return the last ``OUTPUT_TAIL_BYTES`` of the captured stdout and stderr.
 
-        Never blocks; while the process runs it returns what was written so
-        far.
+        Never blocks. Call it after the process stopped: parent and child
+        share the file offset, a read while the child writes can misplace its
+        output. Raises ``RuntimeError`` after :meth:`close`.
         """
 
         if self._process is None or not self._capture_output:
@@ -296,4 +313,5 @@ def _close_files(*files: BinaryIO | None) -> None:
 
     for file in files:
         if file is not None:
-            file.close()
+            with contextlib.suppress(OSError):
+                file.close()

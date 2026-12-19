@@ -118,6 +118,7 @@ class MusicProcessPlayer:
             alive = []
             for runner, deadline in self._dying:
                 if runner.status().state is not ProcessState.RUNNING:
+                    runner.close()
                     continue
                 if force or now >= deadline:
                     runner.kill()
@@ -187,7 +188,10 @@ class MusicProcessPlayer:
         """Ask the current process to end and remember it for the kill (lock held)."""
 
         runner, self._runner, self._tune = self._runner, None, 0
-        if runner is None or runner.status().state is not ProcessState.RUNNING:
+        if runner is None:
+            return
+        if runner.status().state is not ProcessState.RUNNING:
+            runner.close()
             return
         runner.terminate()
         self._dying.append((runner, self._clock() + self._grace))

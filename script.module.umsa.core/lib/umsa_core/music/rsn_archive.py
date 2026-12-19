@@ -192,10 +192,14 @@ def _run_one(exe, archive, target_dir, runner_factory, wait, timeout) -> bool | 
 
     outcome, runner = _run(extract_command(exe, archive, target_dir), runner_factory, wait,
                            timeout)
-    if outcome and not _spc_files(target_dir):
-        log(f"UMSA rsn: {exe} unpacked no .spc file: {_output_tail(runner)}", level="debug")
-        return False
-    return outcome
+    try:
+        if outcome and not _spc_files(target_dir):
+            log(f"UMSA rsn: {exe} unpacked no .spc file: {_output_tail(runner)}", level="debug")
+            return False
+        return outcome
+    finally:
+        if runner is not None:
+            runner.close()
 
 
 def _parse_list(exe, text) -> list:
@@ -237,14 +241,18 @@ def list_rsn(archive, candidates,
     wait = resolve_wait(wait)
     for exe in candidates:
         outcome, runner = _run(list_command(exe, archive), runner_factory, wait, timeout)
-        if outcome is None:
-            return None
-        if not outcome:
-            continue
         try:
-            out, _err = runner.read_output()
-        except (RuntimeError, OSError, ValueError):
-            continue
+            if outcome is None:
+                return None
+            if not outcome:
+                continue
+            try:
+                out, _err = runner.read_output()
+            except (RuntimeError, OSError, ValueError):
+                continue
+        finally:
+            if runner is not None:
+                runner.close()
         members = spc_members(_parse_list(exe, out.decode("utf-8", "replace")))
         if members:
             return tuple(members)
@@ -268,8 +276,10 @@ def extract_rsn_member(archive, member, target_dir, candidates,
     wait = resolve_wait(wait)
     expected = os.path.join(target_dir, os.path.basename(member.replace("\\", "/")))
     for exe in candidates:
-        outcome, _runner = _run(
+        outcome, runner = _run(
             member_command(exe, archive, member, target_dir), runner_factory, wait, timeout)
+        if runner is not None:
+            runner.close()
         if outcome:
             try:
                 if os.path.getsize(expected) > 0:
