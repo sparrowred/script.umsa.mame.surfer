@@ -249,6 +249,22 @@ def _marp_entries(ctx, set_info):
     return rows
 
 
+def _sid_rows(software):
+    """Return ``(art, set_info)`` of the SID rows of the shown sets, each SID file once.
+
+    GameBase64 releases of one game (tape, disk) often reference the same
+    file; the first set in list order keeps it.
+    """
+
+    rows = {}
+    for machine in software.info:
+        for set_info in machine:
+            for art in set_info.get('media', ()):
+                if is_sid(art_file_name(art)):
+                    rows.setdefault(sid_playback.relative_sid_path(art), (art, set_info))
+    return list(rows.values())
+
+
 def _sid_entry(ctx, art):
     """Return the media list entry of a SID row, with its tune count when known."""
 
@@ -275,16 +291,17 @@ def _add_media_files(ctx, video, manual, music, extras):
     """Append the media rows of every shown set to their groups.
 
     Only files Kodi can open are listed; the others stay in the database.
-    SID files are listed only when a SID player is available.
+    SID files are listed only when a SID player is available, each file once.
     """
 
     groups = {'video': video, 'manual': manual, 'audio': music, 'extra': extras}
     sidplay = optional_plugins.music_players(ctx.settings).sid_playable()
+    sids = {id(art) for art, _set_info in _sid_rows(ctx.software)}
     for machine in ctx.software.info:
         for set_info in machine:
             for art in set_info.get('media', ()):
                 if is_sid(art_file_name(art)):
-                    if sidplay:
+                    if sidplay and id(art) in sids:
                         music.append(_sid_entry(ctx, art))
                     continue
                 if media_kind(art_file_name(art)) not in MEDIA_KINDS:
@@ -554,12 +571,9 @@ def music_sets(ctx):
         for title, name in _sorted_titles(software.spcs, software.spc_titles):
             sets.append(MusicSet(KIND_SPC, name, title))
     if optional_plugins.music_players(ctx.settings).sid_playable():
-        for machine in software.info:
-            for set_info in machine:
-                for art in set_info.get('media', ()):
-                    if is_sid(art_file_name(art)):
-                        stem = os.path.splitext(os.path.basename(sid_playback.relative_sid_path(art)))[0]
-                        sets.append(MusicSet(KIND_SID, str(art['art_id']), stem, art, set_info))
+        for art, set_info in _sid_rows(software):
+            stem = os.path.splitext(os.path.basename(sid_playback.relative_sid_path(art)))[0]
+            sets.append(MusicSet(KIND_SID, str(art['art_id']), stem, art, set_info))
     return sets
 
 
