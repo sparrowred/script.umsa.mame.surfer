@@ -437,7 +437,7 @@ class ArtworkQueries:
             result = {name: memo[name] for name in names if name in memo}
             missing = sorted(names - result.keys())
             if missing:
-                found = self._query_machine_cabinets(missing)
+                found = self._query_mame_family_art(missing, "cabinets")
                 if len(memo) + len(missing) > _CABINET_MEMO_SIZE:
                     memo.clear()
                 for name in missing:
@@ -447,8 +447,36 @@ class ArtworkQueries:
             return {}
         return {name: row for name, row in result.items() if row is not None}
 
-    def _query_machine_cabinets(self, names):
-        """Return ``{machine set name: art row}`` of ``names`` from the database.
+    def get_mame_snaps(self, set_names, source_roots=None):
+        """Return ``{MAME set name: resolved snap path}`` for ``set_names``.
+
+        Clone/parent fallback like :meth:`get_set_artwork`; sets without a
+        snap that resolves are missing from the result. Never raises.
+        """
+
+        names = sorted({name for name in set_names if name})
+        if not names:
+            return {}
+        try:
+            family = self._query_mame_family_art(names, "snap", first_only=False)
+        except sqlite3.Error as error:
+            log(f"UMSA database get_mame_snaps: {error}", level='warning')
+            return {}
+        snaps = {}
+        for name, arts in family.items():
+            for art in arts:
+                path = resolve_artwork_path(
+                    art, {"name": art["set_name"], "swl_name": "mame"}, source_roots or {},
+                    self._archive_cache)
+                if path:
+                    snaps[name] = path
+                    break
+        return snaps
+
+    def _query_mame_family_art(self, names, art_type, first_only=True):
+        """Return ``{MAME set name: art row}`` of ``art_type`` for ``names`` from the database.
+
+        With ``first_only=False`` the values are all rows in fallback order.
 
         Raises:
             sqlite3.Error: The query failed.
@@ -462,7 +490,9 @@ class ArtworkQueries:
             names,
         ).fetchall()
         sets = [(row[0], row[1], row[0], row[2]) for row in rows]
-        family = self._family_artwork(sets, "cabinets")
+        family = self._family_artwork(sets, art_type)
+        if not first_only:
+            return family
         return {name: rows[0] for name, rows in family.items()}
 
     def has_cabinet_scan(self):

@@ -327,6 +327,23 @@ def manage_emulators(ctx):
             ctx, emulators.get_emulator(emu_id=emus[selected]['id']), reconfigure=True)
 
 
+def _marp_select_items(ctx, marps):
+    """Return the list items of the MARP select dialog, the snap of each set as icon."""
+
+    snaps = ctx.services.ggdb.art_queries.get_mame_snaps(
+        [marp['set_name'] for marp in marps], ctx.settings.artwork_source_roots())
+    items = []
+    for marp in marps:
+        item = xbmcgui.ListItem(
+            marp['gamename'],
+            f"{marp['player']}: {marp['rank']} ({marp['percentage']}, {marp['points']})")
+        snap = snaps.get(marp['set_name'])
+        if snap:
+            item.setArt({'icon': snap, 'thumb': snap})
+        items.append(item)
+    return items
+
+
 def marp_replayer(ctx, dl_file=None, set_name=None, random=None):
     """Start MAME with a MARP replay input file.
 
@@ -359,11 +376,7 @@ def marp_replayer(ctx, dl_file=None, set_name=None, random=None):
             dl_file = marp_rand['download']
             set_name = marp_rand['set_name']
         else:
-            marp_list = []
-            for i in all_marps:
-                marp_list.append(
-                    f"{i['gamename']}[CR] {i['player']}: {i['rank']} "
-                    f"({i['percentage']}, {i['points']})")
+            marp_list = _marp_select_items(ctx, all_marps)
             ret = ctx.services.dialog.select(
                 tr(S.MARP_SELECT_REPLAY, rand_version), marp_list, useDetails=True)
             # A cancelled select() returns -1; index 0 is a valid choice.
