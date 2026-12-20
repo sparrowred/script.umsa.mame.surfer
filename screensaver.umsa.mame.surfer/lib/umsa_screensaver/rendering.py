@@ -54,14 +54,20 @@ WAIT_POLL_INTERVAL = 250
 CROSS_PREFILL_PAUSE = 100
 
 
+# Seconds the game info (with the left picture) shows before its fade-out,
+# the 1 s fade-in of the skin included; the fade-out takes one more second.
+INFO_MIN_SECONDS = 2
+
+
 def info_show_at(delay, wait_time):
     """Return the second of a picture at which its game info fades in.
 
-    ``delay`` is the "wait for game info" setting. The info is shown for at
-    least two seconds before the fade-out at ``wait_time - 1``.
+    ``delay`` is the "wait for game info" setting; a long one is shortened so
+    that the info shows ``INFO_MIN_SECONDS`` (fade-in included) before the
+    fade-out at ``wait_time - 1``.
     """
 
-    return max(0, min(delay, wait_time - 2))
+    return max(0, min(delay, wait_time - 1 - INFO_MIN_SECONDS))
 
 
 class RenderContext:
@@ -139,11 +145,12 @@ def render_slide(ctx, filename, aspect):
     saver.getControl(BACKG[order[0]]).setImage(filename)
 
 
-def render_wall(ctx, filename, aspect):
+def render_wall(ctx, filename, aspect, background=True):
     """Show one picture in the wall (wall mode).
 
     The controls of the cell are reused: only the picture, the position and
-    the size change, no control is created or removed.
+    the size change, no control is created or removed. Without
+    ``background`` (wall prefill) the background picture stays as it is.
     """
 
     saver = ctx.saver
@@ -172,6 +179,8 @@ def render_wall(ctx, filename, aspect):
     control.setWidth(width)
     control.setHeight(height)
     control.setImage(filename, False)
+    if not background:
+        return
     saver.getControl(BACKG[order[0]]).setImage(filename)
     saver.setProperty(f'SlideView.Fade1{order[0]+1}', '0')
     saver.setProperty(f'SlideView.Fade1{order[1]+1}', '1')
@@ -473,8 +482,9 @@ class RenderSession:
                 elif saver.running == MODE_SLIDE:
                     render_slide(ctx, filename, aspect)
                 elif saver.running == MODE_WALL:
-                    render_wall(ctx, filename, aspect)
                     ctx.wall_pictures += 1
+                    # the picture that completes the prefill keeps its time: it sets the background again
+                    render_wall(ctx, filename, aspect, background=not self._wall_prefill(ctx))
 
                 # Kodi gives no image-load callback, so the completed render
                 # path is the display-success boundary; a partial render is
