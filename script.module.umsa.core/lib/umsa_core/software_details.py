@@ -16,8 +16,10 @@ from .game_labels import make_time_nice, split_gamename
 from .logging import log
 from .music_lists import MUSIC_LISTS
 from .set_ranking import (
+    REGIONS,
     UNKNOWN_YEAR,
     default_position,
+    detail_tokens,
     machine_order_key,
     preference_order,
     release_year,
@@ -40,6 +42,10 @@ COUNTRIES = {
     '7KR'   : ('kor',),
     '8BR'   : ('bra',),
 }
+
+# Regions whose machines run a European set when no machine is named Europe/PAL.
+_EUROPEAN_REGIONS = tuple(name for name, (_tokens, fallback) in REGIONS.items()
+                          if fallback == "Europe")
 
 
 def status_dict(i):
@@ -65,13 +71,40 @@ def status_dict(i):
     return status
 
 
-def best_machine_for_set(machines, swl_name, detail, swl_machine_id):
+def _regions_of(text):
+    """Return the European regions whose words appear in ``text``."""
+
+    tokens = detail_tokens(text)
+    return [name for name in _EUROPEAN_REGIONS if tokens & set(REGIONS[name][0])]
+
+
+def _european_machine(machines, regions):
+    """Return the machine of a European country, or ``None``.
+
+    The first European region of ``regions`` (preference names, best first)
+    that names a machine wins, else the first European machine in list order.
+    """
+
+    european = [(machine, names) for machine in machines
+                if (names := _regions_of(machine['fullname']))]
+    for region in regions:
+        for machine, names in european:
+            if region in names:
+                return machine
+    return european[0][0] if european else None
+
+
+def best_machine_for_set(machines, swl_name, detail, swl_machine_id, regions=()):
     """Return the machine MAME starts a software-list set on, or ``None``.
 
     ``machines`` is the machine list of the software list
     (``GameRepository.get_machines(swl_name)[0]``), ``detail`` the detail
     text of the set (its country decides between several machines) and
-    ``swl_machine_id`` the default system of the software list.
+    ``swl_machine_id`` the default system of the software list. A European
+    set (Europe, PAL or a European country) without a machine of its own
+    country or a Europe/PAL machine runs on the machine of a European
+    country: its own country first, then the first of the preferred
+    ``regions`` that has a machine, else the first in list order.
     """
 
     if len(machines) == 0:
@@ -107,6 +140,9 @@ def best_machine_for_set(machines, swl_name, detail, swl_machine_id):
                         if country2 in (machine['fullname'] or '').lower():
                             best_machine = machine
                             return best_machine
+    detail_regions = _regions_of(detail)
+    if detail_regions or any(term in detail_text for term in ('euro', 'pal')):
+        return _european_machine(machines, (*detail_regions, *regions)) or best_machine
     return best_machine
 
 
@@ -482,8 +518,8 @@ class SoftwareDetails:
     def _collect_all(self, software_id, own_sets, set_id, regions):  # noqa: PLR0912 - one branch per grouping case
         """Return the result of :meth:`get_all_for_software` for a software with sets."""
 
-        order = preference_order(
-            self._region_preferences if regions is None else regions)
+        region_names = self._region_preferences if regions is None else regions
+        order = preference_order(region_names)
 
         time1 = time.time()
 
@@ -545,7 +581,7 @@ class SoftwareDetails:
                             repo.get_machines(machine['swl'])[0])
                     best_machine = best_machine_for_set(
                         swl_machines[machine['swl']], machine['swl'],
-                        detail, machine['system_id'])
+                        detail, machine['system_id'], region_names)
                     if best_machine:
                         machine_name = best_machine['setname']
                         machine_label = best_machine['label2']
