@@ -8,7 +8,7 @@ import contextlib
 import os
 import shutil
 from io import BytesIO
-from re import findall, fullmatch
+from re import findall, fullmatch, search
 from urllib.parse import urlencode
 from zipfile import ZipFile
 
@@ -143,6 +143,27 @@ def marp_search(short_name='', long_name='', version='', first_rank=1, last_rank
             'version': dl_version
         })
     return ret
+
+
+def marp_search_versions(first, last):
+    """Return the MARP recordings made with a MAME version from ``first`` to ``last``.
+
+    The site matches ``version`` as a substring of the recording's version
+    (``wolf277``, ``mame289``) and knows no range, regex or comparison: one
+    search per leading digits (``27`` and ``28`` for 270-289), then the rows
+    are filtered by the number at the end of their version. Rows come back
+    sorted by set name, each recording once. Network errors and the
+    ``ValueError`` of :func:`marp_search` propagate.
+    """
+
+    prefixes = sorted({str(version)[:-1] for version in range(first, last + 1)})
+    rows = {}
+    for prefix in prefixes:
+        for row in marp_search(version=prefix):
+            number = search(r'(\d+)$', row['version'])
+            if number and first <= int(number.group(1)) <= last:
+                rows.setdefault(row['download'], row)
+    return sorted(rows.values(), key=lambda row: row['set_name'])
 
 def _extract_member(zip_obj, name, final):
     """Write the zip member ``name`` to ``final`` through a ``.part`` file.

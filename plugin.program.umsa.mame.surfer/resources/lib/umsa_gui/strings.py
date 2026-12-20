@@ -158,7 +158,7 @@ EMU_DELETE_TITLE = 32467
 EMU_DELETE_CONFIRM = 32468  # Really delete {0}?
 EMU_DELETE_LAST_CONNECTION = 32469  # No other connection for {0}, delete?
 MARP = 32470
-MARP_NO_REPLAYS = 32471  # no replays found for version {0}
+MARP_NO_REPLAYS = 32471  # no replays found for versions {0}
 MARP_SELECT_REPLAY = 32472  # Select MARP {0} replay:
 
 # emulator run

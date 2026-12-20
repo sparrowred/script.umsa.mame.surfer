@@ -582,7 +582,7 @@ msgid "MARP"
 msgstr ""
 
 msgctxt "#32471"
-msgid "no replays found for version {0}"
+msgid "no replays found for versions {0}"
 msgstr ""
 
 msgctxt "#32472"

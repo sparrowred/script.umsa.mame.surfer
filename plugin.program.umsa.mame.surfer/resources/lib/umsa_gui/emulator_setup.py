@@ -5,15 +5,18 @@ it dispatches between MAME, the Kodi retroplayer and the MARP replayer.
 """
 
 import os
+import sqlite3
+import time
 import traceback
 from dataclasses import dataclass
-from random import choice, randint
+from random import choice, sample
 
 import xbmc
 import xbmcgui
 from umsa_core import ShutdownRequested
 from umsa_core.background_call import CallCancelled
-from umsa_core.support import marp_search
+from umsa_core.marp_list import VERSIONS_CACHE_KEY, dump_versions_cache, parse_versions_cache
+from umsa_core.support import marp_search_versions
 from umsa_core.window_properties import SCREENSAVER_MODE_NONE
 
 from . import default_emulator, error_notify, progress_call
@@ -71,6 +74,11 @@ ACTION_DELETE = 'delete'
 
 # string ids of the option texts; the database stores the index
 EXTRACT_OPTIONS = (S.EMU_EXTRACT, S.EMU_START_ARCHIVE)
+
+# MAME versions (first, last) of the random MARP replays
+MARP_VERSIONS = (270, 289)
+# random replays shown in the MARP select dialog
+MARP_SELECT_COUNT = 100
 START_MODES = (S.EMU_MODE_NORMAL, S.EMU_MODE_WATCH, S.EMU_MODE_FALLBACK)
 
 
@@ -344,46 +352,89 @@ def _marp_select_items(ctx, marps):
     return items
 
 
+def _cached_marps(history):
+    """Return the stored replays of ``MARP_VERSIONS`` younger than a week, or ``None``."""
+
+    try:
+        text = history.get_meta(VERSIONS_CACHE_KEY)
+    except sqlite3.Error as error:
+        xbmc.log(f"UMSA gui: MARP cache unreadable: {error}", xbmc.LOGWARNING)
+        return None
+    return parse_versions_cache(text, MARP_VERSIONS, time.time())
+
+
+def _store_marps(history, marps):
+    """Store the fetched replays of ``MARP_VERSIONS``; a failure is only logged."""
+
+    try:
+        history.set_meta(VERSIONS_CACHE_KEY, dump_versions_cache(MARP_VERSIONS, time.time(), marps))
+    except sqlite3.Error as error:
+        xbmc.log(f"UMSA gui: MARP cache not stored: {error}", xbmc.LOGWARNING)
+
+
+def _version_marps(ctx, versions):
+    """Return the replays of ``MARP_VERSIONS``: stored for a week, else fetched and stored.
+
+    Returns:
+        The replays (empty when the site has none), ``None`` after a cancel,
+        a Kodi shutdown or a reported failure.
+    """
+
+    history = ctx.services.ggdb.history
+    marps = _cached_marps(history)
+    if marps is not None:
+        return marps
+    try:
+        marps = progress_call.call_with_progress(
+            ctx.services, S.MARP, S.PROGRESS_SEARCHING,
+            lambda: marp_search_versions(*MARP_VERSIONS))
+    except CallCancelled:
+        xbmc.log("UMSA gui: MARP search cancelled", xbmc.LOGDEBUG)
+        return None
+    except ShutdownRequested:
+        xbmc.log("UMSA gui: MARP search stopped by Kodi shutdown", xbmc.LOGINFO)
+        return None
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        xbmc.log(f"UMSA gui: MARP search for versions {versions} failed: "
+                 f"{error}\n{traceback.format_exc()}", xbmc.LOGERROR)
+        error_notify.notify_error(ctx.services.dialog, S.MARP_FAILED, error=error)
+        return None
+    # an empty result (site down, changed layout) is not kept for a week
+    if marps:
+        _store_marps(history, marps)
+    return marps
+
+
 def marp_replayer(ctx, dl_file=None, set_name=None, random=None):
     """Start MAME with a MARP replay input file.
 
-    Without arguments a random replay is played.
+    Without arguments the user picks one of ``MARP_SELECT_COUNT`` random
+    replays of ``MARP_VERSIONS``; with ``random`` one of them is played.
     """
 
     if not dl_file:
-        rand_version = randint(250, 289)
-        try:
-            all_marps = progress_call.call_with_progress(
-                ctx.services, S.MARP, S.PROGRESS_SEARCHING,
-                lambda: marp_search(version=rand_version))
-        except CallCancelled:
-            xbmc.log("UMSA gui: MARP search cancelled", xbmc.LOGDEBUG)
-            return
-        except ShutdownRequested:
-            xbmc.log("UMSA gui: MARP search stopped by Kodi shutdown", xbmc.LOGINFO)
-            return
-        except Exception as error:  # noqa: BLE001 - reported to the user
-            xbmc.log(f"UMSA gui: MARP search for version {rand_version} failed: "
-                     f"{error}\n{traceback.format_exc()}", xbmc.LOGERROR)
-            error_notify.notify_error(ctx.services.dialog, S.MARP_FAILED, error=error)
+        versions = f"{MARP_VERSIONS[0]}-{MARP_VERSIONS[1]}"
+        all_marps = _version_marps(ctx, versions)
+        if all_marps is None:
             return
         if not all_marps:
             ctx.services.dialog.notification(
-                tr(S.MARP), tr(S.MARP_NO_REPLAYS, rand_version))
+                tr(S.MARP), tr(S.MARP_NO_REPLAYS, versions))
             return
         if random:
             marp_rand = choice(all_marps)
             dl_file = marp_rand['download']
             set_name = marp_rand['set_name']
         else:
-            marp_list = _marp_select_items(ctx, all_marps)
+            shown = sample(all_marps, min(MARP_SELECT_COUNT, len(all_marps)))
+            marp_list = _marp_select_items(ctx, shown)
             ret = ctx.services.dialog.select(
-                tr(S.MARP_SELECT_REPLAY, rand_version), marp_list, useDetails=True)
+                tr(S.MARP_SELECT_REPLAY, versions), marp_list, useDetails=True)
             # A cancelled select() returns -1; index 0 is a valid choice.
             if ret < 0:
                 return
-            dl_file = all_marps[ret]['download']
-            set_name = all_marps[ret]['set_name']
+            dl_file = shown[ret]['download']
+            set_name = shown[ret]['set_name']
 
     ctx.run_emulator({
         'name': "MARP Replay", 'exe': "marp", 'set_name': set_name, 'marp_dl': dl_file})
