@@ -216,7 +216,7 @@ msgid "Preferred region 3"
 msgstr ""
 
 msgctxt "#30142"
-msgid "Create favourite 'Stop music'"
+msgid "Create favourite 'UMSA Music Player'"
 msgstr ""
 
 msgctxt "#30200"
@@ -384,7 +384,7 @@ msgid "Region tried after region 2. None: only the regions before are used."
 msgstr ""
 
 msgctxt "#30242"
-msgid "Add the Kodi favourite 'UMSA: Stop music'. It stops all UMSA music (MAME VGM, SID, SPC) also when neither the UMSA frontend nor the screensaver is open."
+msgid "Add the Kodi favourite 'UMSA Music Player'. It starts random UMSA music (MAME VGM, SID, SPC) or controls and stops the music that plays, also when neither the UMSA frontend nor the screensaver is open."
 msgstr ""
 
 msgctxt "#30300"
@@ -572,7 +572,7 @@ msgid "Not removed: {0}"
 msgstr ""
 
 msgctxt "#30421"
-msgid "UMSA: Stop music"
+msgid "UMSA Music Player"
 msgstr ""
 
 msgctxt "#30422"
@@ -637,4 +637,56 @@ msgstr ""
 
 msgctxt "#30437"
 msgid "Music favourites"
+msgstr ""
+
+msgctxt "#30438"
+msgid "Play music"
+msgstr ""
+
+msgctxt "#30439"
+msgid "Next title"
+msgstr ""
+
+msgctxt "#30440"
+msgid "Favourite on/off"
+msgstr ""
+
+msgctxt "#30441"
+msgid "Stop music"
+msgstr ""
+
+msgctxt "#30442"
+msgid "Choose new music"
+msgstr ""
+
+msgctxt "#30443"
+msgid "Random music"
+msgstr ""
+
+msgctxt "#30444"
+msgid "VGM"
+msgstr ""
+
+msgctxt "#30445"
+msgid "SID"
+msgstr ""
+
+msgctxt "#30446"
+msgid "SPC"
+msgstr ""
+
+msgctxt "#30447"
+msgid "Include jingles"
+msgstr ""
+
+msgctxt "#30448"
+msgid "Favourites only"
+msgstr ""
+
+msgctxt "#30449"
+msgid "Music could not be stopped"
+msgstr ""
+
+msgctxt "#30450"
+msgid "The previous music did not stop in time"
 msgstr ""

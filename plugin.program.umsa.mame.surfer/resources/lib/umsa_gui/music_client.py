@@ -8,9 +8,7 @@ the shared window. Nothing is played in the frontend.
 from __future__ import annotations
 
 from umsa_core.music.availability import any_kind_playable as core_any_kind_playable
-from umsa_core.music.availability import available_kinds as core_available_kinds
 from umsa_core.window_properties import (
-    MUSIC_COMMAND_PLAY_PLAYLIST,
     MUSIC_COMMAND_PLAY_TUNES,
     MUSIC_COMMAND_PLAY_VGM,
     MUSIC_COMMAND_PLAY_VGM_ALBUM,
@@ -39,29 +37,13 @@ def any_kind_playable(settings):
     return core_any_kind_playable(settings, optional_plugins.music_players(settings))
 
 
-def available_kinds(settings):
-    """Return the playable music formats in VGM, SID, SPC order."""
-
-    return core_available_kinds(settings, optional_plugins.music_players(settings))
-
-
-def _filter_of(gamelist):
-    """Return the ``filter`` of ``play_playlist`` for the game list filter, ``None`` when it is off."""
+def filter_of(gamelist):
+    """Return the ``music_filter`` of the playlist for the game list filter, ``None`` when it is off."""
 
     if gamelist is None or not (gamelist.use_filter and gamelist.filter_where):
         return None
     return {'join': list(gamelist.filter_join), 'where': list(gamelist.filter_where),
             'params': list(gamelist.filter_where_params)}
-
-
-def play_playlist(kinds, jingles=False, favorites=False, gamelist=None):
-    """Start the shuffled playlist of the main menu; the game list filter limits SIDs and SPC sets."""
-
-    data = {'kinds': list(kinds), 'jingles': bool(jingles), 'favorites': bool(favorites)}
-    music_filter = _filter_of(gamelist)
-    if music_filter is not None:
-        data['filter'] = music_filter
-    return send_music_command(MUSIC_COMMAND_PLAY_PLAYLIST, data)
 
 
 def start_random():

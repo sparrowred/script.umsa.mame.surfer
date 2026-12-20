@@ -3,7 +3,8 @@
 Deletes databases and retries the legacy import of history and filters, each
 after a confirmation. A running frontend holds umsa.db and status.db open, so
 it is asked to close first; with a running screensaver nothing runs. Also
-stops the music of the music service and creates the Kodi favourite for that.
+stops the music of the music service and creates the Kodi favourite of the
+music player.
 """
 
 import os
@@ -28,7 +29,7 @@ from umsa_core.status_migrations import apply_migrations
 from umsa_core.window_properties import MUSIC_COMMAND_STOP_ALL
 from umsa_core_kodi import (
     STOP_MUSIC_COMMAND,
-    add_stop_music_favourite,
+    add_music_player_favourite,
     get_core_data_paths,
     is_frontend_running,
     is_screensaver_running,
@@ -57,12 +58,12 @@ S_IMPORT_NOT_COMPLETED = 30417
 S_IMPORT_FAILED = 30418
 S_DISCARDED = 30419
 S_NOT_REMOVED = 30420
-S_STOP_MUSIC_TITLE = 30421
+S_MUSIC_PLAYER_TITLE = 30421
 S_FAVOURITE_CREATED = 30422
 S_FAVOURITE_FAILED = 30423
 
-ADD_STOP_FAVOURITE_COMMAND = "add_stop_favourite"
-MUSIC_COMMANDS = (STOP_MUSIC_COMMAND, ADD_STOP_FAVOURITE_COMMAND)
+ADD_MUSIC_PLAYER_FAVOURITE_COMMAND = "add_music_player_favourite"
+MUSIC_COMMANDS = (STOP_MUSIC_COMMAND, ADD_MUSIC_PLAYER_FAVOURITE_COMMAND)
 
 DESCRIPTIONS = {
     "delete_umsa_db": S_DESC_UMSA_DB,
@@ -171,11 +172,11 @@ def _retry_import(dialog):
     return False
 
 
-def _add_stop_favourite(dialog):
-    """Create the Kodi favourite that stops the music and notify the result."""
+def _add_music_player_favourite(dialog):
+    """Create the Kodi favourite of the music player and notify the result."""
 
-    if add_stop_music_favourite():
-        dialog.notification(_tr(S_HEADING), _tr(S_FAVOURITE_CREATED, _tr(S_STOP_MUSIC_TITLE)),
+    if add_music_player_favourite():
+        dialog.notification(_tr(S_HEADING), _tr(S_FAVOURITE_CREATED, _tr(S_MUSIC_PLAYER_TITLE)),
                             xbmcgui.NOTIFICATION_INFO, 4000)
         return True
     dialog.notification(_tr(S_HEADING), _tr(S_FAVOURITE_FAILED),
@@ -184,12 +185,12 @@ def _add_stop_favourite(dialog):
 
 
 def _run_music_command(command, dialog):
-    """Stop the music of the music service, or create the favourite that does it."""
+    """Stop the music of the music service, or create the favourite of the music player."""
 
     if command == STOP_MUSIC_COMMAND:
-        # Runs from a favourite while music plays: no dialog, no confirmation.
+        # No dialog, no confirmation: whoever runs it wants the music off at once.
         return send_music_command(MUSIC_COMMAND_STOP_ALL)
-    return _add_stop_favourite(dialog or xbmcgui.Dialog())
+    return _add_music_player_favourite(dialog or xbmcgui.Dialog())
 
 
 def run(command, dialog=None, monitor=None):

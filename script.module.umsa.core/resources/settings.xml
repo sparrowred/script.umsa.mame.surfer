@@ -482,9 +482,9 @@
 						<close>true</close>
 					</control>
 				</setting>
-				<setting id="add_stop_favourite" type="action" label="30142" help="30242">
+				<setting id="add_music_player_favourite" type="action" label="30142" help="30242">
 					<level>0</level>
-					<data>RunScript(script.module.umsa.core,add_stop_favourite)</data>
+					<data>RunScript(script.module.umsa.core,add_music_player_favourite)</data>
 					<control type="button" format="action">
 						<close>true</close>
 					</control>

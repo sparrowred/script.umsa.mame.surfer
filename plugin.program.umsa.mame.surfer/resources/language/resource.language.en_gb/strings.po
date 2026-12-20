@@ -793,10 +793,6 @@ msgctxt "#32540"
 msgid "the downloaded database holds no software"
 msgstr ""
 
-msgctxt "#32541"
-msgid "Random music"
-msgstr ""
-
 msgctxt "#32550"
 msgid "UMSA migration"
 msgstr ""
@@ -1057,38 +1053,6 @@ msgctxt "#32602"
 msgid "Play music"
 msgstr ""
 
-msgctxt "#32656"
-msgid "VGM"
-msgstr ""
-
-msgctxt "#32657"
-msgid "SID"
-msgstr ""
-
-msgctxt "#32658"
-msgid "SPC"
-msgstr ""
-
-msgctxt "#32659"
-msgid "Include jingles"
-msgstr ""
-
-msgctxt "#32660"
-msgid "Favourites only"
-msgstr ""
-
-msgctxt "#32661"
-msgid "Stop music"
-msgstr ""
-
-msgctxt "#32662"
-msgid "Choose new music"
-msgstr ""
-
-msgctxt "#32663"
-msgid "The previous music did not stop in time"
-msgstr ""
-
 msgctxt "#32664"
 msgid "MAME machine index: {0}"
 msgstr ""
@@ -1255,10 +1219,6 @@ msgstr ""
 
 msgctxt "#32604"
 msgid "Status overview could not be displayed"
-msgstr ""
-
-msgctxt "#32605"
-msgid "Music could not be stopped"
 msgstr ""
 
 msgctxt "#32606"
@@ -1485,14 +1445,6 @@ msgctxt "#32714"
 msgid "Only {0} of {1} pages can be shown: set an external PDF viewer in the settings."
 msgstr ""
 
-msgctxt "#32715"
-msgid "Next title"
-msgstr ""
-
-msgctxt "#32716"
-msgid "Favourite on/off"
-msgstr ""
-
 msgctxt "#32717"
 msgid "Help"
 msgstr ""
@@ -1558,7 +1510,7 @@ msgid "Main menu > Play music: next title, favourite on/off, stop, new selection
 msgstr ""
 
 msgctxt "#32733"
-msgid "The music keeps playing after exit: stop it here or with the Kodi favourite 'UMSA: Stop music' (created in the settings)"
+msgid "The music keeps playing after exit: stop it here or with the Kodi favourite 'UMSA Music Player' (created in the settings)"
 msgstr ""
 
 msgctxt "#32734"

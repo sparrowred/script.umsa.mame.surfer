@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import xbmc
 import xbmcgui
 from umsa_core.dat_parser import find_recommended
-from umsa_core_kodi import open_core_settings
+from umsa_core_kodi import open_core_settings, run_music_player
 
 from . import (
     emulator_setup,
@@ -19,6 +19,7 @@ from . import (
     filter_ui,
     media_list,
     music_client,
+    optional_plugins,
     scan_orchestrator,
     screensaver_vgm,
     status_overview,
@@ -61,7 +62,6 @@ from .constants import (
     SERIES_LABEL,
     SUBMENU_ORDER,
 )
-from .music_control import next_current_music, stop_current_music
 from .strings import tr
 from .swl_labels import swl_label
 
@@ -335,60 +335,23 @@ def _open_entry(ctx, entry):
         gamelist_workflows.update_gamelist(ctx.gamelist, entry)
 
 
-def _music_choices(ctx):
-    """Return the ``(string id, key)`` choices of the "Play music" dialog.
+def _play_music(ctx):
+    """Run the main menu entry "Play music": the music player dialog of Core.
 
-    While music plays: next title, favourite (the service saves it only for
-    a title of the playlist), stop and a new choice.
+    A new playlist keeps to the game list filter; it starts in a thread when
+    the old music must end first, because this runs in a Kodi callback.
     """
 
-    if not _music_is_playing(ctx):
-        return []
-    return [(S.MUSIC_NEXT, 'next'), (S.MUSIC_FAVORITE_TOGGLE, 'favorite'),
-            (S.MUSIC_STOP, 'stop'), (S.MUSIC_SELECT_NEW, 'new')]
+    ggdb = ctx.services.ggdb
+    run_music_player(
+        ctx.settings, ctx.services.abort_wait, dialog=ctx.services.dialog,
+        player=ctx.services.player, players=optional_plugins.music_players(ctx.settings),
+        music_filter=music_client.filter_of(ggdb.gamelist if ggdb is not None else None),
+        on_video_stopped=lambda: _video_stopped(ctx), background=True)
 
 
-def _play_music(ctx):
-    """Run the main menu entry "Play music": control the running music or choose new."""
-
-    choices = _music_choices(ctx)
-    replace_current = False
-    if choices:
-        selected = ctx.services.dialog.select(
-            tr(S.MENU_PLAY_MUSIC), [tr(string_id) for string_id, _key in choices])
-        if selected < 0:
-            return
-        key = choices[selected][1]
-        if key == 'favorite':
-            music_client.toggle_current_favorite()
-            return
-        if key in ('next', 'stop'):
-            _control_music(ctx, key)
-            return
-        replace_current = True
-    try:
-        screensaver_vgm.choose_playlist_music(
-            ctx.screensaver, replace_current=replace_current)
-    except Exception as error:  # noqa: BLE001 - reported for this user action
-        xbmc.log(f"UMSA gui: could not start music: {error}\n"
-                 f"{traceback.format_exc()}", xbmc.LOGERROR)
-        error_notify.notify_error(ctx.services.dialog, S.VGM_FAILED, error=error)
-
-
-def _control_music(ctx, key):
-    """Skip or stop the music that plays; report a failure."""
-
-    try:
-        if key == 'next':
-            next_current_music()
-        else:
-            stop_current_music()
-    except Exception as error:  # noqa: BLE001 - reported for this user action
-        xbmc.log(f"UMSA gui: could not {key} music: {error}\n"
-                 f"{traceback.format_exc()}", xbmc.LOGERROR)
-        error_notify.notify_error(
-            ctx.services.dialog,
-            S.MUSIC_STOP_FAILED if key == 'stop' else S.VGM_FAILED, error=error)
+def _video_stopped(ctx):
+    ctx.software.already_playing = False
 
 
 def _entry_shortcut(ctx, entry):

@@ -6,13 +6,11 @@ the music service (``music_client``).
 """
 
 from dataclasses import dataclass
-from functools import partial
 from random import randint
 
 import xbmc
 import xbmcaddon
 import xbmcgui
-from umsa_core.music.threads import spawn_thread
 from umsa_core.screensaver_request import REQUEST_MODE_ROTATION, encode_request
 from umsa_core.window_properties import (
     MUSIC_ACTIVE_PROPERTY,
@@ -26,7 +24,7 @@ from umsa_core.window_properties import (
 )
 from umsa_core_kodi import set_screensaver_manual
 
-from . import emulator_setup, error_notify, music_client
+from . import emulator_setup, music_client
 from . import strings as S
 from .constants import (
     ACTION_MUSIC_FAVORITE,
@@ -44,10 +42,6 @@ from .strings import tr
 
 # optional dependency in addon.xml: check before every start
 SCREENSAVER_ADDON_ID = "screensaver.umsa.mame.surfer"
-
-# a new playlist waits up to START_WAIT_POLLS * START_WAIT_MS for the old music to end
-START_WAIT_POLLS = 20
-START_WAIT_MS = 100
 
 # The skin shows the info of the music service while it plays, else Kodi's player label.
 _UMSA_MUSIC_CONDITION = (
@@ -138,77 +132,6 @@ def _stop_video(ctx):
     if ctx.services.player.isPlayingVideo():
         ctx.services.player.stop()
         ctx.software.already_playing = False
-
-
-def choose_playlist_music(ctx, replace_current=False):
-    """Choose playable formats and ask the music service for a randomized playlist.
-
-    Returns ``False`` when the dialog was cancelled or no format plays; the
-    service reports a start that finds nothing itself.
-    """
-
-    formats = music_client.available_kinds(ctx.settings)
-    if not formats:
-        return False
-    labels = {
-        "vgm": tr(S.MUSIC_FORMAT_VGM),
-        "sid": tr(S.MUSIC_FORMAT_SID),
-        "spc": tr(S.MUSIC_FORMAT_SPC),
-    }
-    options = [labels[kind] for kind in formats]
-    options.extend((tr(S.MUSIC_INCLUDE_JINGLES), tr(S.MUSIC_FAVORITES_ONLY)))
-    selected = ctx.services.dialog.multiselect(
-        tr(S.RANDOM_MUSIC_TITLE), options,
-        preselect=list(range(len(formats))))
-    if selected is None:
-        return False
-    selected = set(selected)
-    if len(formats) == 1:
-        selected.add(0)
-    selected_formats = tuple(
-        kind for index, kind in enumerate(formats) if index in selected)
-    if not selected_formats:
-        return False
-    include_jingles = len(formats) in selected
-    favorites_only = len(formats) + 1 in selected
-    ggdb = ctx.services.ggdb
-    gamelist = ggdb.gamelist if ggdb is not None else None
-    if replace_current:
-        music_client.stop_all()
-        _stop_video(ctx)
-        # a MAME VGM needs a moment to end: no waiting inside a Kodi callback
-        _spawn_thread(
-            _start_when_idle, ctx, selected_formats, include_jingles, favorites_only,
-            gamelist)
-        return True
-    _stop_video(ctx)
-    return music_client.play_playlist(
-        selected_formats, include_jingles, favorites_only, gamelist)
-
-
-_spawn_thread = partial(spawn_thread, name="umsa-start-music")
-
-
-def _start_when_idle(ctx, kinds, include_jingles, favorites_only, gamelist):
-    """Ask for the playlist once the old music has ended; notify when it never does.
-
-    Runs in a thread: polls the music state with the abort-aware wait and
-    gives up silently on an abort of Kodi.
-    """
-
-    wait = ctx.services.abort_wait
-    for _ in range(START_WAIT_POLLS):
-        if not music_client.busy():
-            break
-        if wait(START_WAIT_MS):
-            return
-    if music_client.busy():
-        xbmc.log("UMSA gui: the previous music did not end: no new playlist",
-                 xbmc.LOGWARNING)
-        error_notify.notify_error(
-            ctx.services.dialog, S.VGM_FAILED, reason_id=S.REASON_MUSIC_START_BUSY)
-        return
-    music_client.play_playlist(kinds, include_jingles, favorites_only, gamelist)
 
 
 def stop_screensaver():
