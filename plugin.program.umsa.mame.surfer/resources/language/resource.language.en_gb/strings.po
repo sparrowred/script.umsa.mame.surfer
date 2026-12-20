@@ -1634,7 +1634,7 @@ msgid "Context menu on a file: open it with the PDF viewer or the program of the
 msgstr ""
 
 msgctxt "#32752"
-msgid "Context menu on YouTube or Replays: delete the stored search results"
+msgid "Context menu on the YouTube or Replays heading: delete the stored search results; on a YouTube video: open it in the web browser"
 msgstr ""
 
 msgctxt "#32753"

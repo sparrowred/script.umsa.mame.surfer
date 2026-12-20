@@ -770,8 +770,8 @@ def _media_context(ctx, what, list_id):
     """Handle the context key in the media list and in the all-tracks list.
 
     A heading plays or opens a random item of its group, a music set plays as
-    an album, a file opens with an external program, a stored list is
-    deleted; a track of the all-tracks list toggles its favourite. The list
+    an album, a file opens with an external program, a YouTube video opens in
+    the web browser, a stored list is deleted; a track of the all-tracks list toggles its favourite. The list
     stays open and keeps its focus.
     """
 
@@ -783,6 +783,8 @@ def _media_context(ctx, what, list_id):
         _open_external(ctx, int(list_id))
     elif what in (ENTRY_SID, ENTRY_SPC, 'vgm'):
         _album_context(ctx, what, list_id)
+    elif what == 'yt':
+        media_list.open_youtube_in_browser(ctx.gamelist.media, list_id)
     else:
         _delete_stored_list(ctx, what, list_id)
 
@@ -1035,18 +1037,16 @@ def _open_external(ctx, art_id):
 
 
 def _delete_stored_list(ctx, what, list_id):
-    """Delete the stored replays or YouTube hits a media row belongs to and reload the list.
+    """Delete the stored replays or YouTube hits of a heading and reload the list.
 
-    The replay heading, a replay row and the "next 50" row clear the replays
-    of the MARP set; the YouTube heading and a YouTube row clear the hits of
-    the active set. No confirmation: the list is rebuilt by a click.
+    The replay heading clears the replays of the MARP set, the YouTube heading
+    the hits of the active set. No confirmation: the list is rebuilt by a click.
 
-    Any other media row is left alone.
+    Any other media row (also a replay, a video or the "next 50" row) is left alone.
     """
 
-    is_marp = (what == ENTRY_SEARCH and list_id in (SEARCH_MARP, SEARCH_MARP_MORE)) or (
-        os.path.splitext(list_id)[1].lower() == '.zip')
-    is_youtube = what == 'yt' or (what == ENTRY_SEARCH and list_id == SEARCH_YOUTUBE)
+    is_marp = what == ENTRY_SEARCH and list_id == SEARCH_MARP
+    is_youtube = what == ENTRY_SEARCH and list_id == SEARCH_YOUTUBE
     if not (is_marp or is_youtube):
         return
     set_info = media_list.marp_set(ctx.software) if is_marp else ctx.software.actset

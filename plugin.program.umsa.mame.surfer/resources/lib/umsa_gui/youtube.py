@@ -99,5 +99,15 @@ def play_or_open(services, video_id):
         services.player.play(optional_plugins.YOUTUBE_PLAY_URL.format(video_id), windowed=True)
         return True
     if mode == optional_plugins.YOUTUBE_BROWSER:
-        return browser.open_in_browser(optional_plugins.YOUTUBE_WATCH_URL.format(video_id))
+        return open_in_browser(video_id)
     return False
+
+
+def open_in_browser(video_id):
+    """Open the watch page of a YouTube video in the default browser of the desktop.
+
+    Returns:
+        ``False`` when the browser could not be started, else ``True``.
+    """
+
+    return browser.open_in_browser(optional_plugins.YOUTUBE_WATCH_URL.format(video_id))

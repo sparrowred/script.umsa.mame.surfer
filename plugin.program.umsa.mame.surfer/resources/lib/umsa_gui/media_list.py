@@ -13,7 +13,7 @@ from random import choice
 
 import xbmc
 import xbmcgui
-from umsa_core import ShutdownRequested
+from umsa_core import ShutdownRequested, browser
 from umsa_core.artwork import (
     categorize_art_type,
     copies_media,
@@ -793,6 +793,31 @@ def play_youtube_video(ctx, video_id):
             reason_id=S.REASON_BROWSER_FAILED)
     elif mode == optional_plugins.YOUTUBE_PLUGIN:
         ctx.software.already_playing = False
+
+
+def open_youtube_in_browser(ctx, video_id):
+    """Open a YouTube video in the default browser of the desktop, also with the add-on.
+
+    Runs in the GUI thread. No desktop browser or a failed start is one
+    notification.
+    """
+
+    if not browser.browser_available():
+        error_notify.notify_error(
+            ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED,
+            reason_id=S.REASON_NO_EXTERNAL_PROGRAM)
+        return
+    try:
+        opened = youtube.open_in_browser(video_id)
+    except Exception as error:  # noqa: BLE001 - reported to the user
+        xbmc.log(f"UMSA gui: youtube video {video_id!r} in the browser failed: {error}\n"
+                 f"{traceback.format_exc()}", xbmc.LOGERROR)
+        error_notify.notify_error(ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED, error=error)
+        return
+    if not opened:
+        error_notify.notify_error(
+            ctx.services.dialog, S.MEDIA_YOUTUBE_FAILED,
+            reason_id=S.REASON_BROWSER_FAILED)
 
 
 def play_random_youtube(ctx):
