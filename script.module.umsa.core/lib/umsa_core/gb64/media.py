@@ -27,7 +27,8 @@ from ..scan.inventory import (
     STATE_INCOMPLETE,
     STATE_MISSING,
 )
-from ..scan.units import PhaseResult, UnitWriter
+from ..scan.progress import range_reporter
+from ..scan.units import PhaseResult, UnitWriter, file_extension
 from ..sid_tunes import C64MUSIC_DIR
 from .names import (
     COVER_DIR,
@@ -105,16 +106,10 @@ def _cancel(result) -> None:
     result.state = STATE_CANCELLED
 
 
-def _extension(name) -> str:
-    """Return the lower-case extension without the dot."""
-
-    return posixpath.splitext(name)[1].lower()[1:]
-
-
 def _skip(result, folder, name) -> None:
     """Count a file or member that Kodi cannot show, per extension."""
 
-    result.skipped[f"{folder}: skipped .{_extension(name) or '(none)'}"] += 1
+    result.skipped[f"{folder}: skipped .{file_extension(name) or '(none)'}"] += 1
 
 
 def _zip_rows(zip_path, stored, base, result, folder,
@@ -134,7 +129,7 @@ def _zip_rows(zip_path, stored, base, result, folder,
         if media_kind(member) is None:
             _skip(result, folder, member)
         else:
-            rows.append((*base, _extension(member), stored, member))
+            rows.append((*base, file_extension(member), stored, member))
         if report_members and (
                 count % PROGRESS_EVERY == 0 or count == total):
             report_members(count, total)
@@ -202,7 +197,7 @@ def _folder_rows(folder, inventory, index, ctx, report, start, end):
         base = (set_id, SOURCE, root_key, unit, EXTRAS_TYPES[folder])
         stored = f"{unit}/{item.relative}"
         if not is_zip:
-            rows.append((*base, extension[1:].lower(), stored, None))
+            rows.append((*base, file_extension(name), stored, None))
             report_item(item_number)
             continue
         zip_path = os.path.join(
@@ -509,18 +504,9 @@ def scan_gb64_media(root, index, games, art_repo, dat_repo, root_key, report,
     sid = SidReport()
     writer = UnitWriter(art_repo, root_key, result, source=SOURCE, label=LABEL)
     present = [COVER_UNIT]
-    def range_reporter(start, end):
-        def mapped(percent=None, what=None):
-            if percent is None:
-                report(None, what)
-            else:
-                percent = max(0, min(100, percent))
-                report(start + (end - start) * percent // 100, what)
 
-        return mapped
-
-    extras_report = range_reporter(0, 70)
-    sid_report = range_reporter(70, 95)
+    extras_report = range_reporter(report, 0, 70)
+    sid_report = range_reporter(report, 70, 95)
     if not _scan_extras(root, index, root_key, result, writer, extras_report,
                         is_cancelled, present):
         _cancel(result)

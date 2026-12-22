@@ -14,6 +14,7 @@ from collections import Counter
 
 from ..logging import log
 from ..scan.inventory import PROGRESS_EVERY
+from ..scan.units import file_extension
 from .artwork import SOURCE, PhaseResult, UnitWriter
 from .names import (
     BOX_FRONT_CATEGORY,
@@ -207,10 +208,9 @@ class _RowCollector:
             self.rows.pop(category, None)
             self._writer.record_error(category, exc)
             return
-        extension = posixpath.splitext(item.relative)[1].lower()[1:]
         self.rows[category].append(
             (set_id, SOURCE, self._root_key, category, IMAGE_TYPES[category],
-             extension, item.stored_path, item.member))
+             file_extension(item.relative), item.stored_path, item.member))
 
     def log_ignored(self) -> None:
         """Log the count of files with other extensions."""

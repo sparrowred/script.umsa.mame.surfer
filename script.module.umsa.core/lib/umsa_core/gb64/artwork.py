@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 
 from ..logging import log
 from ..scan.inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, STATE_MISSING
-from ..scan.units import PhaseResult, UnitWriter
+from ..scan.units import PhaseResult, UnitWriter, file_extension
 from .names import (
     COVER_DIR,
     SCREENSHOT_DIR,
@@ -61,12 +61,6 @@ class ArtworkResult(PhaseResult):
     extra_snaps: int = 0
 
 
-def _extension(path) -> str:
-    """Return the extension of ``path`` without the dot."""
-
-    return posixpath.splitext(path)[1][1:]
-
-
 class _Screenshots:
     """Lookup of screenshot references in an inventory, exact first, then ignoring the case."""
 
@@ -102,7 +96,7 @@ def _extra_snap_rows(set_id, path, lookup, mains, root_key) -> list:
         if found is None or found in mains:
             return rows
         rows.append((set_id, SOURCE, root_key, SCREENSHOT_UNIT, "snap",
-                     _extension(found), f"{SCREENSHOT_DIR}/{found}", None))
+                     file_extension(found), f"{SCREENSHOT_DIR}/{found}", None))
         number += 1
 
 
@@ -142,11 +136,11 @@ def _screenshot_rows(games, names, lookup, root_key, result, report,
     report(middle, f"building screenshot rows... (0/{total_found} games)")
     for count, (set_id, path) in enumerate(found_paths.items(), 1):
         rows.append((set_id, SOURCE, root_key, SCREENSHOT_UNIT, "snap",
-                     _extension(path), f"{SCREENSHOT_DIR}/{path}", None))
+                     file_extension(path), f"{SCREENSHOT_DIR}/{path}", None))
         title, _ignored = lookup.find(title_sibling(path))
         if title is not None and title not in mains:
             rows.append((set_id, SOURCE, root_key, SCREENSHOT_UNIT, "titles",
-                         _extension(title), f"{SCREENSHOT_DIR}/{title}", None))
+                         file_extension(title), f"{SCREENSHOT_DIR}/{title}", None))
         extra = _extra_snap_rows(set_id, path, lookup, mains, root_key)
         result.extra_snaps += len(extra)
         rows.extend(extra)
@@ -167,7 +161,7 @@ def _cover_rows(inventory, index, root_key, result, report, start, end) -> list:
     report(start, f"matching cover files... (0/{total} files)")
     for count, item in enumerate(inventory.files, 1):
         result.cover_files += 1
-        stem, extension = posixpath.splitext(posixpath.basename(item.relative))
+        stem = posixpath.splitext(posixpath.basename(item.relative))[0]
         set_id, problem = index.set_for_file(stem)
         line = f"{_COVER_LABEL}/{item.relative}"
         if set_id is None:
@@ -181,7 +175,8 @@ def _cover_rows(inventory, index, root_key, result, report, start, end) -> list:
         else:
             art_type = "covers - back" if is_back_cover(stem) else "covers"
             rows.append((set_id, SOURCE, root_key, COVER_UNIT, art_type,
-                         extension[1:], f"{COVER_UNIT}/{item.relative}", None))
+                         file_extension(item.relative),
+                         f"{COVER_UNIT}/{item.relative}", None))
             result.covers_matched += 1
         if count % PROGRESS_EVERY == 0 or count == total:
             percent = start + int((end - start) * count / total)

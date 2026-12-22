@@ -10,18 +10,14 @@ its own connections.
 
 from __future__ import annotations
 
-import sqlite3
-import time
-from contextlib import contextmanager
 from datetime import datetime
 
 from ..artwork import root_key_for_path
-from ..artwork_repository import ArtworkRepository, create_artwork_tables
-from ..dat_repository import DatRepository, create_dat_tables
 from ..logging import log
 from ..scan.coordinator import try_scan_lock
 from ..scan.log import ScanLog
-from ..sqlite import connect_sqlite, connect_sqlite_readonly
+from ..scan.run import ScanRunBase
+from ..sqlite import connect_sqlite_readonly
 from .artwork import PhaseResult, delete_other_roots
 from .images import scan_images
 from .media import scan_media
@@ -131,27 +127,21 @@ class ExodosScanner:
         return _ScanRun(self, exodos_path, cancel_event).execute()
 
 
-class _ScanRun:
+class _ScanRun(ScanRunBase):
     """State and steps of one scan while the caller holds the scan lock."""
 
+    LABEL = "UMSA exodos scan"
+
     def __init__(self, scanner, exodos_path, cancel_event):
-        self._scanner = scanner
+        super().__init__(scanner, cancel_event, _new_summary())
         self._root = exodos_path
-        self._cancel_event = cancel_event
-        self.summary = _new_summary()
         self._sets = {}
         self._label = ""
         self._parsed = None
         self._sets_without_game = []
         self._published = False
-        self._predicate_failed = False
-        self._last_progress = 0
         self._images = PhaseResult(state=STATE_SKIPPED)
         self._media = PhaseResult(state=STATE_SKIPPED)
-        self._dat_conn = None
-        self._dat_repo = None
-        self._art_repo = None
-        self._started_at = time.monotonic()
 
     def execute(self):
         """Run the scan steps in order and return the summary."""
@@ -168,67 +158,11 @@ class _ScanRun:
                     return self.summary
                 self._scan_artwork()
                 self._dat_conn.commit()
-            self._complete_progress()
+            self._finished_normally = True
             return self.summary
         finally:
+            self._count_unexpected_end()
             self._finish()
-
-    # -- helpers ---------------------------------------------------------
-
-    def _report(self, percent=None, what=None):
-        """Forward a nondecreasing progress update to the host, if configured."""
-
-        if self._scanner._progress is not None:
-            if percent is not None:
-                percent = max(self._last_progress, min(99, max(0, percent)))
-                self._last_progress = percent
-            self._scanner._progress(percent, what)
-
-    def _range_reporter(self, start, end):
-        """Return a callback that maps a phase's 0-100 progress into its range."""
-
-        def report(percent=None, what=None):
-            if percent is None:
-                self._report(what=what)
-            else:
-                percent = max(0, min(100, percent))
-                mapped = start + (end - start) * percent // 100
-                self._report(mapped, what)
-
-        return report
-
-    def _complete_progress(self):
-        """Report 100% once all scan phases and finalization have returned."""
-
-        if self._scanner._progress is not None:
-            self._last_progress = 100
-            self._scanner._progress(100, "scan complete")
-
-    def _stop_requested(self, where):
-        """Return ``True`` when the scan must stop at ``where``.
-
-        A cancel event, a cancelling predicate or a failing predicate stop the
-        scan. A failure is logged once and remembered, so the artwork phase can
-        count it as an error.
-        """
-
-        if self._cancel_event is not None and self._cancel_event.is_set():
-            return True
-        if self._predicate_failed:
-            return True
-        try:
-            return bool(self._scanner._is_cancelled())
-        except Exception as exc:  # noqa: BLE001 - a failing host predicate counts as a stop request
-            self._predicate_failed = True
-            log(f"UMSA exodos scan: cancellation predicate failed {where} "
-                f"({exc}); stopping", level='error')
-            return True
-
-    def _abort(self):
-        """Mark the scan as aborted by one error."""
-
-        self.summary['aborted'] = True
-        self.summary['errors'] += 1
 
     # -- steps -----------------------------------------------------------
 
@@ -304,41 +238,6 @@ class _ScanRun:
         self.summary['sets_without_game'] = len(self._sets_without_game)
         return True
 
-    @contextmanager
-    def _connections(self):
-        """Open the dat and artwork connections with their schema; close both at the end."""
-
-        paths = self._scanner._db_paths
-        dat_conn = None
-        art_conn = None
-        try:
-            dat_conn = connect_sqlite(paths.dat_db, row_factory=sqlite3.Row)
-            self._init_schema(
-                dat_conn, self._scanner._initialize_dat, create_dat_tables)
-            art_conn = connect_sqlite(paths.artwork_db, row_factory=sqlite3.Row)
-            self._init_schema(
-                art_conn, self._scanner._initialize_art, create_artwork_tables)
-            self._dat_conn = dat_conn
-            self._dat_repo = DatRepository(dat_conn)
-            self._art_repo = ArtworkRepository(art_conn)
-            yield
-        finally:
-            if art_conn is not None:
-                art_conn.close()
-            if dat_conn is not None:
-                dat_conn.close()
-
-    @staticmethod
-    def _init_schema(conn, initialize, default):
-        """Create the schema on ``conn`` with ``initialize`` or ``default``; commit."""
-
-        cursor = conn.cursor()
-        try:
-            (initialize or default)(cursor)
-        finally:
-            cursor.close()
-        conn.commit()
-
     def _publish_metadata(self):
         """Publish the parsed games; return ``False`` when the scan stops here.
 
@@ -407,16 +306,6 @@ class _ScanRun:
             delete_other_roots(self._art_repo, root_key, self._media)
         self._record(self._media)
 
-    def _record(self, phase):
-        """Add the numbers of a finished phase to the summary."""
-
-        summary = self.summary
-        summary['artwork_units'] += phase.units
-        summary['artwork_rows'] += phase.rows
-        summary['artwork_errors'] += phase.errors
-        summary['errors'] += phase.errors
-        summary['artwork_aborted'] = summary['artwork_aborted'] or phase.aborted
-
     def _scan_artwork(self):
         """Index images and media; the metadata stays whatever the outcome."""
 
@@ -443,9 +332,8 @@ class _ScanRun:
 
         summary = self.summary
         report = self._parsed.report if self._parsed is not None else None
-        games = len(self._parsed.games) if self._parsed is not None else 0
-        status = ('published' if self._published else
-                  'aborted' if summary['aborted'] else 'not published')
+        games = len(self._parsed.games) if self._published else 0
+        status = 'published' if self._published else 'aborted'
 
         scan_log = ScanLog(
             self._scanner._db_paths.scan_log('exodos'), 'UMSA exodos scan',
@@ -496,8 +384,11 @@ class _ScanRun:
             log(f"UMSA exodos scan: {status}; errors {summary['errors']}; "
                 f"log: {summary['log']}", level='info')
         else:
-            log(f"UMSA exodos scan: {games} games stored from {report.games} in "
+            problem = ("" if self._published else
+                       f"{status}, errors {summary['errors']}; ")
+            log(f"UMSA exodos scan: {problem}{games} games stored from {report.games} in "
                 f"the XML; {len(report.unmatched)} without a set, "
                 f"{len(self._sets_without_game)} sets without a game; artwork: "
                 f"{summary['artwork_rows']} rows, {summary['artwork_errors']} "
                 f"errors; log: {summary['log']}", level='info')
+        self._complete_progress()

@@ -15,20 +15,17 @@ from __future__ import annotations
 
 import os
 import sqlite3
-import time
 from collections import Counter
-from contextlib import contextmanager
 from datetime import datetime
 
 from ..artwork import root_key_for_path
-from ..artwork_repository import ArtworkRepository, create_artwork_tables
-from ..dat_repository import DatRepository, create_dat_tables
 from ..logging import log
 from ..scan.coordinator import try_scan_lock
 from ..scan.inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, probe_root
 from ..scan.log import ScanLog
+from ..scan.run import ScanRunBase
 from ..scan.units import delete_other_roots
-from ..sqlite import connect_sqlite, connect_sqlite_readonly
+from ..sqlite import connect_sqlite_readonly
 from .artwork import scan_gb64_artwork
 from .media import MediaResult, SidReport, scan_gb64_media
 from .names import (
@@ -146,14 +143,14 @@ class GB64Scanner:
             return _ScanRun(self, gb64_root, cancel_event).execute()
 
 
-class _ScanRun:
+class _ScanRun(ScanRunBase):
     """State and steps of one scan while the caller holds the scan lock."""
 
+    LABEL = "UMSA gb64 scan"
+
     def __init__(self, scanner, gb64_root, cancel_event):
-        self._scanner = scanner
+        super().__init__(scanner, cancel_event, _new_summary())
         self._root = os.path.abspath(gb64_root) if gb64_root else ""
-        self._cancel_event = cancel_event
-        self.summary = _new_summary()
         self._set_rows = []
         self._set_counts = Counter()
         self._index = None
@@ -164,16 +161,9 @@ class _ScanRun:
         self._without_archive = []
         self._nfo_errors = []
         self._invalid_refs = []
-        self._predicate_failed = False
-        self._last_progress = 0
         self._artwork = None
         self._media = None
         self._sid = None
-        self._dat_conn = None
-        self._dat_repo = None
-        self._art_repo = None
-        self._started_at = time.monotonic()
-        self._finished_normally = False
 
     def execute(self):
         """Run the scan steps in order and return the summary."""
@@ -192,69 +182,8 @@ class _ScanRun:
             self._finished_normally = True
             return self.summary
         finally:
-            if (not self._finished_normally
-                    and not self.summary['aborted']
-                    and not self.summary['cancelled']):
-                self.summary['aborted'] = True
-                self.summary['errors'] += 1
+            self._count_unexpected_end()
             self._finish()
-
-    # -- helpers ---------------------------------------------------------
-
-    def _report(self, percent=None, what=None):
-        """Forward a nondecreasing progress update to the host, if configured."""
-
-        if self._scanner._progress is not None:
-            if percent is not None:
-                percent = max(self._last_progress, min(99, max(0, percent)))
-                self._last_progress = percent
-            self._scanner._progress(percent, what)
-
-    def _range_reporter(self, start, end):
-        """Return a callback that maps a phase's 0-100 progress into its range."""
-
-        def report(percent=None, what=None):
-            if percent is None:
-                self._report(what=what)
-            else:
-                percent = max(0, min(100, percent))
-                mapped = start + (end - start) * percent // 100
-                self._report(mapped, what)
-
-        return report
-
-    def _complete_progress(self):
-        """Report 100% after the scan log and all phases have finished."""
-
-        if self._scanner._progress is not None:
-            self._last_progress = 100
-            self._scanner._progress(100, 'gamebase64 finished!')
-
-    def _stop_requested(self, where):
-        """Return ``True`` when the scan must stop at ``where``.
-
-        A cancel event, a cancelling predicate or a failing predicate stop the
-        scan. A failure is logged once and remembered, so it is counted as one
-        error.
-        """
-
-        if self._cancel_event is not None and self._cancel_event.is_set():
-            return True
-        if self._predicate_failed:
-            return True
-        try:
-            return bool(self._scanner._is_cancelled())
-        except Exception as exc:  # noqa: BLE001 - a failing host predicate counts as a stop request
-            self._predicate_failed = True
-            log(f"UMSA gb64 scan: cancellation predicate failed {where} "
-                f"({exc}); stopping", level='error')
-            return True
-
-    def _abort(self):
-        """Mark the scan as aborted by one error."""
-
-        self.summary['aborted'] = True
-        self.summary['errors'] += 1
 
     # -- steps -----------------------------------------------------------
 
@@ -376,41 +305,6 @@ class _ScanRun:
         summary['matched_by_uid'] = len(self._by_uid_lines)
         summary['archives_without_set'] = len(self._without_set)
         summary['sets_without_archive'] = len(self._without_archive)
-
-    @contextmanager
-    def _connections(self):
-        """Open the dat and artwork connections with their schema; close both at the end."""
-
-        paths = self._scanner._db_paths
-        dat_conn = None
-        art_conn = None
-        try:
-            dat_conn = connect_sqlite(paths.dat_db, row_factory=sqlite3.Row)
-            self._init_schema(
-                dat_conn, self._scanner._initialize_dat, create_dat_tables)
-            art_conn = connect_sqlite(paths.artwork_db, row_factory=sqlite3.Row)
-            self._init_schema(
-                art_conn, self._scanner._initialize_art, create_artwork_tables)
-            self._dat_conn = dat_conn
-            self._dat_repo = DatRepository(dat_conn)
-            self._art_repo = ArtworkRepository(art_conn)
-            yield
-        finally:
-            if art_conn is not None:
-                art_conn.close()
-            if dat_conn is not None:
-                dat_conn.close()
-
-    @staticmethod
-    def _init_schema(conn, initialize, default):
-        """Create the schema on ``conn`` with ``initialize`` or ``default``; commit."""
-
-        cursor = conn.cursor()
-        try:
-            (initialize or default)(cursor)
-        finally:
-            cursor.close()
-        conn.commit()
 
     # -- metadata --------------------------------------------------------
 
@@ -573,16 +467,6 @@ class _ScanRun:
             delete_other_roots(
                 self._art_repo, SOURCE, root_key, self._media,
                 "UMSA gb64 media")
-
-    def _record(self, phase):
-        """Add the numbers of a finished phase to the summary."""
-
-        summary = self.summary
-        summary['artwork_units'] += phase.units
-        summary['artwork_rows'] += phase.rows
-        summary['artwork_errors'] += phase.errors
-        summary['errors'] += phase.errors
-        summary['artwork_aborted'] = summary['artwork_aborted'] or phase.aborted
 
     def _record_media(self):
         """Copy the media and SID numbers into the summary."""
@@ -754,5 +638,4 @@ class _ScanRun:
             f"cancelled {summary['cancelled']}; artwork: "
             f"{summary['artwork_rows']} rows; log: {summary['log']}",
             level='info')
-        if self._finished_normally:
-            self._complete_progress()
+        self._complete_progress()

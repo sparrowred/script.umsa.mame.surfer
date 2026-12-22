@@ -11,6 +11,22 @@ from ..logging import log
 SHUTDOWN_JOIN_TIMEOUT = 3.0
 
 
+def range_reporter(report, start, end):
+    """Return ``mapped(percent, what)`` that maps 0-100 into ``start``-``end`` of ``report``.
+
+    A percentage outside 0-100 is clamped; ``None`` is passed on (the progress
+    stays, only the text changes).
+    """
+
+    def mapped(percent=None, what=None):
+        if percent is not None:
+            percent = max(0, min(100, percent))
+            percent = start + (end - start) * percent // 100
+        report(percent, what)
+
+    return mapped
+
+
 def run_scan_with_progress(state, name, scan, progress, title, sleep,
                            wait=None, is_cancelled=None):
     """Run ``scan()`` in a thread while reporting progress.

@@ -7,6 +7,7 @@ non-cancelled phase, so an unavailable source never looks like an empty one.
 
 from __future__ import annotations
 
+import posixpath
 import re
 import sqlite3
 from collections import Counter
@@ -50,6 +51,12 @@ class PhaseResult:
     ambiguous: list = field(default_factory=list)
     skipped: Counter = field(default_factory=Counter)
     failed_units: list = field(default_factory=list)
+
+
+def file_extension(name) -> str:
+    """Return the lower-case extension of a file name or path, without the dot."""
+
+    return posixpath.splitext(name)[1][1:].lower()
 
 
 def split_unit(unit) -> list:

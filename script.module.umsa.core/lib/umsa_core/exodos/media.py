@@ -12,6 +12,7 @@ import posixpath
 
 from ..logging import log
 from ..scan.inventory import PROGRESS_EVERY
+from ..scan.units import file_extension
 from .artwork import SOURCE, PhaseResult, UnitWriter, split_unit
 from .names import extras_short, media_type
 from .sources import (
@@ -47,12 +48,6 @@ def is_media_unit(unit) -> bool:
         return False
     return (tuple(parts[:len(GAMEDATA_DIR)]) == GAMEDATA_DIR
             and parts[-1].lower().endswith(".zip"))
-
-
-def _extension(name) -> str:
-    """Return the lower-case extension without the dot."""
-
-    return posixpath.splitext(name)[1].lower()[1:]
 
 
 def _cancel(result) -> PhaseResult:
@@ -92,7 +87,7 @@ def _archive_rows(unit, set_id, members, root_key, result, is_cancelled):
                 result.skipped["skipped files"] += 1
             continue
         rows.append((set_id, SOURCE, root_key, unit, kind,
-                     _extension(member.relative), unit, member.member))
+                     file_extension(member.relative), unit, member.member))
     return rows
 
 
@@ -309,7 +304,7 @@ def _scan_unpacked(inventory, ctx, matched, present) -> bool:
             kind = media_type(item.relative)
             if kind is not None:
                 rows.append((set_id, SOURCE, root_key, unit, kind,
-                             _extension(item.relative), item.stored_path,
+                             file_extension(item.relative), item.stored_path,
                              None))
         if rows and writer.replace(unit, rows):
             present.append(unit)
