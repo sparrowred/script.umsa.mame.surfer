@@ -89,6 +89,7 @@ class Software:
 
 
 _memo: dict = {}
+_MISSING = object()
 
 
 def find_hash_file(hash_paths, swl):
@@ -205,8 +206,11 @@ def load_software(hash_file, name):
         key = (hash_file, os.stat(hash_file).st_mtime_ns, name)
     except OSError:
         return None
-    if key not in _memo:
+    # Another thread may clear the memo at any time, so never read a key back.
+    software = _memo.get(key, _MISSING)
+    if software is _MISSING:
+        software = _parse(hash_file, name)
         if len(_memo) >= MEMO_LIMIT:
             _memo.clear()
-        _memo[key] = _parse(hash_file, name)
-    return _memo[key]
+        _memo[key] = software
+    return software

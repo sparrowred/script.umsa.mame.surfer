@@ -88,7 +88,7 @@ def get_cmd_line_options(games, index, hash_paths, set_name, machine_name, swl_n
     swlopt = games.get_swl_options(swl_name)
     if swlopt is None:
         log(f"UMSA database: get_cmd_line_options: unknown swl {swl_name!r}", level='debug')
-    swl_options = swlopt[0].strip().split(' ') if swlopt and swlopt[0] else None
+    swl_options = swlopt[0].split() if swlopt and swlopt[0] else []
 
     if index is None:
         raise MissingXmlData('index', machine_name)
@@ -107,8 +107,11 @@ def get_cmd_line_options(games, index, hash_paths, set_name, machine_name, swl_n
 
     more_options = []
     if _cmd_options:
-        if swl_options:
-            more_options += swl_options
+        more_options += swl_options
+        # A trailing device flag takes the set name when the index does not
+        # know the device of the card; here the device and set follow anyway.
+        if more_options and more_options[-1].startswith('-'):
+            more_options.pop()
 
         _requirement = software.sharedfeat.get('requirement')
         if _requirement:

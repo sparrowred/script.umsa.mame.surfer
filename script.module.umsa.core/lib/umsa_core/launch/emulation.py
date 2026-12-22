@@ -122,27 +122,28 @@ class Emulation:
         terminal. The other modes go through :meth:`start_managed_process`.
 
         Raises:
-            ProcessLaunchError: When the terminal fallback cannot start.
+            ProcessLaunchError: When the working directory does not exist or
+                the terminal fallback cannot start.
         """
 
         args = self._process_args()
+        cwd = self.emurun.working_dir or None
         if process_module.is_windows():
             # No terminal with -e on Windows: the program gets a console
             # window of its own and Kodi waits, as for the terminal.
             torun = args
             program = args[0] if args else None
-            cwd = self.emurun.working_dir or None
-            if cwd and not os.path.isdir(cwd):
-                raise ProcessLaunchError(
-                    f'could not start {torun!r}: working directory {cwd!r} does not exist',
-                    LAUNCH_WORKING_DIR_MISSING, cwd)
-            run_kwargs = {'cwd': cwd, **process_module.new_console_kwargs()}
+            run_kwargs = process_module.new_console_kwargs()
         else:
             # Most terminals hand the -e string to a shell; shlex.join quotes
             # every argument so names with quotes, $() or backticks stay data.
             torun = [self.terminal, '-e', shlex.join(args)]
             program = self.terminal
             run_kwargs = {}
+        if cwd and not os.path.isdir(cwd):
+            raise ProcessLaunchError(
+                f'could not start {torun!r}: working directory {cwd!r} does not exist',
+                LAUNCH_WORKING_DIR_MISSING, cwd)
         launch_id = self.emurun.launch_id or "unknown"
         started_at = monotonic()
         log(
@@ -151,7 +152,7 @@ class Emulation:
             f'{self.emurun.working_dir!r} terminal_command={torun!r}',
             level='debug')
         try:
-            completed = subprocess.run(torun, check=False, **run_kwargs)
+            completed = subprocess.run(torun, check=False, cwd=cwd, **run_kwargs)
         except OSError as error:
             log(
                 f'UMSA Emulation: launch={launch_id} could not start '
@@ -246,6 +247,8 @@ class Emulation:
         """Wait for the running emulator to stop or the user to cancel.
 
         Returns ``(stdout, stderr)``, filled only for ``emulation_start`` 1.
+        In Fallback mode :meth:`run` has already waited for the program, so
+        only a stop request of the host is checked.
         ``wait`` is an abort-aware ``wait(ms) -> bool``
         (:data:`umsa_core.abort.Wait`); without it the millisecond ``sleep``
         is used and no stop request is ever seen.
@@ -267,23 +270,18 @@ class Emulation:
                     "running (detached)",
                     level='warning')
                 raise ShutdownRequested("shutdown while the emulator runs")
-            if uses_process_runner:
-                if self.managed_process_status().state is not ProcessState.RUNNING:
-                    wait_cancel = False
-            else:
+            if not uses_process_runner:
+                break
+            if self.managed_process_status().state is not ProcessState.RUNNING:
                 wait_cancel = False
             if dialog is not None and dialog.iscanceled():
                 dialog.update(60, 'emulator stopping...')
                 wait_cancel = False
                 log("UMSA gui: run_emulator: cancel pressed, sending SIGTERM")
-                if uses_process_runner:
-                    self.terminate_managed_process()
-                else:
-                    self.terminate()
+                self.terminate_managed_process()
                 # A shutdown request ends the grace time early: kill at once.
                 wait(3000)
-                if (uses_process_runner and
-                        self.managed_process_status().state is ProcessState.RUNNING):
+                if self.managed_process_status().state is ProcessState.RUNNING:
                     log(
                         "UMSA gui: run_emulator: process does not terminate, sending SIGKILL")
                     self.kill_managed_process()
@@ -312,18 +310,11 @@ class Emulation:
         """Find the ROM zip and CHD files in the MAME rompath.
 
         With ``swl_name`` and ``set_name`` (VGM) the result is returned and
-        ``emurun`` keeps its names; otherwise ``emurun`` is filled (a
+        ``emurun`` is not touched; otherwise ``emurun`` is filled (a
         downloaded archive in the ROM cache counts too) and ``None`` returned.
         """
         if swl_name and set_name:
-            old_swl = self.emurun.swl_name
-            old_set = self.emurun.set_name
-            self.emurun.swl_name = swl_name
-            self.emurun.set_name = set_name
-            result = find_roms(self.emurun, self.rom_paths)
-            self.emurun.swl_name = old_swl
-            self.emurun.set_name = old_set
-            return result
+            return find_roms(EmuRun(swl_name=swl_name, set_name=set_name), self.rom_paths)
         else:
             find_roms(self.emurun, self.rom_paths)
             use_cached_archive(self.emurun, self.launch_preparer.cache_layout)
