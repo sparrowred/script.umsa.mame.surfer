@@ -120,6 +120,13 @@ def _moved_article(text) -> str:
     return ""
 
 
+def _without_article(text) -> str:
+    """Return the key of ``<rest>, <Article>`` without the article; ``''`` without an article."""
+
+    rest, _comma, last = text.rpartition(", ")
+    return title_key(rest) if last in ARTICLES else ""
+
+
 def name_keys(name) -> set:
     """Return the keys of a game name.
 
@@ -187,6 +194,9 @@ class Gb64Index:
             that carry it; empty until :meth:`with_games`.
         by_title: Title keys of a game's name (see :func:`name_keys`) to the
             ids of the sets that carry it; empty until :meth:`with_games`.
+        by_bare_title: Title key of a name ``<rest>, <Article>`` without the
+            article to the ids of the sets that carry it; only for a file that
+            fits no other key. Empty until :meth:`with_games`.
     """
 
     by_name: Mapping[str, int]
@@ -194,6 +204,7 @@ class Gb64Index:
     name_of: Mapping[int, str]
     by_stem: Mapping[str, tuple] = field(default_factory=dict)
     by_title: Mapping[str, tuple] = field(default_factory=dict)
+    by_bare_title: Mapping[str, tuple] = field(default_factory=dict)
 
     @classmethod
     def from_sets(cls, sets: Mapping[str, int]) -> Gb64Index:
@@ -233,32 +244,44 @@ class Gb64Index:
 
         stems: dict = {}
         titles: dict = {}
+        bare: dict = {}
         for set_id, row in games.items():
             reference = row.get("screenshot") or ""
             stem = os.path.splitext(reference.replace("\\", "/").rsplit("/", 1)[-1])[0]
             key = title_key(stem)
             if key:
                 stems.setdefault(key, set()).add(set_id)
-            for key in name_keys(row.get("name") or ""):
+            name = row.get("name") or ""
+            for key in name_keys(name):
                 titles.setdefault(key, set()).add(set_id)
+            key = _without_article(name)
+            if key:
+                bare.setdefault(key, set()).add(set_id)
         return replace(
             self,
             by_stem={key: tuple(sorted(ids)) for key, ids in stems.items()},
-            by_title={key: tuple(sorted(ids)) for key, ids in titles.items()})
+            by_title={key: tuple(sorted(ids)) for key, ids in titles.items()},
+            by_bare_title={key: tuple(sorted(ids)) for key, ids in bare.items()})
 
     def _first_hit(self, stem) -> tuple:
         """Return the set ids of the first hit of ``stem``.
 
         The keys of the stem are tried in order, each one in ``by_stem``
         first, then in ``by_title``; the first map and key with candidates
-        decides.
+        decides. Only when none has any, the keys are tried in
+        ``by_bare_title``.
         """
 
-        for key in file_keys(stem):
+        stem_keys = file_keys(stem)
+        for key in stem_keys:
             for keys in (self.by_stem, self.by_title):
                 ids = keys.get(key)
                 if ids:
                     return ids
+        for key in stem_keys:
+            ids = self.by_bare_title.get(key)
+            if ids:
+                return ids
         return ()
 
     def set_for_file(self, stem) -> tuple[int | None, str]:

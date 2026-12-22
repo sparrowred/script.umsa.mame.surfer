@@ -144,7 +144,7 @@ def _screenshot_rows(games, names, lookup, root_key, result, report,
         rows.append((set_id, SOURCE, root_key, SCREENSHOT_UNIT, "snap",
                      _extension(path), f"{SCREENSHOT_DIR}/{path}", None))
         title, _ignored = lookup.find(title_sibling(path))
-        if title is not None:
+        if title is not None and title not in mains:
             rows.append((set_id, SOURCE, root_key, SCREENSHOT_UNIT, "titles",
                          _extension(title), f"{SCREENSHOT_DIR}/{title}", None))
         extra = _extra_snap_rows(set_id, path, lookup, mains, root_key)

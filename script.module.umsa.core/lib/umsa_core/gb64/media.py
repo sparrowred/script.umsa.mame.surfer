@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import posixpath
+import re
 import sqlite3
 from collections import Counter
 from dataclasses import dataclass, field
@@ -43,6 +44,7 @@ SID_UNIT = C64MUSIC_DIR
 COVER_UNIT = "/".join(COVER_DIR)
 _EXTRAS_PREFIX = EXTRAS_DIR + "/"
 _GAMES = "GAMES"
+_SUBTUNE = re.compile(r"\s*\(#\d+\)$")
 
 
 @dataclass
@@ -276,14 +278,17 @@ def _scan_extras(root, index, root_key, result, writer, report,
 def _sid_references(games) -> list:
     """Return the distinct ``(set id, path, reference)`` of every NFO SID reference.
 
-    ``path`` is below ``C64Music``; an invalid reference has the path ``None``.
+    ``path`` is below ``C64Music`` and without a trailing subtune number
+    (``Hawkeye.sid (#3)``); an invalid reference has the path ``None``.
+    ``reference`` is the value as written.
     """
 
     seen = set()
     found = []
     for set_id in sorted(games):
         for ref in (games[set_id].get("sid"), games[set_id].get("intro_sid")):
-            state, path = normalize_ref(ref, C64MUSIC_DIR)
+            state, path = normalize_ref(
+                _SUBTUNE.sub("", (ref or "").rstrip()), C64MUSIC_DIR)
             if state == "absent":
                 continue
             key = (set_id, path)
