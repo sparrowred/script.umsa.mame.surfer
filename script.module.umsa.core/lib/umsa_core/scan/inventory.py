@@ -94,7 +94,7 @@ def _posix_relative(path, start) -> str:
     return os.path.relpath(path, start).replace(os.sep, "/")
 
 
-def _wait_unless_cancelled(seconds, is_cancelled) -> bool:
+def wait_unless_cancelled(seconds, is_cancelled) -> bool:
     """Sleep ``seconds`` in short slices; return ``True`` when cancelled meanwhile."""
 
     deadline = time.monotonic() + seconds
@@ -174,7 +174,7 @@ def walk_inventory(base, root, is_cancelled, relative_to=None, *,
             f"'{getattr(exc, 'filename', None) or where}': {exc}", level="error")
 
     def wait(seconds):
-        return _wait_unless_cancelled(seconds, is_cancelled)
+        return wait_unless_cancelled(seconds, is_cancelled)
 
     folders = [base]
     while folders:

@@ -15,6 +15,7 @@ from typing import IO
 from zipfile import BadZipFile, ZipFile
 
 from ..logging import log
+from ..scan.fs_retry import ListingCancelled, list_dir_with_retry
 from ..scan.inventory import (
     PROGRESS_EVERY,
     STATE_CANCELLED,
@@ -22,11 +23,12 @@ from ..scan.inventory import (
     STATE_INACCESSIBLE,  # noqa: F401 - re-export
     STATE_INCOMPLETE,
     STATE_MISSING,
-    STATE_NOT_A_DIRECTORY,  # noqa: F401 - re-export
+    STATE_NOT_A_DIRECTORY,
     STATE_SKIPPED,  # noqa: F401 - re-export
     Inventory,
     SourceFile,
     probe_root,  # noqa: F401 - re-export
+    wait_unless_cancelled,
     walk_inventory,
 )
 
@@ -43,7 +45,8 @@ EXTRAS_DIR = "Extras"
 
 _CRC_CHUNK = 1 << 20
 
-_walk_inventory = partial(walk_inventory, label="UMSA exodos sources")
+_LABEL = "UMSA exodos sources"
+_walk_inventory = partial(walk_inventory, label=_LABEL)
 
 
 @contextmanager
@@ -209,6 +212,29 @@ def unpacked_media(root, is_cancelled, progress=None) -> Inventory:
     return result
 
 
+def dos_folders(root, is_cancelled=lambda: False) -> dict | None:
+    """Return ``{lower-case name: name on disk}`` of the entries of ``!dos``.
+
+    One listing with the bounded retry of
+    :func:`~umsa_core.scan.fs_retry.list_dir_with_retry`. A missing folder
+    gives ``{}``, a cancel while a retry waits ``None``.
+
+    Raises:
+        OSError: If the folder exists but cannot be read after the retries.
+    """
+
+    try:
+        entries = list_dir_with_retry(
+            os.path.join(root, *DOS_DIR),
+            lambda seconds: wait_unless_cancelled(seconds, is_cancelled),
+            scandir=os.scandir, what="folder", log_prefix=_LABEL)
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    except ListingCancelled:
+        return None
+    return {entry.name.lower(): entry.name for entry in entries}
+
+
 def unpacked_extras(root, short_name, is_cancelled=lambda: False) -> list | None:
     """Return the files below ``!dos/<short_name>/Extras``, recursive, without sizes.
 
@@ -217,16 +243,17 @@ def unpacked_extras(root, short_name, is_cancelled=lambda: False) -> list | None
     is retried (see :func:`~umsa_core.scan.inventory.walk_inventory`).
 
     Raises:
-        OSError: If a folder still cannot be read after the retries.
+        OSError: If the Extras folder cannot be examined, or a folder still
+            cannot be read after the retries.
     """
 
     base = os.path.join(root, *DOS_DIR, short_name, EXTRAS_DIR)
-    if not os.path.isdir(base):
-        return []
     inventory = _walk_inventory(base, root, is_cancelled, relative_to=root,
                                 with_size=False)
     if inventory.state == STATE_CANCELLED:
         return None
+    if inventory.state in (STATE_MISSING, STATE_NOT_A_DIRECTORY):
+        return []
     if inventory.state != STATE_COMPLETE:
         raise OSError(f"cannot read {base!r} ({inventory.state})")
     return inventory.files

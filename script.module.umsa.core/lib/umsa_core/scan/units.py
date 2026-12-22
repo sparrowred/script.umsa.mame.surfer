@@ -92,6 +92,37 @@ class UnitWriter:
         self._result.rows += len(rows)
         return True
 
+    def replace_many(self, items) -> None:
+        """Replace several units in one transaction; record what fails.
+
+        ``items`` are ``(unit, rows, dir_mtime)``. A failed unit keeps its rows
+        and is recorded like in :meth:`replace`, the others are stored. A
+        failed commit is one error and keeps the rows of every unit.
+        """
+
+        failed = []
+        rows_written = 0
+        try:
+            with self._repo.batch():
+                for unit, rows, dir_mtime in items:
+                    try:
+                        self._repo.replace_scan_unit(
+                            self._source, self._root_key, unit, rows,
+                            dir_mtime=dir_mtime)
+                    except Exception as exc:  # noqa: BLE001 - a failed unit is recorded; the scan goes on
+                        failed.append((unit, exc))
+                    else:
+                        rows_written += len(rows)
+        except Exception as exc:  # noqa: BLE001 - a failed commit is recorded; the scan goes on
+            self._result.errors += 1
+            self._result.failed_units.append(f"{len(items)} units not stored: {exc}")
+            log(f"{self._label}: {len(items)} units not stored: {exc}", level="error")
+        else:
+            self._result.units += len(items) - len(failed)
+            self._result.rows += rows_written
+        for unit, error in failed:
+            self.record_error(unit, error)
+
     def stored_units(self) -> dict:
         """Return the stored state of every unit: ``{unit: (status, dir_mtime, set_ids)}``."""
 

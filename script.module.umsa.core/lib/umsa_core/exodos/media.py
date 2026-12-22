@@ -15,18 +15,23 @@ from ..scan.inventory import PROGRESS_EVERY
 from .artwork import SOURCE, PhaseResult, UnitWriter, split_unit
 from .names import extras_short, media_type
 from .sources import (
+    DOS_DIR,
     GAMEDATA_DIR,
     STATE_CANCELLED,
     STATE_COMPLETE,
     STATE_INCOMPLETE,
     STATE_MISSING,
     archive_members,
+    dos_folders,
     gamedata_archives,
     unpacked_extras,
     unpacked_media,
 )
 
 UNPACKED_PREFIX = "unpacked:"
+# Every commit waits for the disk (about 20 ms): one per archive would take most
+# of the phase.
+ARCHIVES_PER_COMMIT = 100
 
 
 def is_media_unit(unit) -> bool:
@@ -109,8 +114,47 @@ def _is_unchanged(stored, mtime, set_id) -> bool:
     return set_ids == {set_id}
 
 
+class _ArchiveBatch:
+    """The finished archive units, written ``ARCHIVES_PER_COMMIT`` at a time.
+
+    They wait in memory: a transaction that stayed open while archives are
+    read would lock artwork.db for the frontend.
+    """
+
+    def __init__(self, writer):
+        self._writer = writer
+        self._items = []
+
+    def add(self, unit, rows, mtime) -> None:
+        """Queue one unit; write the batch when it is full."""
+
+        self._items.append((unit, rows, mtime))
+        if len(self._items) >= ARCHIVES_PER_COMMIT:
+            self.flush()
+
+    def flush(self) -> None:
+        """Write the queued units in one transaction."""
+
+        items, self._items = self._items, []
+        if items:
+            self._writer.replace_many(items)
+
+
 def _scan_archives(archives, ctx, matched) -> bool:
     """Replace the unit of every archive; return ``False`` when cancelled.
+
+    Archives that were read completely are stored also after a cancel.
+    """
+
+    batch = _ArchiveBatch(ctx[4])
+    try:
+        return _read_archives(archives, ctx, matched, batch)
+    finally:
+        batch.flush()
+
+
+def _read_archives(archives, ctx, matched, batch) -> bool:
+    """Queue the unit of every archive in ``batch``; return ``False`` when cancelled.
 
     An archive whose stored unit is unchanged is not opened. ``matched``
     receives the ids of the sets that have an archive.
@@ -164,7 +208,7 @@ def _scan_archives(archives, ctx, matched) -> bool:
                 return False
         if is_cancelled():
             return False
-        writer.replace(unit, rows, dir_mtime=mtime)
+        batch.add(unit, rows, mtime)
         report_progress(count)
     return True
 
@@ -184,10 +228,11 @@ def _unpacked_by_set(inventory, index) -> dict:
 def _scan_unpacked(inventory, ctx, matched, present) -> bool:
     """Replace the ``unpacked:`` unit of every game without an archive.
 
-    A unit is written only when it has rows. Extras are listed only for these
-    games, to avoid one directory read per game of the whole collection.
-    ``present`` receives the written unit names. Returns ``False`` when
-    cancelled.
+    A unit is written only when it has rows. Extras are listed only for those
+    of these games that have a folder in ``!dos`` (one listing), to avoid one
+    access per game of the whole collection. A ``!dos`` that cannot be read is
+    one error and replaces nothing. ``present`` receives the written unit
+    names. Returns ``False`` when cancelled.
     """
 
     index, root, root_key, result, writer, report, is_cancelled = ctx
@@ -197,6 +242,20 @@ def _scan_unpacked(inventory, ctx, matched, present) -> bool:
          if set_id not in matched),
         key=lambda pair: pair[1])
     total = len(pending)
+    if not total:
+        report(95, "scan extras... (0/0 games)")
+        return True
+    try:
+        folders = dos_folders(root, is_cancelled)
+    except OSError as exc:
+        what = "/".join(DOS_DIR)
+        result.errors += 1
+        result.failed_units.append(f"{what}: {exc}")
+        log(f"UMSA exodos media: cannot read '{what}', keeping the unpacked "
+            f"media: {exc}", level="error")
+        return True
+    if folders is None:
+        return False
 
     def report_progress(done):
         if done % PROGRESS_EVERY == 0 or done == total:
@@ -207,8 +266,10 @@ def _scan_unpacked(inventory, ctx, matched, present) -> bool:
         if is_cancelled():
             return False
         unit = UNPACKED_PREFIX + short
+        folder = folders.get(short.lower())
         try:
-            extras = unpacked_extras(root, short, is_cancelled)
+            extras = (unpacked_extras(root, folder, is_cancelled)
+                      if folder else [])
         except OSError as exc:
             writer.record_error(unit, exc)
             report_progress(done)
@@ -227,8 +288,6 @@ def _scan_unpacked(inventory, ctx, matched, present) -> bool:
             present.append(unit)
             result.unpacked += 1
         report_progress(done)
-    if not total:
-        report(95, "scan extras... (0/0 games)")
     return True
 
 

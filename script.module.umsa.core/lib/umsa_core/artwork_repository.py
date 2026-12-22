@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import sqlite3
 from collections.abc import Iterable
+from contextlib import AbstractContextManager
 from typing import Any
 
 from .sqlite import commit_or_rollback, require_row_connection, write_savepoint
@@ -424,6 +425,16 @@ class ArtworkRepository:
                     (source, root_key, unit),
                 )
         return removed
+
+    def batch(self) -> AbstractContextManager:
+        """Return a context that runs the writes of its block in one transaction.
+
+        Each write keeps its own savepoint, so a failed one that the block
+        handles leaves the others in place. The commit happens at the end of
+        the block; when it fails, everything is rolled back and it raises.
+        """
+
+        return write_savepoint(self._conn, "umsa_art_batch")
 
     def replace_scan_unit(
         self,

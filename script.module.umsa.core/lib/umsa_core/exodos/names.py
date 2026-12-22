@@ -10,8 +10,9 @@ import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
-# LaunchBox replaces these characters in image file names.
-_INVALID = re.compile(r"[\\/:*?\"<>|']")
+# LaunchBox writes one "_" for a run of these characters in image file names.
+_INVALID = re.compile(r"[\\/:*?\"<>|']+")
+_SPACES = re.compile(r"\s+")
 _GUID_SUFFIX = re.compile(
     r"\.([0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12})$")
 _ARCHIVE_SUFFIX = re.compile(r"\.(?:zip|bat)$", re.IGNORECASE)
@@ -40,7 +41,7 @@ IMAGE_TYPES = {
     "Screenshot - Gameplay": "snap",
     "Screenshot - High Scores": "scores",
 }
-IMAGE_EXTENSIONS = (".gif", ".png", ".jpg")
+IMAGE_EXTENSIONS = (".gif", ".png", ".jpg", ".jpeg")
 TITLE_CATEGORY = "Screenshot - Game Title"
 BOX_FRONT_CATEGORY = "Box - Front"
 
@@ -59,11 +60,11 @@ _EXTRAS_FOLDER = "Extras"
 def normalize_title(title) -> str:
     """Return a game title as LaunchBox writes it into file names, lower case.
 
-    Characters that are invalid in file names become ``_``; ``None`` gives
-    ``""``.
+    A run of characters that are invalid in file names becomes one ``_``, a
+    run of white space one space; the ends are stripped. ``None`` gives ``""``.
     """
 
-    return _INVALID.sub("_", title or "").lower()
+    return _SPACES.sub(" ", _INVALID.sub("_", title or "")).strip().lower()
 
 
 def image_key(stem):
