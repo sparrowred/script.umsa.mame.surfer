@@ -27,8 +27,6 @@ from umsa_gui import strings as S
 from umsa_gui.strings import tr
 
 EMULATOR_NAME = "Retroplayer"
-# documentation file inside the Gamebase64 archives
-GB64_INFO_FILE = 'VERSION.NFO'
 
 
 class SelectionCancelled(Exception):
@@ -194,7 +192,7 @@ def prepare_playfile(ctx):
         if error:
             xbmc.log(f"UMSA gui: retroplayer: {error}", xbmc.LOGWARNING)
             return None
-        files = [name for name in emurun.extract_files or [] if name != GB64_INFO_FILE]
+        files = emurun.extract_files or []
         if len(files) > 1:
             choice = ctx.dialog.select(tr(S.RUN_SELECT_FILE), files)
             if choice < 0:

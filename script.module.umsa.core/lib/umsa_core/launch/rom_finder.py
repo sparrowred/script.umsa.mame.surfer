@@ -35,6 +35,8 @@ EXTENSIONS = {
     'sgx': '.sgx',
     'coleco': '.col',
     'svision': '.sv',
+    'jaguar': '.j64',
+    'videopac': '.bin',
     'msx1_cart': '.rom',
     'msx2_cart': '.rom',
 }

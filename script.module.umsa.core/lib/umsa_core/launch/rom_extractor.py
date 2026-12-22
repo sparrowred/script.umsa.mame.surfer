@@ -5,7 +5,8 @@ import re
 from zipfile import BadZipFile, ZipFile
 
 from umsa_core import log
-from umsa_core.launch.rom_cache import PART_SUFFIX, _rename, staged_dir
+from umsa_core.gb64.names import NFO_MEMBER, SWL_PREFIX
+from umsa_core.launch.rom_cache import PART_SUFFIX, _remove_part, _rename, staged_dir
 from umsa_core.launch.rom_finder import EXTENSIONS, KEEP_EXTENSIONS, NONMAME
 from umsa_core.launch.swl_rom_builder import (
     BUILD_LISTS,
@@ -18,6 +19,7 @@ from umsa_core.launch.swl_rom_builder import (
 from umsa_core.swl_xml import find_hash_file, load_software
 
 MAX_STEM_LENGTH = 120
+_NO_FILES = 'Error: zipfile contains no files.'
 # Characters Windows does not allow in a file name, and control characters.
 _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 
@@ -56,9 +58,20 @@ def safe_file_stem(text, default=''):
 
 
 def _listing(folder):
-    """Return the sorted file names of a folder; the first one is the launch file."""
+    """Return the sorted file names of a folder; the first one is the launch file.
 
-    return sorted(os.listdir(folder))
+    A partial file, left behind when Kodi was killed, is not listed.
+    """
+
+    return sorted(name for name in os.listdir(folder) if not name.endswith(PART_SUFFIX))
+
+
+def _startable(names, swl_name):
+    """Return ``names`` without the info file every GB64 archive holds."""
+
+    if not swl_name.startswith(SWL_PREFIX):
+        return names
+    return [name for name in names if name.upper() != NFO_MEMBER]
 
 
 def _needs_extension(name, swl_name):
@@ -178,12 +191,16 @@ def _is_current(path, software, swl_name, rom):
 
 
 def _write(path, data):
-    """Write ``data`` to ``path`` through ``path + '.part'``."""
+    """Write ``data`` to ``path`` through ``path + '.part'``, which never stays behind."""
 
     part = path + PART_SUFFIX
-    with open(part, 'wb') as handle:
-        handle.write(data if isinstance(data, bytes) else data.encode('utf-8'))
-    _rename(os.replace, part, path)
+    try:
+        with open(part, 'wb') as handle:
+            handle.write(data if isinstance(data, bytes) else data.encode('utf-8'))
+        _rename(os.replace, part, path)
+    except BaseException:
+        _remove_part(part)
+        raise
 
 
 def _ensure_files(folder, plan, software, emurun, written):
@@ -223,7 +240,7 @@ def _extract_plain(folder, zip_file, swl_name, stem):
     with ZipFile(zip_file) as archive:
         archive.extractall(folder)
     names = _listing(folder)
-    if not names:
+    if not _startable(names, swl_name):
         raise _EmptyArchive(zip_file)
     if len(names) == 1:
         target = stem + _suffix(names[0], swl_name)
@@ -251,13 +268,13 @@ def _fill_new(staging, plan, software, emurun):
                    safe_file_stem(emurun.description, emurun.set_name))
 
 
-def _launch_files(folder, plan):
-    """Return the file names of ``folder``, the launch file first.
+def _launch_files(folder, plan, swl_name):
+    """Return the names of the files of ``folder`` that can be started, the launch file first.
 
     The disks an m3u lists are left out: the m3u stands for them.
     """
 
-    names = _listing(folder)
+    names = _startable(_listing(folder), swl_name)
     if plan is None:
         return names
     if plan.m3u and plan.m3u[0] in names:
@@ -273,7 +290,7 @@ def existing_files(emurun):
     """Return the file names in ``emurun.folder``, the launch file first; ``None`` when there are none.
 
     Lists the temp folder of an earlier extraction (or a patched ROM put there)
-    without touching it; the disks of an ``.m3u`` are left out.
+    without touching it; the disks of an ``.m3u`` and the GB64 info file are left out.
     """
 
     folder = emurun.folder
@@ -281,7 +298,7 @@ def existing_files(emurun):
         return None
     software = _load_software(emurun)
     plan = _plan(software, emurun) if software is not None else None
-    return _launch_files(folder, plan)
+    return _launch_files(folder, plan, emurun.swl_name) or None
 
 
 def extract_rom(emurun):
@@ -320,10 +337,13 @@ def extract_rom(emurun):
     except BadZipFile:
         return "Error: zipfile extraction was unsuccessful."
     except _EmptyArchive:
-        return "Error: zipfile contains no files."
+        return _NO_FILES
     except OSError as error:
         log(f"UMSA Emu: could not extract {emurun.zips[0]}: {error}",
             level='warning')
         return f"Error: zipfile extraction failed: {error}"
-    emurun.extract_files = _launch_files(folder, plan)
+    files = _launch_files(folder, plan, emurun.swl_name)
+    if not files:
+        return _NO_FILES
+    emurun.extract_files = files
     return ""

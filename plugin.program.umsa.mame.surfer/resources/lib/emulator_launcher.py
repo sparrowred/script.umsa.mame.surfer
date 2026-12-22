@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
-from retroplayer_cache import GB64_INFO_FILE
 from umsa_core import ShutdownRequested, log
 from umsa_core.background_call import CallCancelled, run_in_background
 from umsa_core.game_labels import make_time_nice
@@ -158,7 +157,7 @@ def _choose_extracted_file(ctx: LaunchCtx, exe: str, launch_id, emu_infos) -> bo
     # FS-UAE gets every disk on its command line: nothing to choose.
     if 'fs-uae' in exe.lower():
         return True
-    choices = [name for name in emurun.archive_choices or [] if name != GB64_INFO_FILE]
+    choices = list(emurun.archive_choices or [])
     archive = isinstance(emurun.args, str) and bool(choices)
     if archive:
         choices.insert(0, os.path.basename(emurun.args))

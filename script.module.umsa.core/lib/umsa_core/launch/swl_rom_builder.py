@@ -10,6 +10,7 @@ this module does not understand raises :class:`BuildError`.
 from __future__ import annotations
 
 import zlib
+from dataclasses import dataclass
 
 from ..swl_xml import DataArea, Part, Rom, Software
 
@@ -305,23 +306,98 @@ def _main_area(part):
     return area
 
 
-def _nes_files(part: Part):
-    """Return the PRG and CHR chips of an NES part in image order."""
+@dataclass(frozen=True)
+class _NesArea:
+    """The PRG or CHR part of an iNES image.
 
-    files = []
-    for name in ('prg', 'chr'):
-        area = next((a for a in part.dataareas if a.name == name), None)
-        chips = sorted((rom for rom in (area.roms if area else ()) if _is_file(rom)),
-                       key=lambda rom: rom.offset)
-        end = 0
-        for rom in chips:
-            if rom.offset != end:
-                raise BuildError(f'{name} chips are not contiguous')
-            end += rom.size
-        files.append(chips)
-    if not files[0]:
+    Attributes:
+        chips: The dumps in image order.
+        fills: The ``fill`` entries in XML order; MAME patches or pads with them.
+        size: End of the last chip, or of the fills that continue it.
+    """
+
+    chips: tuple = ()
+    fills: tuple = ()
+    size: int = 0
+
+    def write_fills(self, region):
+        """Write the bytes of the ``fill`` entries into the bytearray ``region``."""
+
+        for rom in self.fills:
+            region[rom.offset:rom.offset + rom.size] = bytes([rom.value or 0]) * rom.size
+
+
+def _nes_area(part, name):
+    """Return the :class:`_NesArea` of the data area ``name``; empty without one."""
+
+    area = next((a for a in part.dataareas if a.name == name), None)
+    if area is None:
+        return _NesArea()
+    chips = sorted((rom for rom in area.roms if _is_file(rom)), key=lambda rom: rom.offset)
+    end = 0
+    for rom in chips:
+        if rom.offset != end:
+            raise BuildError(f'{name} chips are not contiguous')
+        end += rom.size
+    fills = [rom for rom in area.roms if rom.loadflag == 'fill']
+    for rom in sorted(fills, key=lambda rom: rom.offset):
+        if rom.offset > end or rom.offset + rom.size > area.size:
+            raise BuildError(f'{name} fill is outside of the image')
+        end = max(end, rom.offset + rom.size)
+    return _NesArea(tuple(chips), tuple(fills), end)
+
+
+def _nes_areas(part: Part):
+    """Return the PRG and the CHR :class:`_NesArea` of an NES part."""
+
+    prg, chr_ = _nes_area(part, 'prg'), _nes_area(part, 'chr')
+    if not prg.chips:
         raise BuildError('no prg chip')
-    return files
+    return prg, chr_
+
+
+def _build_nes(part, read):
+    """Return the iNES image of an NES part; ``read(rom)`` returns a dump file."""
+
+    areas = _nes_areas(part)
+    image = bytearray()
+    for area in areas:
+        region = bytearray()
+        for rom in area.chips:
+            data = read(rom)
+            check_chip(rom, data, rom.size)
+            region += data
+        region += bytes(area.size - len(region))
+        area.write_fills(region)
+        image += region
+    return _nes_header(part, areas[0].size, areas[1].size) + bytes(image)
+
+
+def _verify_nes(part, image):
+    """Raise :class:`BuildError` unless ``image`` is the iNES image of ``part``.
+
+    A chip under a ``fill`` has no CRC to compare: its own bytes are not in
+    the image.
+    """
+
+    areas = _nes_areas(part)
+    if image[:16] != _nes_header(part, areas[0].size, areas[1].size):
+        raise BuildError('iNES header differs')
+    pos = 16
+    for area in areas:
+        region = image[pos:pos + area.size]
+        pos += area.size
+        filled = bytearray(region)
+        area.write_fills(filled)
+        if filled != region:
+            raise BuildError('fill bytes differ')
+        for rom in area.chips:
+            end = rom.offset + rom.size
+            if not any(fill.offset < end and rom.offset < fill.offset + fill.size
+                       for fill in area.fills):
+                check_chip(rom, region[rom.offset:end], rom.size)
+    if pos != len(image):
+        raise BuildError('image size differs')
 
 
 def _nes_header(part, prg_size, chr_size):
@@ -357,36 +433,23 @@ def build_set(software: Software, open_member, swl) -> bytes:
 
     if swl != 'nes':
         return build_area(_main_area(part), read)
-    prg, chr_ = _nes_files(part)
-    chips = prg + chr_
-    data = []
-    for rom in chips:
-        data.append(read(rom))
-        check_chip(rom, data[-1], rom.size)
-    header = _nes_header(part, sum(r.size for r in prg), sum(r.size for r in chr_))
-    return header + b''.join(data)
+    return _build_nes(part, read)
 
 
 def verify_image(software: Software, swl, data) -> bool:
     """Return whether ``data`` is the image :func:`build_set` makes of ``software``.
 
     Every chip is read back through the placement of the build and compared
-    with the size and CRC32 of the XML; for ``nes`` also the header.
+    with the size and CRC32 of the XML; for ``nes`` also the header and the
+    ``fill`` bytes.
     """
 
     part = software.parts[0]
     try:
         if swl != 'nes':
             _verify_area(_main_area(part), data)
-            return True
-        prg, chr_ = _nes_files(part)
-        header = _nes_header(part, sum(r.size for r in prg), sum(r.size for r in chr_))
-        if data[:16] != header:
-            return False
-        pos = 16
-        for rom in prg + chr_:
-            check_chip(rom, data[pos:pos + rom.size], rom.size)
-            pos += rom.size
-        return pos == len(data)
+        else:
+            _verify_nes(part, data)
+        return True
     except BuildError:
         return False
