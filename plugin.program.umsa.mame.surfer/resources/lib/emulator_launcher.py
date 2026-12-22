@@ -15,6 +15,7 @@ from umsa_core.background_call import CallCancelled, run_in_background
 from umsa_core.game_labels import make_time_nice
 from umsa_core.launch.emulation import CHDExtractionCancelled
 from umsa_core.launch.emurun import new_emurun
+from umsa_core.launch.preparer import RomNotFoundError
 from umsa_core.launch.rom_cache import CacheCopyCancelled
 from umsa_core.launch.savestates import list_savestates, with_savestate
 from umsa_core.window_properties import SCREENSAVER_MODE_NONE
@@ -233,6 +234,20 @@ def _mame_ready(ctx: LaunchCtx, launch_id) -> bool:
     return True
 
 
+def _end_without_rom(ctx: LaunchCtx, launch_id, emu_infos) -> None:
+    """End a launch without a file of the set: its download runs, else tell the user."""
+
+    if _rom_download_started(ctx, launch_id, None):
+        return
+    log(f'UMSA gui: launch={launch_id} emulator preparation stopped: '
+        f'ROM/CHD not found for {ctx.actset.get("swl_name")!r}/'
+        f'{ctx.actset.get("name")!r}', level='warning')
+    _end_failed_launch(ctx)
+    error_notify.notify_error(
+        ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''),
+        reason_id=S.RUN_ROM_NOT_FOUND)
+
+
 def _stop_music(ctx: LaunchCtx) -> None:
     """Stop the music before a launch and wait until the service has ended it.
 
@@ -333,7 +348,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
                         level='warning')
 
     # A preparation failure is reported here and ends the launch.
-    ready = False
     try:
         if 'exodos' in exe:
             try:
@@ -357,7 +371,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             ctx.emulation.prepare_mame_run(
                 ctx.ggdb, ctx.actset, dialog=ctx.emu_dialog, wait=ctx.wait)
         else:
-            ready = ctx.emulation.other_emulator(
+            ctx.emulation.other_emulator(
                 emu_infos, sleep=ctx.sleep, dialog=ctx.emu_dialog,
                 wait=ctx.wait)
     except ShutdownRequested:
@@ -369,14 +383,16 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
         return
     except (CHDExtractionCancelled, CacheCopyCancelled, CallCancelled):
         log(
-            f'UMSA gui: launch={launch_id} CHD extraction, cache copy or download cancelled for '
+            f'UMSA gui: launch={launch_id} extraction, cache copy or download cancelled for '
             f'{ctx.actset.get("swl_name")!r}/{ctx.actset.get("name")!r}',
             level='debug')
         ctx.stop_screensaver()
-        _close_emu_dialog(ctx, 'CHD cancellation')
+        _close_emu_dialog(ctx, 'cancellation')
+        return
+    except RomNotFoundError:
+        _end_without_rom(ctx, launch_id, emu_infos)
         return
     except Exception as prepare_error:  # noqa: BLE001 - reported to the user
-        # Includes CHDExtractionError.
         log(
             f'UMSA gui: launch={launch_id} emulator preparation failed '
             f'for {ctx.actset.get("swl_name")!r}/'
@@ -393,21 +409,9 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
     if exe == "mame":
         if not _mame_ready(ctx, launch_id):
             return
-    elif 'exodos' not in exe and exe != "marp":
-        if not ready:
-            if not _rom_download_started(ctx, launch_id, None):
-                log(
-                    f'UMSA gui: launch={launch_id} emulator preparation stopped: '
-                    f'ROM/CHD not found for {ctx.actset.get("swl_name")!r}/'
-                    f'{ctx.actset.get("name")!r}',
-                    level='warning')
-                _end_failed_launch(ctx)
-                error_notify.notify_error(
-                    ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''),
-                    reason_id=S.RUN_ROM_NOT_FOUND)
-            return
-        if not _choose_extracted_file(ctx, exe, launch_id, emu_infos):
-            return
+    elif ('exodos' not in exe and exe != "marp"
+            and not _choose_extracted_file(ctx, exe, launch_id, emu_infos)):
+        return
 
     try:
         if ctx.player.isPlayingVideo():

@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32834) and must stay in step with the English
+the string ids (range 32300-32835) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -400,6 +400,7 @@ ROM_DOWNLOAD_DEPENDENCIES = 32831  # Downloading {0} missing parent/BIOS file(s)
 DB_NEW_FILTER_ENTRIES_TITLE = 32832
 DB_NEW_FILTER_ENTRIES_HINT = 32833
 REASON_CHDMAN_MISSING = 32834
+REASON_GAME_UNSUPPORTED = 32835
 TEXTLIST_XML_INFO = 32665
 XML_INFO_CLICK_TO_FILL = 32666
 XML_INFO_NONE = 32667

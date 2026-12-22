@@ -328,10 +328,12 @@ class Emulation:
         """Copy the found archives into the ROM cache (:meth:`LaunchPreparer.cache_archives`)."""
         self.launch_preparer.cache_archives(self.emurun, dialog, wait)
 
-    def extract_rom(self):
+    def extract_rom(self, dialog=None, wait=None):
+        """Extract the ROM of ``emurun`` (:func:`umsa_core.launch.rom_extractor.extract_rom`)."""
         self.emurun.hash_paths = self.mame_ini.get('hashpath', [])
-        return extract_rom(self.emurun)
+        extract_rom(self.emurun, dialog, wait)
 
     def other_emulator(self, emu_infos, dialog=None, sleep=None, wait=None):
-        return self.launch_preparer.other_emulator(
+        """Prepare ``emurun`` for a non-MAME emulator (:meth:`LaunchPreparer.other_emulator`)."""
+        self.launch_preparer.other_emulator(
             self.emurun, emu_infos, dialog, sleep, wait=wait)

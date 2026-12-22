@@ -1916,3 +1916,7 @@ msgstr ""
 msgctxt "#32834"
 msgid "chdman not found - set its path in the settings"
 msgstr ""
+
+msgctxt "#32835"
+msgid "the emulator cannot start this game"
+msgstr ""

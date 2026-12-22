@@ -35,6 +35,27 @@ from umsa_core.support import marp_download
 
 DEMUL_LISTROMS_TIMEOUT = 30  # seconds
 
+# EmulatorSetupError.reason: why the emulator cannot be set up (machine-readable).
+UNSUPPORTED = 'unsupported'
+QUERY_FAILED = 'query_failed'
+
+
+class RomNotFoundError(Exception):
+    """Raised when neither a ZIP nor a CHD of the set was found."""
+
+
+class EmulatorSetupError(Exception):
+    """Raised when the emulator cannot start the files of the set.
+
+    Attributes:
+        reason: ``UNSUPPORTED`` (it does not know the set or the kind of
+            file) or ``QUERY_FAILED`` (its list of sets could not be read).
+    """
+
+    def __init__(self, message, reason):
+        super().__init__(message)
+        self.reason = reason
+
 
 def _demul_section(listroms_text: str, set_name: str) -> str | None:
     """Return the ``-listroms`` section that lists ``set_name``, or ``None``."""
@@ -369,9 +390,9 @@ class LaunchPreparer:
     def demul(self, emurun):
         """Set the Demul arguments ``-run=[dc,naomi,awave,...] -rom=``.
 
-        Returns an error text, ``''`` on success.
+        Raises:
+            EmulatorSetupError: Demul does not list the set, or ``-listroms`` failed.
         """
-        err = ''
         params = []
         if emurun.swl_name == 'dc' and emurun.chds:
             params.extend(['-run=dc', f'-image={emurun.chds[0]}'])
@@ -384,28 +405,29 @@ class LaunchPreparer:
                     encoding='utf-8', errors='replace',
                     **process_module.hidden_console_kwargs())
             except (OSError, subprocess.SubprocessError) as error:
-                log(f"UMSA Emu run_emulator: demul -listroms failed: {error}",
-                    level='warning')
-                return "Error running Demul -listroms"
+                raise EmulatorSetupError(
+                    f'demul -listroms failed: {error}', QUERY_FAILED) from error
             section = _demul_section(listroms, emurun.set_name)
             if section == "Atomiswave":
                 section = "awave"
-            if section is not None:
-                params.extend([
-                    f'-run={section.lower()}',
-                    f'-rom={emurun.set_name}'
-                ])
-            else:
-                err = "Can't find rom in Demul's rom list."
+            if section is None:
+                raise EmulatorSetupError(
+                    f"{emurun.set_name!r} is not in Demul's rom list", UNSUPPORTED)
+            params.extend([
+                f'-run={section.lower()}',
+                f'-rom={emurun.set_name}'
+            ])
         emurun.args = params
-        return err
 
-    def fsuae(self, emurun) -> bool:
-        """Set the FS-UAE arguments; return whether they name a disk or a CD.
+    def fsuae(self, emurun):
+        """Set the FS-UAE arguments.
 
         args: --floppies_dir=<temp_dir> --floppy_drive_0=disk1 ...
               --floppy_image_0=disk1 --floppy_image_1=disk2 ...
         or    --cdrom-drive-0=path/to/cd-image = cue/iso
+
+        Raises:
+            EmulatorSetupError: There is neither a disk image nor a CD.
         """
         params = []
         models = {'amigaaga_flop': "A1200", 'cd32': "CD32", 'cdtv': "CDTV"}
@@ -416,9 +438,13 @@ class LaunchPreparer:
         if emurun.chds and emurun.chds[0]:
             params.append(f'--cdrom-drive-0={emurun.chds[0]}')
             emurun.args = params
-            return True
+            return
         params.append(f'--floppies_dir={emurun.folder}')
         files = self._floppy_files(emurun)
+        if not files:
+            raise EmulatorSetupError(
+                'FS-UAE needs disk images or a CD (a WHDLoad .lha starts only '
+                'with fs-uae-launcher)', UNSUPPORTED)
         for count, file_name in enumerate(files):
             # All images, so switching disks in fs-uae is available.
             image = os.path.join(emurun.folder, file_name)
@@ -427,7 +453,6 @@ class LaunchPreparer:
             if count <= 3:
                 params.append(f'--floppy_drive_{count}={image}')
         emurun.args = params
-        return bool(files)
 
     @staticmethod
     def _floppy_files(emurun):
@@ -525,20 +550,25 @@ class LaunchPreparer:
         _remove_owned_symlink(emurun)
 
     def other_emulator(self, emurun, emu_infos, dialog=None, sleep=None, wait=None):  # noqa: C901, PLR0912, PLR0915 - one branch per preparation step
-        """Prepare ``emurun`` for a non-MAME emulator; ``False`` when it cannot start.
+        """Prepare ``emurun`` for a non-MAME emulator.
 
         Finds the files, extracts or caches them and sets the arguments.
-        ``wait`` (:data:`umsa_core.abort.Wait`) makes a CHD extraction stop on
-        a shutdown request (``ShutdownRequested``).
+        ``dialog`` shows the progress and can cancel; ``wait``
+        (:data:`umsa_core.abort.Wait`) stops an extraction or a copy on a
+        shutdown request.
 
         Raises:
-            ShutdownRequested: The host asks to stop (CHD extraction, cache copy).
+            RomNotFoundError: No file of the set was found.
+            EmulatorSetupError: The emulator cannot start the files.
+            BadZipFile: The ROM ZIP is damaged or empty.
+            CHDExtractionError: chdman is missing or failed.
             CHDExtractionCancelled: The user cancelled the CHD extraction.
-            CHDExtractionError: chdman failed.
-            CacheCopyCancelled: The user cancelled the copy into the ROM cache.
-            OSError: The ROM cache or the CHD folder link could not be written.
+            CacheCopyCancelled: The user cancelled the ZIP extraction or the
+                copy into the ROM cache.
+            ShutdownRequested: The host asks to stop.
+            OSError: A file, the ROM cache or the CHD folder link could not be
+                read or written, or chdman could not be started.
         """
-        ret_val = True
         update_dialog(dialog, 10, 'searching roms/chds...')
 
         emurun.folder = self.cache_layout.extract_dir(
@@ -583,12 +613,8 @@ class LaunchPreparer:
             level="debug",
         )
         if not zips + chds:
-            log(
-                f'UMSA Emu err: rom/chd not found; launch={launch_id} '
-                f'swl={emurun.swl_name!r} set={emurun.set_name!r}',
-                level='warning',
-            )
-            return False
+            raise RomNotFoundError(
+                f'no ROM/CHD of {emurun.swl_name!r}/{emurun.set_name!r}')
         emurun.hash_paths = self.mame_ini.get('hashpath', [])
         start_archive = emu_infos.get('zip', False)
         exe_lower = emu_infos['exe'].lower()
@@ -612,15 +638,7 @@ class LaunchPreparer:
                 extract_rom_func = self._extract_rom
                 if extract_rom_func is None:
                     extract_rom_func = extract_rom
-                extract_error = extract_rom_func(emurun)
-                if extract_error:
-                    # Never start the emulator without its file.
-                    log(
-                        f'UMSA Emu err: {extract_error} launch={launch_id} '
-                        f'zip={zips[0]!r}',
-                        level='warning',
-                    )
-                    return False
+                extract_rom_func(emurun, dialog, wait)
             if not start_archive and chds and chds[0]:
                 update_dialog(dialog, 20, 'extracting chd...')
                 extract_chd_func = self._extract_chd
@@ -678,32 +696,22 @@ class LaunchPreparer:
             )
 
         if 'demul' in exe_lower:
-            err = self.demul(emurun)
-            if err:
-                log(f"UMSA Emu ERROR: {err}", level='warning')
-                ret_val = False
+            self.demul(emurun)
         elif 'fs-uae-launcher' in exe_lower:
             launcher_zips = emurun.zips or []
             if not launcher_zips:
-                log(
-                    f"UMSA Emu: launch={launch_id} fs-uae-launcher needs a zip, "
-                    f"found only CHDs",
-                    level='warning',
-                )
-                return False
+                raise EmulatorSetupError(
+                    'fs-uae-launcher needs a zip, found only CHDs', UNSUPPORTED)
             emurun.emulation_start = 2
             emurun.args = ['--no-gui', '--config:amiga-model=A1200', launcher_zips[0]]
-        elif fsuae and not self.fsuae(emurun):
-            log(f"UMSA Emu: launch={launch_id} FS-UAE needs disk images or a CD "
-                f"(a WHDLoad .lha starts only with fs-uae-launcher)", level='warning')
-            ret_val = False
+        elif fsuae:
+            self.fsuae(emurun)
 
         log(
             f"UMSA Emu: launch={launch_id} preparation complete: "
             f"emulator={emu_infos.get('name', '')!r} "
             f"exe={emurun.emu_exe!r} "
             f"working_dir={emurun.working_dir!r} "
-            f"args={emurun.args!r} success={ret_val}",
+            f"args={emurun.args!r}",
             level="debug",
         )
-        return ret_val

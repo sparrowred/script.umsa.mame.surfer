@@ -1,12 +1,23 @@
 """ZIP extraction, ROM building from the software-list XML and clean ROM names."""
 
+import ntpath
 import os
 import re
+import zlib
+from functools import partial
 from zipfile import BadZipFile, ZipFile
 
 from umsa_core import log
+from umsa_core import process as process_module
 from umsa_core.gb64.names import NFO_MEMBER, SWL_PREFIX
-from umsa_core.launch.rom_cache import PART_SUFFIX, _remove_part, _rename, staged_dir
+from umsa_core.launch.rom_cache import (
+    COPY_BLOCK_SIZE,
+    PART_SUFFIX,
+    CopyProgress,
+    _remove_part,
+    _rename,
+    staged_dir,
+)
 from umsa_core.launch.rom_finder import EXTENSIONS, KEEP_EXTENSIONS, NONMAME
 from umsa_core.launch.swl_rom_builder import (
     BUILD_LISTS,
@@ -19,16 +30,11 @@ from umsa_core.launch.swl_rom_builder import (
 from umsa_core.swl_xml import find_hash_file, load_software
 
 MAX_STEM_LENGTH = 120
-_NO_FILES = 'Error: zipfile contains no files.'
 # Characters Windows does not allow in a file name, and control characters.
 _UNSAFE = re.compile(r'[<>:"/\\|?*\x00-\x1f\x7f]')
 
 # Lists whose missing hash file was already logged in this run.
 _reported: set = set()
-
-
-class _EmptyArchive(Exception):
-    """Raised when the archive holds no file to start."""
 
 
 class _Plan:
@@ -203,19 +209,23 @@ def _write(path, data):
         raise
 
 
-def _ensure_files(folder, plan, software, emurun, written):
+def _ensure_files(folder, plan, software, emurun, written, new_progress):
     """Make the files of ``plan`` in ``folder`` match the XML.
 
     A file that is missing or does not match is built or extracted again and
     replaced under its name; matching files and every other file are not
     touched. The names that were written are appended to ``written``.
+    ``new_progress(total)`` returns the :class:`CopyProgress`; it is asked
+    between two files, so a cancel leaves only complete files.
 
     Raises:
         BuildError: A chip is missing or does not match the XML.
     """
 
+    progress = new_progress(len(plan.files))
     open_member = _member_reader(emurun.zips[0], software.cloneof)
-    for name, rom in plan.files:
+    for index, (name, rom) in enumerate(plan.files):
+        progress.advance(1 if index else 0)
         path = os.path.join(folder, name)
         if _is_current(path, software, emurun.swl_name, rom):
             continue
@@ -234,14 +244,52 @@ def _ensure_files(folder, plan, software, emurun, written):
             written.append(plan.m3u[0])
 
 
-def _extract_plain(folder, zip_file, swl_name, stem):
+def _member_parts(name, windows):
+    """Return the path parts an archive member is extracted to, below the target folder.
+
+    Like ``ZipFile.extractall``: no drive, no leading separator, no ``.`` or
+    ``..``; on Windows also without the characters and the trailing dots and
+    spaces it rejects. Empty when nothing is left.
+    """
+
+    if windows:
+        name = ntpath.splitdrive(name.replace('/', '\\'))[1].replace('\\', '/')
+    parts = [part for part in name.split('/') if part not in ('', '.', '..')]
+    if windows:
+        parts = [_UNSAFE.sub('_', part).rstrip('. ') for part in parts]
+    return [part for part in parts if part]
+
+
+def _extract_members(archive, folder, new_progress):
+    """Extract every member of ``archive`` below ``folder`` in blocks."""
+
+    windows = process_module.is_windows()
+    members = archive.infolist()
+    progress = new_progress(sum(info.file_size for info in members))
+    for info in members:
+        progress.advance(0)
+        parts = _member_parts(info.filename, windows)
+        if not parts:
+            continue
+        target = os.path.join(folder, *parts)
+        if info.is_dir():
+            os.makedirs(target, exist_ok=True)
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with archive.open(info) as source, open(target, 'wb') as handle:
+            for block in iter(partial(source.read, COPY_BLOCK_SIZE), b''):
+                handle.write(block)
+                progress.advance(len(block))
+
+
+def _extract_plain(folder, zip_file, swl_name, stem, new_progress):
     """Extract ``zip_file`` into ``folder``; one file gets the clean name."""
 
     with ZipFile(zip_file) as archive:
-        archive.extractall(folder)
+        _extract_members(archive, folder, new_progress)
     names = _listing(folder)
     if not _startable(names, swl_name):
-        raise _EmptyArchive(zip_file)
+        raise BadZipFile(f'{zip_file} contains no files')
     if len(names) == 1:
         target = stem + _suffix(names[0], swl_name)
     elif swl_name in EXTENSIONS and _needs_extension(names[0], swl_name):
@@ -251,13 +299,13 @@ def _extract_plain(folder, zip_file, swl_name, stem):
     os.rename(os.path.join(folder, names[0]), os.path.join(folder, target))
 
 
-def _fill_new(staging, plan, software, emurun):
+def _fill_new(staging, plan, software, emurun, new_progress):
     """Fill the new folder from the XML plan, else (also on a failure) by plain extraction."""
 
     written = []
     if plan is not None:
         try:
-            _ensure_files(staging, plan, software, emurun, written)
+            _ensure_files(staging, plan, software, emurun, written, new_progress)
             return
         except BuildError as error:
             log(f'UMSA rom_extractor: cannot build {emurun.swl_name}/{emurun.set_name} '
@@ -265,7 +313,7 @@ def _fill_new(staging, plan, software, emurun):
             for name in written:
                 os.remove(os.path.join(staging, name))
     _extract_plain(staging, emurun.zips[0], emurun.swl_name,
-                   safe_file_stem(emurun.description, emurun.set_name))
+                   safe_file_stem(emurun.description, emurun.set_name), new_progress)
 
 
 def _launch_files(folder, plan, swl_name):
@@ -301,7 +349,7 @@ def existing_files(emurun):
     return _launch_files(folder, plan, emurun.swl_name) or None
 
 
-def extract_rom(emurun):
+def extract_rom(emurun, dialog=None, wait=None):
     """Extract or build the ROM of the first ROM zip of ``emurun`` into ``emurun.folder``.
 
     With the hash file of the list (``emurun.hash_paths``) the files are made
@@ -314,8 +362,16 @@ def extract_rom(emurun):
     without an XML entry the folder is reused as it is.
     ``emurun.extract_files`` gets the file names, the launch file first.
 
-    Returns:
-        ``''`` on success, else an error text.
+    Args:
+        dialog: Optional dialog for progress and cancel.
+        wait: Abort-aware wait (:data:`umsa_core.abort.Wait`).
+
+    Raises:
+        BadZipFile: The archive is damaged or holds no file to start.
+        OSError: A file could not be read or written.
+        CacheCopyCancelled: The user cancelled. A new folder is removed, an
+            existing one keeps only complete files.
+        ShutdownRequested: The host asks to stop; the folder as for a cancel.
     """
     folder = emurun.folder
     if os.path.isdir(folder) and not os.listdir(folder):
@@ -324,26 +380,22 @@ def extract_rom(emurun):
 
     software = _load_software(emurun)
     plan = _plan(software, emurun) if software is not None else None
+    new_progress = partial(CopyProgress, 'extracting', os.path.basename(emurun.zips[0]),
+                           dialog=dialog, wait=wait)
     try:
         if not os.path.exists(folder):
             with staged_dir(folder) as staging:
-                _fill_new(staging, plan, software, emurun)
+                _fill_new(staging, plan, software, emurun, new_progress)
         elif plan is not None:
             try:
-                _ensure_files(folder, plan, software, emurun, [])
+                _ensure_files(folder, plan, software, emurun, [], new_progress)
             except BuildError as error:
                 log(f'UMSA rom_extractor: cannot check {folder} against the XML, '
                     f'reusing it: {error}', level='warning')
-    except BadZipFile:
-        return "Error: zipfile extraction was unsuccessful."
-    except _EmptyArchive:
-        return _NO_FILES
-    except OSError as error:
-        log(f"UMSA Emu: could not extract {emurun.zips[0]}: {error}",
-            level='warning')
-        return f"Error: zipfile extraction failed: {error}"
+    except (zlib.error, EOFError) as error:
+        # zipfile passes on what the decompressor says about a damaged member
+        raise BadZipFile(f'{emurun.zips[0]} is damaged: {error}') from error
     files = _launch_files(folder, plan, emurun.swl_name)
     if not files:
-        return _NO_FILES
+        raise BadZipFile(f'{folder} contains no files')
     emurun.extract_files = files
-    return ""

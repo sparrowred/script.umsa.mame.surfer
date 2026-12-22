@@ -162,10 +162,16 @@ def _fail(ctx, error=None, reason_id=None):
 def prepare_playfile(ctx):
     """Return the file RetroPlayer plays, or None when there is none.
 
-    Fills ``ctx.emulation.emurun`` with the found ROMs; raises
-    ``CacheCopyCancelled`` / ``ShutdownRequested`` from a copy into the cache,
-    ``SelectionCancelled`` when the user closes the file selection and
-    ``RomDownloadStarted`` when no file was found and a download runs instead.
+    Fills ``ctx.emulation.emurun`` with the found ROMs.
+
+    Raises:
+        CacheCopyCancelled: The user cancelled the extraction or the copy
+            into the cache.
+        ShutdownRequested: Kodi shuts down during one of them.
+        SelectionCancelled: The user closed the file selection.
+        RomDownloadStarted: No file was found and a download runs instead.
+        BadZipFile: The archive is damaged or empty.
+        OSError: A file could not be read or written.
     """
 
     emurun = ctx.emulation.emurun
@@ -188,17 +194,14 @@ def prepare_playfile(ctx):
             and needs_extraction(swl_name)):
         emurun.folder = ctx.cache_layout.extract_dir(
             swl_name, emurun.set_name, emurun.source)
-        error = ctx.emulation.extract_rom()
-        if error:
-            xbmc.log(f"UMSA gui: retroplayer: {error}", xbmc.LOGWARNING)
-            return None
-        files = emurun.extract_files or []
+        ctx.emulation.extract_rom(ctx.emu_dialog, ctx.wait)
+        files = emurun.extract_files
         if len(files) > 1:
             choice = ctx.dialog.select(tr(S.RUN_SELECT_FILE), files)
             if choice < 0:
                 raise SelectionCancelled()
             files = [files[choice]]
-        return os.path.join(emurun.folder, files[0]) if files else None
+        return os.path.join(emurun.folder, files[0])
 
     if ctx.rom_cache:
         # a MAME set also gets its parent and BIOS: the core looks beside the file
@@ -230,7 +233,7 @@ def run_retroplayer(ctx):
         ctx.exit()
         return
     except CacheCopyCancelled:
-        xbmc.log("UMSA gui: retroplayer: copy into the ROM cache cancelled",
+        xbmc.log("UMSA gui: retroplayer: extraction or copy into the ROM cache cancelled",
                  xbmc.LOGDEBUG)
         _close(ctx)
         return

@@ -32,7 +32,50 @@ RENAME_RETRY_SECONDS = 0.1
 
 
 class CacheCopyCancelled(Exception):
-    """Raised when the user cancels a running copy into the cache."""
+    """Raised when the user cancels a running copy or extraction into the cache."""
+
+
+class CopyProgress:
+    """Progress, cancel and shutdown check of one running copy or extraction.
+
+    Args:
+        action: What the dialog says before the name (``'caching'``).
+        name: File or set shown in the dialog.
+        total: Amount of work in the unit of :meth:`advance`, e.g. bytes.
+        dialog: Optional dialog that shows the progress and can cancel.
+        wait: Abort-aware wait (:data:`umsa_core.abort.Wait`).
+    """
+
+    def __init__(self, action, name, total, dialog=None, wait=None):
+        self._action = action
+        self._name = name
+        self._total = total
+        self._dialog = dialog
+        self._wait = resolve_wait(wait, None)
+        self._done = 0
+        self._last_check = monotonic()
+
+    def advance(self, amount):
+        """Count ``amount`` as done; check the dialog and the host every ``COPY_PROGRESS_INTERVAL``.
+
+        Raises:
+            CacheCopyCancelled: The user cancelled.
+            ShutdownRequested: The host asks to stop.
+        """
+
+        self._done += amount
+        now = monotonic()
+        if now - self._last_check < COPY_PROGRESS_INTERVAL:
+            return
+        self._last_check = now
+        if self._dialog:
+            percent = int(self._done * 100 / self._total) if self._total else 100
+            self._dialog.update(percent, f'{self._action} {self._name}: {percent}%')
+            if self._dialog.iscanceled():
+                raise CacheCopyCancelled(f'{self._action} {self._name} cancelled')
+        # 1 ms: only asks for the abort request.
+        if self._wait(1):
+            raise ShutdownRequested(f'shutdown while {self._action} {self._name}')
 
 
 class CacheLayout:
@@ -148,14 +191,11 @@ def copy_to_cache(src, dst, dialog=None, wait=None):
         log(f'UMSA cache: hit {dst}', level='debug')
         return dst
 
-    wait = resolve_wait(wait, None)
-    name = os.path.basename(src)
     total = os.path.getsize(src)
     part = dst + PART_SUFFIX
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     log(f'UMSA cache: copying {src} -> {dst} ({total} bytes)', level='debug')
-    copied = 0
-    last_check = monotonic()
+    progress = CopyProgress('caching', os.path.basename(src), total, dialog, wait)
     try:
         with open(src, 'rb') as source, open(part, 'wb') as target:
             while True:
@@ -163,19 +203,7 @@ def copy_to_cache(src, dst, dialog=None, wait=None):
                 if not block:
                     break
                 target.write(block)
-                copied += len(block)
-                now = monotonic()
-                if now - last_check < COPY_PROGRESS_INTERVAL:
-                    continue
-                last_check = now
-                if dialog:
-                    percent = int(copied * 100 / total) if total else 100
-                    dialog.update(percent, f'caching {name}: {percent}%')
-                    if dialog.iscanceled():
-                        raise CacheCopyCancelled(f'copy of {name} cancelled')
-                # 1 ms: only asks for the abort request.
-                if wait(1):
-                    raise ShutdownRequested('shutdown during cache copy')
+                progress.advance(len(block))
         shutil.copystat(src, part)
         _rename(os.replace, part, dst)
     except BaseException:
