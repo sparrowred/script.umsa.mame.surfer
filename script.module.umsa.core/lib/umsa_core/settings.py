@@ -276,16 +276,22 @@ def resolve_mame_setup(mame_exe, mame_ini="", working_dir="", *,
     return ini, cwd
 
 
-def resolve_chdman(chdman_exe, mame_exe, *, platform, isfile=os.path.isfile):
-    """Return the chdman executable: configured, else next to MAME, else ``''``."""
+def resolve_chdman(chdman_exe, mame_exe, *, platform, isfile=os.path.isfile,
+                   which=shutil.which):
+    """Return the chdman executable: configured, else next to MAME, else from the PATH, else ``''``.
+
+    A configured path is not checked, so a wrong setting is reported when
+    chdman is needed instead of being replaced silently.
+    """
 
     if chdman_exe:
         return chdman_exe
-    if not mame_exe:
-        return ""
     name = "chdman.exe" if _is_windows(platform) else "chdman"
-    candidate = os.path.join(os.path.dirname(mame_exe), name)
-    return candidate if isfile(candidate) else ""
+    if mame_exe:
+        candidate = os.path.join(os.path.dirname(mame_exe), name)
+        if isfile(candidate):
+            return candidate
+    return which(name) or ""
 
 
 @dataclass
@@ -319,7 +325,7 @@ class EmulationPaths:
             mame_ini=mame_ini,
             mame_working_dir=working_dir,
             chdman_exe=resolve_chdman(
-                core.chdman_exe, mame_exe, platform=platform, isfile=isfile),
+                core.chdman_exe, mame_exe, platform=platform, isfile=isfile, which=which),
             nonmame=core.nonmame,
             cab_path=cabinet_dir(core.artwork_roots()),
             batomame=load_batocera_mapping(),

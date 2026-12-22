@@ -232,7 +232,7 @@ msgid "Folder MAME is started in; relative paths in mame.ini are resolved from h
 msgstr ""
 
 msgctxt "#30203"
-msgid "Used to extract CHD images. Leave empty to use chdman next to the MAME executable."
+msgid "Used to extract CHD images. Leave empty to use chdman next to the MAME executable, otherwise the one in the PATH."
 msgstr ""
 
 msgctxt "#30204"

@@ -1912,3 +1912,7 @@ msgstr ""
 msgctxt "#32833"
 msgid "The new UMSA database has entries that were not there before. They are inactive in every filter: activate them in the filter dialog to see their software."
 msgstr ""
+
+msgctxt "#32834"
+msgid "chdman not found - set its path in the settings"
+msgstr ""
