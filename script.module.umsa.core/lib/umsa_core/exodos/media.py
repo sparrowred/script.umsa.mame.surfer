@@ -19,8 +19,8 @@ from .sources import (
     GAMEDATA_DIR,
     STATE_CANCELLED,
     STATE_COMPLETE,
-    STATE_INCOMPLETE,
     STATE_MISSING,
+    UNPACKED_MEDIA_DIRS,
     archive_members,
     dos_folders,
     gamedata_archives,
@@ -225,14 +225,36 @@ def _unpacked_by_set(inventory, index) -> dict:
     return by_set
 
 
+def _unavailable_units(inventory, folders, pending, writer) -> set:
+    """Return the ``unpacked:`` units of ``pending`` with files of an unavailable source.
+
+    A source is one folder of the unpacked media or ``!dos``; it is unavailable
+    when it lists nothing. ``pending`` are ``(set id, short name)`` pairs.
+    """
+
+    listed = {item.relative.split("/", 1)[0] for item in inventory.files}
+    empty = [f"{name}/MS-DOS" for name in UNPACKED_MEDIA_DIRS if name not in listed]
+    if not folders:
+        empty.append("/".join(DOS_DIR))
+    if not empty:
+        return set()
+    kept = writer.units_below(empty) & {
+        UNPACKED_PREFIX + short for _set_id, short in pending}
+    if kept:
+        log(f"UMSA exodos media: nothing listed in {', '.join(empty)}, keeping "
+            f"{len(kept)} unpacked unit(s) with files there", level="warning")
+    return kept
+
+
 def _scan_unpacked(inventory, ctx, matched, present) -> bool:
     """Replace the ``unpacked:`` unit of every game without an archive.
 
     A unit is written only when it has rows. Extras are listed only for those
     of these games that have a folder in ``!dos`` (one listing), to avoid one
     access per game of the whole collection. A ``!dos`` that cannot be read is
-    one error and replaces nothing. ``present`` receives the written unit
-    names. Returns ``False`` when cancelled.
+    one error and replaces nothing; a unit with files of an unavailable source
+    stays as it is. ``present`` receives the names of the written and the kept
+    units. Returns ``False`` when cancelled.
     """
 
     index, root, root_key, result, writer, report, is_cancelled = ctx
@@ -256,6 +278,7 @@ def _scan_unpacked(inventory, ctx, matched, present) -> bool:
         return True
     if folders is None:
         return False
+    kept = _unavailable_units(inventory, folders, pending, writer)
 
     def report_progress(done):
         if done % PROGRESS_EVERY == 0 or done == total:
@@ -266,6 +289,10 @@ def _scan_unpacked(inventory, ctx, matched, present) -> bool:
         if is_cancelled():
             return False
         unit = UNPACKED_PREFIX + short
+        if unit in kept:
+            present.append(unit)
+            report_progress(done)
+            continue
         folder = folders.get(short.lower())
         try:
             extras = (unpacked_extras(root, folder, is_cancelled)
@@ -297,9 +324,9 @@ def scan_media(root, index, art_repo, root_key, report, is_cancelled):
     The archive of a game wins; a game without one uses its unpacked
     ``Videos|Manuals|Music/MS-DOS`` files and ``!dos/<short>/Extras``. A missing
     GameData folder is allowed, but while archive units are stored a missing or
-    empty one is unavailable and nothing is cleaned up. A source that was not
-    read in full, a damaged archive or a cancel replaces or cleans up nothing
-    further.
+    empty one is unavailable and nothing is cleaned up. A source that exists
+    but was not read in full is one error; like a damaged archive or a cancel
+    it replaces or cleans up nothing further.
 
     Args:
         root: The eXoDOS folder.
@@ -320,25 +347,28 @@ def scan_media(root, index, art_repo, root_key, report, is_cancelled):
         root, is_cancelled,
         progress=lambda n: report(None, f"scan GameData zips... ({n} files)"))
     result.label = archives.label
+    writer = UnitWriter(art_repo, root_key, result)
     if archives.state == STATE_CANCELLED:
         return _cancel(result)
     if archives.state not in (STATE_COMPLETE, STATE_MISSING):
-        return _unreadable(result, archives)
+        result.state = archives.state
+        writer.record_unreadable(archives.label, archives.state)
+        return result
     inventory = unpacked_media(
         root, is_cancelled,
         progress=lambda n: report(None, f"scan media folders... ({n} files)"))
     if inventory.state == STATE_CANCELLED:
         return _cancel(result)
     if inventory.state not in (STATE_COMPLETE, STATE_MISSING):
-        return _unreadable(result, inventory)
+        result.state = inventory.state
+        writer.record_unreadable(inventory.label, inventory.state)
+        return result
     if archives.state == inventory.state == STATE_MISSING:
         result.state = STATE_MISSING
-        log("UMSA exodos media: no GameData archives and no unpacked media "
-            "folders, skipping media scan", level="debug")
+        writer.note_missing(is_media_unit, "the GameData and the unpacked media folders")
         return result
 
     report(5, f"processing GameData archives... (0/{len(archives.files)} archives)")
-    writer = UnitWriter(art_repo, root_key, result)
     ctx = (index, root, root_key, result, writer, report, is_cancelled)
     matched = set()
     present = [item.stored_path for item in archives.files]
@@ -350,7 +380,7 @@ def scan_media(root, index, art_repo, root_key, report, is_cancelled):
     if result.errors == 0:
         if is_cancelled():
             return _cancel(result)
-        if not present and writer.keeps_unavailable(
+        if not archives.files and writer.keeps_unavailable(
                 _is_archive_unit, archives.label or "the GameData folder"):
             report(100, "eXoDOS media complete (GameData unavailable)")
             return result
@@ -363,17 +393,3 @@ def _is_archive_unit(unit) -> bool:
     """Return whether a stored unit is a GameData archive (not an ``unpacked:`` unit)."""
 
     return is_media_unit(unit) and not unit.startswith(UNPACKED_PREFIX)
-
-
-def _unreadable(result, inventory) -> PhaseResult:
-    """Record a source that was not read in full; nothing is replaced."""
-
-    result.state = inventory.state
-    if inventory.state == STATE_INCOMPLETE:
-        result.errors += 1
-        log("UMSA exodos media: incomplete media inventory, keeping existing "
-            "media artwork", level="error")
-    else:
-        log(f"UMSA exodos media: {inventory.label} is {inventory.state}, "
-            "skipping media scan", level="debug")
-    return result

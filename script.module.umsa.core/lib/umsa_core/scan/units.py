@@ -152,6 +152,31 @@ class UnitWriter:
             level="warning")
         return True
 
+    def note_missing(self, classify, what) -> None:
+        """Log a missing source: a warning while rows of it are stored, else an info line.
+
+        Missing is no error; the caller must keep the units ``classify`` recognizes.
+        """
+
+        if not self.keeps_unavailable(classify, f"{what} (missing)"):
+            log(f"{self._label}: {what} is missing, skipped", level="info")
+
+    def record_unreadable(self, what, state) -> None:
+        """Count a source that exists but was not read in full as one error.
+
+        ``state`` is its ``STATE_*``. The caller must keep the stored units.
+        """
+
+        self._result.errors += 1
+        self._result.failed_units.append(f"{what}: inventory {state}")
+        log(f"{self._label}: {what} inventory is {state}, keeping its existing rows",
+            level="error")
+
+    def units_below(self, folders) -> set:
+        """Return the stored units with a file below one of ``folders`` (root-relative)."""
+
+        return self._repo.get_units_below(self._source, self._root_key, folders)
+
     def record_error(self, unit, exc) -> None:
         """Count a unit error, log it and mark the unit errored (best effort)."""
 

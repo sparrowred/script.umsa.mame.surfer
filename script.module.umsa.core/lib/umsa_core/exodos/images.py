@@ -24,7 +24,6 @@ from .names import (
 from .sources import (
     STATE_CANCELLED,
     STATE_COMPLETE,
-    STATE_INCOMPLETE,
     STATE_MISSING,
     file_crc32_and_size,
     image_inventory,
@@ -239,8 +238,8 @@ def scan_images(root, index, art_repo, root_key, report, is_cancelled):
     """Index the eXoDOS images and replace one scan unit per image category.
 
     The source is the unpacked ``Images/MS-DOS`` or, without it, the same tree
-    inside ``Content/XODOSMetadata.zip``. An inventory that was not read in
-    full replaces and cleans up nothing; a cancel stops without publishing a
+    inside ``Content/XODOSMetadata.zip``. A missing source is no error, one
+    that was not read in full is; both replace and clean up nothing. A cancel stops without publishing a
     partial unit. Box - Front images with the identity (CRC32 and size) of a
     title screenshot are dropped.
 
@@ -268,20 +267,18 @@ def scan_images(root, index, art_repo, root_key, report, is_cancelled):
         result.aborted = True
         result.state = STATE_CANCELLED
         return result
+    writer = UnitWriter(art_repo, root_key, result)
+    what = inventory.label or "the image source"
     if inventory.state != STATE_COMPLETE:
         result.state = inventory.state
-        if inventory.state == STATE_INCOMPLETE:
-            result.errors += 1
-            log("UMSA exodos images: incomplete image inventory, keeping "
-                "existing image artwork", level="error")
+        if inventory.state == STATE_MISSING:
+            writer.note_missing(lambda unit: unit in IMAGE_TYPES, what)
         else:
-            log(f"UMSA exodos images: {inventory.label} is "
-                f"{inventory.state}, skipping image scan", level="debug")
+            writer.record_unreadable(what, inventory.state)
         return result
 
-    writer = UnitWriter(art_repo, root_key, result)
     if not inventory.files and writer.keeps_unavailable(
-            lambda unit: unit in IMAGE_TYPES, inventory.label or "the image source"):
+            lambda unit: unit in IMAGE_TYPES, what):
         result.state = STATE_MISSING
         return result
 

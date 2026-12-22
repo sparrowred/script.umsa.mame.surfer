@@ -13,7 +13,7 @@ import posixpath
 from dataclasses import dataclass, field
 
 from ..logging import log
-from ..scan.inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE
+from ..scan.inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, STATE_MISSING
 from ..scan.units import PhaseResult, UnitWriter
 from .names import (
     COVER_DIR,
@@ -192,23 +192,26 @@ def _cover_rows(inventory, index, root_key, result, report, start, end) -> list:
     return rows
 
 
-def _usable(inventory, result, what) -> bool:
+def _usable(inventory, writer, result, unit) -> bool:
     """Return ``True`` for a complete inventory; record anything else.
 
-    A cancel marks the phase aborted. An inventory that is not complete counts
-    one error and leaves the unit as it is.
+    A cancel marks the phase aborted. A missing folder is no error, any other
+    state is one; both leave the unit as it is.
     """
 
     if inventory.state == STATE_COMPLETE:
         return True
-    result.state = inventory.state
     if inventory.state == STATE_CANCELLED:
+        result.state = inventory.state
         result.aborted = True
         return False
-    result.errors += 1
-    log(f"UMSA gb64 artwork: {what} inventory is {inventory.state} "
-        f"({inventory.label}), keeping the existing {what}", level="error")
-    result.failed_units.append(f"{what}: inventory {inventory.state}")
+    if inventory.state == STATE_MISSING:
+        if unit == SCREENSHOT_UNIT:
+            result.state = inventory.state
+        writer.note_missing(lambda stored: stored == unit, inventory.label or unit)
+        return False
+    result.state = inventory.state
+    writer.record_unreadable(unit, inventory.state)
     return False
 
 
@@ -225,9 +228,10 @@ def scan_gb64_artwork(root, games, index, art_repo, root_key, report,
 
     Each tree is listed once without a ``stat`` per file. A unit is replaced
     only when its inventory is complete and, while the unit has rows, lists a
-    file (an empty folder is unavailable); the stale per-archive units of
-    earlier scans are removed only after a complete, error-free,
-    non-cancelled phase.
+    file (an empty folder is unavailable). A missing folder is no error, an
+    unreadable one is. The stale per-archive units of earlier scans are
+    removed only after an error-free, non-cancelled phase with readable
+    screenshots.
 
     Args:
         root: The GameBase64 folder.
@@ -249,13 +253,13 @@ def scan_gb64_artwork(root, games, index, art_repo, root_key, report,
         root, is_cancelled,
         lambda count: report(None, f"reading screenshots... ({count} files)"))
     result.label = shots.label
-    shots_ok = _usable(shots, result, "screenshots")
+    shots_ok = _usable(shots, writer, result, SCREENSHOT_UNIT)
     if result.aborted:
         return result
     covers = cover_inventory(
         root, is_cancelled,
         lambda count: report(None, f"reading covers... ({count} files)"))
-    covers_ok = _usable(covers, result, "covers")
+    covers_ok = _usable(covers, writer, result, COVER_UNIT)
     if result.aborted:
         return result
     shots_ok = shots_ok and not _unavailable(shots, writer, SCREENSHOT_UNIT)
@@ -274,7 +278,7 @@ def scan_gb64_artwork(root, games, index, art_repo, root_key, report,
     else:
         report(95, "cover matching skipped")
 
-    if shots_ok and covers_ok and result.errors == 0:
+    if shots_ok and result.errors == 0:
         if is_cancelled():
             result.aborted = True
             result.state = STATE_CANCELLED

@@ -274,6 +274,27 @@ class ArtworkRepository:
         finally:
             cursor.close()
 
+    def get_units_below(self, source: str, root_key: str, folders: Iterable[str]) -> set:
+        """Return the scan units with a file below one of ``folders``.
+
+        ``folders`` are relative to the collection root, with ``/`` separators.
+        """
+        cursor = self._conn.cursor()
+        try:
+            units: set = set()
+            for folder in folders:
+                prefix = folder + "/"
+                cursor.execute(
+                    f"SELECT DISTINCT scan_unit FROM {self._qt('art_set')} "
+                    "WHERE source=? AND root_key=? "
+                    "AND substr(replace(relative_path, '\\', '/'), 1, ?) = ?",
+                    (source, root_key, len(prefix), prefix),
+                )
+                units.update(row["scan_unit"] for row in cursor.fetchall())
+            return units
+        finally:
+            cursor.close()
+
     def _write_status(
         self,
         source: str,

@@ -83,13 +83,14 @@ def list_names(folder) -> set | None:
     """Return the names in one folder (names only, no ``stat``); ``None`` when it is missing.
 
     Raises:
-        OSError: If the folder exists but cannot be read.
+        OSError: If the folder exists but cannot be read, also when it is a
+            file (``NotADirectoryError``).
     """
 
     try:
         with os.scandir(folder) as entries:
             return {entry.name for entry in entries}
-    except (FileNotFoundError, NotADirectoryError):
+    except FileNotFoundError:
         return None
 
 

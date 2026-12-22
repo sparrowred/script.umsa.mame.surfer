@@ -124,8 +124,9 @@ def image_inventory(root, is_cancelled, progress=None) -> Inventory:
     per-file size stats. Only when it does not exist or lists no file are the
     members of ``Content/XODOSMetadata.zip`` listed (an image extraction that
     has just created the folder must not hide the zip); a folder that exists
-    but cannot be read gives its state and never falls back to the zip. ``progress(count)``
-    reports files listed so far.
+    but cannot be read gives its state and never falls back to the zip, a zip
+    that cannot be read is ``incomplete``. ``progress(count)`` reports files
+    listed so far.
     """
 
     if not root:
@@ -137,9 +138,13 @@ def image_inventory(root, is_cancelled, progress=None) -> Inventory:
     if inventory.state != STATE_MISSING and not empty:
         return inventory
     zip_path = os.path.join(root, *METADATA_ZIP)
-    if os.path.isfile(zip_path):
-        return _zip_image_inventory(zip_path, is_cancelled, progress)
-    return inventory
+    try:
+        os.stat(zip_path)
+    except (FileNotFoundError, NotADirectoryError):
+        return inventory
+    except OSError:
+        pass  # opening it reports the error
+    return _zip_image_inventory(zip_path, is_cancelled, progress)
 
 
 def gamedata_archives(root, is_cancelled, progress=None) -> Inventory:
@@ -228,7 +233,7 @@ def dos_folders(root, is_cancelled=lambda: False) -> dict | None:
             os.path.join(root, *DOS_DIR),
             lambda seconds: wait_unless_cancelled(seconds, is_cancelled),
             scandir=os.scandir, what="folder", log_prefix=_LABEL)
-    except (FileNotFoundError, NotADirectoryError):
+    except FileNotFoundError:
         return {}
     except ListingCancelled:
         return None

@@ -20,7 +20,13 @@ from zipfile import BadZipFile
 
 from ..logging import log
 from ..media_files import media_kind
-from ..scan.inventory import PROGRESS_EVERY, STATE_CANCELLED, STATE_COMPLETE, STATE_MISSING
+from ..scan.inventory import (
+    PROGRESS_EVERY,
+    STATE_CANCELLED,
+    STATE_COMPLETE,
+    STATE_INCOMPLETE,
+    STATE_MISSING,
+)
 from ..scan.units import PhaseResult, UnitWriter
 from ..sid_tunes import C64MUSIC_DIR
 from .names import (
@@ -146,13 +152,15 @@ def _unmatched(result, index, stem, problem, line) -> None:
 
 
 def _folder_rows(folder, inventory, index, ctx, report, start, end):
-    """Return the rows of one Extras folder, or ``None`` when a zip could not be read.
+    """Return ``(rows, state)`` of one Extras folder.
 
-    The error of an unreadable zip is recorded and the rest of the folder is
-    still read, so the log shows every problem at once.
+    ``state`` is ``complete``, ``incomplete`` when a zip could not be read, or
+    ``cancelled``; only complete rows may be stored. The error of an
+    unreadable zip is recorded and the rest of the folder is still read, so
+    the log shows every problem at once.
     """
 
-    root, root_key, result, writer = ctx
+    root, root_key, result, writer, is_cancelled = ctx
     unit = f"{_EXTRAS_PREFIX}{folder}"
     rows = []
     failed = False
@@ -176,6 +184,8 @@ def _folder_rows(folder, inventory, index, ctx, report, start, end):
             f"({member_count}/{member_total} members)")
 
     for item_number, item in enumerate(inventory.files, 1):
+        if is_cancelled():
+            return rows, STATE_CANCELLED
         result.skipped[f"{folder}: files"] += 1
         name = posixpath.basename(item.relative)
         stem, extension = posixpath.splitext(name)
@@ -209,7 +219,7 @@ def _folder_rows(folder, inventory, index, ctx, report, start, end):
     if not total:
         report(end, f"indexing Extras/{folder}... (0/0 files)")
     result.skipped[f"{folder}: rows"] += len(rows)
-    return None if failed else rows
+    return rows, STATE_INCOMPLETE if failed else STATE_COMPLETE
 
 
 def _extras_folders(root, result) -> list:
@@ -227,6 +237,7 @@ def _extras_folders(root, result) -> list:
         log(f"{LABEL}: cannot list '{EXTRAS_DIR}': {exc}", level="error")
         return []
     if names is None:
+        log(f"{LABEL}: '{EXTRAS_DIR}' is missing, skipped", level="info")
         return []
     result.skipped_folders = sorted(n for n in names if n in SKIPPED_EXTRAS)
     result.unknown_folders = sorted(
@@ -239,9 +250,15 @@ def _extras_folders(root, result) -> list:
 
 def _scan_extras(root, index, root_key, result, writer, report,
                  is_cancelled, present) -> bool:
-    """Replace the unit of every Extras folder; return ``False`` when cancelled."""
+    """Replace the unit of every Extras folder; return ``False`` when cancelled.
 
-    ctx = (root, root_key, result, writer)
+    ``present`` receives the units the cleanup must keep: those of the listed
+    folders, and of every other known folder while it has rows (a missing or
+    empty folder is unavailable, not "every file gone").
+    """
+
+    ctx = (root, root_key, result, writer, is_cancelled)
+    unavailable = {f"{_EXTRAS_PREFIX}{name}" for name in EXTRAS_TYPES} - {COVER_UNIT}
     folders = _extras_folders(root, result)
     total_folders = len(folders)
     for folder_index, folder in enumerate(folders, 1):
@@ -257,19 +274,25 @@ def _scan_extras(root, index, root_key, result, writer, report,
         if inventory.state == STATE_MISSING:
             report(end, f"Extras/{folder} missing")
             continue
+        if inventory.state == STATE_COMPLETE and not inventory.files:
+            report(end, f"Extras/{folder} is empty")
+            continue
+        unavailable.discard(unit)
         present.append(unit)
         if inventory.state != STATE_COMPLETE:
-            result.errors += 1
-            result.failed_units.append(f"{unit}: inventory {inventory.state}")
-            log(f"{LABEL}: {unit} inventory is {inventory.state}, keeping "
-                "its existing rows", level="error")
+            writer.record_unreadable(unit, inventory.state)
             report(end, f"Extras/{folder} inventory {inventory.state}")
             continue
         result.folders.append(folder)
-        rows = _folder_rows(
+        rows, state = _folder_rows(
             folder, inventory, index, ctx, report, start, end)
-        if rows is not None:
+        if state == STATE_CANCELLED:
+            return False
+        if state == STATE_COMPLETE:
             writer.replace(unit, rows)
+    if result.errors == 0 and writer.keeps_unavailable(
+            lambda unit: unit in unavailable, "a missing or empty Extras folder"):
+        present.extend(unavailable)
     if not total_folders:
         report(100, "Extras scan complete (0 folders)")
     return True
@@ -320,7 +343,10 @@ class _SidFolders:
                 return False
             folder = os.path.join(
                 self._root, C64MUSIC_DIR, *(parent.split("/") if parent else ()))
-            names = list_names(folder)
+            try:
+                names = list_names(folder)
+            except NotADirectoryError:
+                names = None
             lower: dict = {}
             for name in sorted(names or ()):
                 lower.setdefault(name.lower(), name)
@@ -434,6 +460,8 @@ def _scan_sids(root, index, games, root_key, ctx) -> bool:
             lambda unit: unit == SID_UNIT, f"{C64MUSIC_DIR} ({'empty' if music is not None else 'missing'})"):
         report(100, "SID scan skipped (C64Music unavailable)")
         return True
+    if music is None:
+        log(f"{LABEL}: '{C64MUSIC_DIR}' is missing, no SID is stored", level="info")
     references = _sid_references(games)
     parents = {posixpath.dirname(path) for _set, path, _ref in references
                if path is not None}
