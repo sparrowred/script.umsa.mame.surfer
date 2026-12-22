@@ -278,6 +278,15 @@ def _window_start(index, total):
     return max(0, min(index - (PAGE_SIZE // 2 - 1), total - PAGE_SIZE))
 
 
+def list_page(rows, start):
+    """Return ``(slist, pos)``: the page of the list ``rows`` from row ``start``.
+
+    Adds the ``prev``/``next`` sentinel rows; ``pos`` is the row ``start``.
+    """
+
+    return _window_rows(rows[start:start + PAGE_SIZE], start, len(rows), start)
+
+
 def _page_rows(slist, prevnext):
     """Turn a fetched Prev/Next page into ``(slist, pos)``.
 

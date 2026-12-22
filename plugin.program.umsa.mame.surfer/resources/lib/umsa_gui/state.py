@@ -126,6 +126,8 @@ class ListState:
     Attributes:
         gamelist_kind: What the game list holds (``KIND_*``).
         gamelist_select: For a "Select ..." list the menu code it was opened for.
+        paged_rows: All rows of a list the game list shows page by page, else None.
+        page_start: Index in ``paged_rows`` of the first row of the shown page.
         listmode_shown: Submenu entry (``M_*``) whose list the game list shows, or None.
         searchold: The stored search term.
         year_span: ± span of the shown year list.
@@ -140,6 +142,8 @@ class ListState:
 
     gamelist_kind: str = KIND_SOFTWARE
     gamelist_select: object = None
+    paged_rows: object = None
+    page_start: int = 0
     listmode_shown: object = None
     searchold: object = None
     year_span: int = 0

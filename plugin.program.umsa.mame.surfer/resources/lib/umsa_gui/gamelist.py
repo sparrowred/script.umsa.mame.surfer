@@ -13,6 +13,7 @@ from functools import partial
 import xbmc
 import xbmcgui
 from gamelist_strategies import EARLY_RETURN, GAMELIST_STRATEGIES, favorite_rows
+from umsa_core.gamelist_filter import PAGE_SIZE, list_page
 
 from . import media_list, menu, software_selector
 from . import strings as S
@@ -40,6 +41,7 @@ from .constants import (
     M_MAKER,
     M_MEDIA,
     M_PLAYERS,
+    M_PLAYSTAT,
     M_SEARCH,
     M_SEARCH_NEW,
     M_SOURCE,
@@ -53,6 +55,9 @@ from .strings import tr
 
 # lists the active filter never applies to: no filter switch in GAME_LIST_SORT
 UNFILTERED_LISTS = (M_SOURCE, M_MACHINE)
+
+# "Select ..." lists shown page by page, by menu code
+PAGED_SELECT_LISTS = (M_MAKER, M_SOURCE, M_SWL, M_CAT)
 
 # text of the GAME_LIST_OPTIONS entries, by option key; other keys show as is
 OPTION_LABELS = {
@@ -133,12 +138,35 @@ def list_items(rows):
 
 
 def show_play_status(ctx, key):
-    """Refill the game list with the play status ordered by ``key``."""
+    """Refill the game list with the first page of the play status ordered by ``key``."""
 
     rows, _pos = ctx.services.ggdb.software.get_last_played(key)
+    ctx.listing.paged_rows = rows
+    ctx.listing.page_start = 0
+    slist, pos = list_page(rows, 0)
     control = ctx.view.getControl(GAME_LIST)
     control.reset()
-    control.addItems(list_items(rows))
+    control.addItems(list_items(slist))
+    control.selectItem(pos)
+    ctx.view.setFocus(control)
+
+
+def turn_page(ctx, direction):
+    """Show the ``'prev'`` or ``'next'`` page of the paged list.
+
+    As in the software lists, neighbouring pages share one row, and the
+    selection is on it.
+    """
+
+    step = PAGE_SIZE - 1
+    ctx.listing.page_start += step if direction == 'next' else -step
+    slist, pos = list_page(ctx.listing.paged_rows, ctx.listing.page_start)
+    if direction == 'prev':
+        pos = len(slist) - 2  # the shared row, before the Next entry
+    control = ctx.view.getControl(GAME_LIST)
+    control.reset()
+    control.addItems(list_items(slist))
+    control.selectItem(pos)
     ctx.view.setFocus(control)
 
 
@@ -370,7 +398,8 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
 
     popup_gamelist(ctx,
         results, gl_label, pos=pos, sort=use_filter, options=gl_options,
-        kind=LIST_KINDS.get(item, KIND_SOFTWARE), focus=focus)
+        kind=LIST_KINDS.get(item, KIND_SOFTWARE), focus=focus,
+        paged=item == M_PLAYSTAT)
     ctx.listing.listmode_shown = item
     if focus:
         menu.build_sublist_menu(ctx.menu, item)
@@ -381,19 +410,25 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
 
 
 def popup_gamelist(ctx, gamelist, label, pos=0, sort=None, options=None,  # noqa: PLR0913 - many options
-                   kind=KIND_SOFTWARE, select_what=None, focus=True):
+                   kind=KIND_SOFTWARE, select_what=None, focus=True, paged=False):
     """Pop up gamelist.
 
     ``kind`` tells the click and move handlers what the list holds
     (``KIND_*``); ``select_what`` is the menu code of a ``KIND_SELECT`` list.
     ``options`` are option keys: the entries carry them in label2.
     ``focus=False`` fills the list without moving the focus into it.
+    ``paged=True`` shows the first page of ``gamelist`` and keeps all rows for
+    ``turn_page``; ``pos`` is ignored then.
     """
 
     # the list no longer shows a submenu entry (update_gamelist sets it again)
     ctx.listing.listmode_shown = None
     ctx.listing.gamelist_kind = kind
     ctx.listing.gamelist_select = select_what
+    ctx.listing.paged_rows = gamelist if paged else None
+    ctx.listing.page_start = 0
+    if paged:
+        gamelist, pos = list_page(gamelist, 0)
 
     entries = list_items(gamelist)
 
@@ -589,7 +624,8 @@ def show_fulllist(ctx, what, label):
             xbmc.LOGDEBUG)
         return
     popup_gamelist(ctx,
-        my_list, tr(S.LIST_SELECT, label), kind=KIND_SELECT, select_what=what)
+        my_list, tr(S.LIST_SELECT, label), kind=KIND_SELECT, select_what=what,
+        paged=what in PAGED_SELECT_LISTS)
 
 
 def on_listmode_action(ctx, action_id):

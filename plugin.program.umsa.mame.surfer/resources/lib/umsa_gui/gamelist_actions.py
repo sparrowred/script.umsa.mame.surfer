@@ -193,7 +193,11 @@ def gamelist_click(ctx):  # noqa: C901, PLR0912, PLR0915 - one branch per list k
 
     xbmc.log(f"UMSA gui: gamelist_click: what {what}, list_id {list_id}, kind {kind}, select_label {select_label}")
 
-    if list_id in ('prev', 'next'):
+    # a "Select ..." row with a name is no paging row: a software list is called "next"
+    if list_id in ('prev', 'next') and not (kind == KIND_SELECT and select_label):
+        if ctx.listing.paged_rows is not None:
+            gamelist_workflows.turn_page(ctx.gamelist, list_id)
+            return
         if list_id == 'prev':
             sid = int(ctx.view.getControl(GAME_LIST).getListItem(1).getLabel2())
         else:
