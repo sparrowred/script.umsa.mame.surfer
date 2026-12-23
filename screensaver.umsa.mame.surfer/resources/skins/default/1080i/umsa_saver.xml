@@ -21,11 +21,11 @@
             <visible>!String.IsEqual(Window(10000).Property(UMSA.Screensaver.Mode),cross)</visible>
         </control>
         <control type="videowindow" id="2004">
-            <description>video window of the video mode; a paused video of the user shows through the cross mode</description>
-            <posx>900</posx>
-            <posy>23</posy>
-            <width>1013</width>
-            <height>600</height>
+            <description>video window of the video mode, unused while Kodi plays fullscreen: 16:9, the screen divided by the golden ratio, at the margins of umsa_overlay.xml; a paused video of the user shows through the cross mode</description>
+            <posx>626</posx>
+            <posy>60</posy>
+            <width>1187</width>
+            <height>667</height>
             <aspectratio>stretch</aspectratio>
             <animation effect="fade" start="0" end="100" time="2000" condition="Player.HasVideo">Conditional</animation>
             <visible>Player.HasVideo + String.IsEqual(Window(10000).Property(UMSA.Screensaver.Mode),videos)</visible>

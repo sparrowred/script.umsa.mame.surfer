@@ -12,11 +12,11 @@ from umsa_core.artwork import HORIZONTAL_RATIO, VERTICAL_RATIO
 from .constants import SCREEN_WIDTH
 
 X_SPACE = 30
-Y_SPACE = 15
+# The smallest vertical gap.
+Y_SPACE = 14
 X_MAX = SCREEN_WIDTH
-# The bottom 90 pixels stay free for the game info.
-Y_MAX = 990
-Y_MARGIN = 30
+# The game info of umsa_overlay.xml starts here.
+Y_MAX = 923
 
 ASPECT_BASE = 1.3333
 
@@ -93,17 +93,20 @@ def resolve_wall(wall, available_types=WALL_ART_TYPES, row_picker=randint):
 def compute_grid(rows, ar_norm, ar_x):
     """Return the cell geometry of a wall with ``rows`` rows.
 
-    Keys: ``width``, ``height``, ``cols``, ``evspace`` (vertical spacing),
-    ``vert_width``, ``vert_x`` (vertical images) and ``pics`` (cells).
+    Keys: ``width``, ``height``, ``cols``, ``evspace`` (vertical spacing, also
+    above the first and below the last cell), ``vert_width``, ``vert_x``
+    (vertical images) and ``pics`` (cells).
     """
 
     width = int((X_MAX-(rows+1)*X_SPACE)/rows)
     height = int(width/ASPECT_BASE/ar_norm*ar_x)
-    cols = int((Y_MAX-Y_MARGIN)/height)
+    cols = max(1, int(Y_MAX/height))
+    # Slightly smaller cells rather than one line less.
+    fitting = int((Y_MAX-(cols+1)*Y_SPACE)/cols)
+    if height > fitting:
+        height = fitting
+        width = int(height*ASPECT_BASE*ar_norm/ar_x)
     evspace = int((Y_MAX-height*cols)/(cols+1))
-    if cols > 1:
-        # cell_positions starts at Y_SPACE: the last row must not pass Y_MAX.
-        evspace = min(evspace, int((Y_MAX-Y_SPACE-height*cols)/(cols-1)))
     vert_width = int(height/ASPECT_BASE*ar_norm/ar_x)
     vert_x = int((width-vert_width)/2)
     return {
@@ -118,17 +121,21 @@ def compute_grid(rows, ar_norm, ar_x):
 
 
 def cell_positions(rows, cols, width, height, evspace):
-    """Return the (x, y) position of every wall cell, row by row."""
+    """Return the (x, y) position of every wall cell, row by row.
+
+    The wall is centered on the screen width.
+    """
 
     positions = []
-    actual_x = X_SPACE
-    actual_y = Y_SPACE
+    left = (X_MAX - rows*width - (rows-1)*X_SPACE) // 2
+    actual_x = left
+    actual_y = evspace
     for _column in range(cols):
         for _row in range(rows):
             positions.append((actual_x, actual_y))
             actual_x += width+X_SPACE
         actual_y += height+evspace
-        actual_x = X_SPACE
+        actual_x = left
     return positions
 
 

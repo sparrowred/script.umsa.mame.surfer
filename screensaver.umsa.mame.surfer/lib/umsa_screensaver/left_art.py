@@ -11,8 +11,8 @@ from umsa_core.artwork import HORIZONTAL_RATIO
 
 # Bounding box in 1080i coordinates, anchored at the bottom left corner; 4:3
 # and 3:4 snaps come out as 280x210 and 210x280.
-BOX_X = 15
-BOX_BOTTOM = 1065
+BOX_X = 107
+BOX_BOTTOM = 1020
 BOX_WIDTH = 280
 BOX_HEIGHT = 280
 

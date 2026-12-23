@@ -7,7 +7,12 @@
      (Python cannot measure a text). The plate texture has rounded corners;
      border="10" keeps them unstretched (nine-slice, radius 10 px, white so
      colordiffuse sets colour and alpha). Focus and no-focus look the same and
-     there is no onclick, the buttons only display. -->
+     there is no onclick, the buttons only display.
+     All sizes come from the golden ratio (g = 1.618): the margin is the screen
+     divided by g^6 (107 x 60, inside the title safe area of 5 percent), the game
+     info is 1080/g^5 = 97 high and split into 60 (name) and 37 (maker), the
+     fonts are 40 and 25, gaps and text insets 14. The plates are 80 percent
+     black: the text colour keeps a contrast of 4.5:1 even on a white picture. -->
 <window>
     <!-- above umsa_saver.xml (zorder 1) -->
     <zorder>2</zorder>
@@ -23,8 +28,8 @@
             </animation>
             <control type="image" id="104">
                 <description>left artwork; Python sizes it to the aspect ratio of the artwork (left_art.py)</description>
-                <posx>15</posx>
-                <posy>855</posy>
+                <posx>107</posx>
+                <posy>810</posy>
                 <width>280</width>
                 <height>210</height>
                 <fadetime>200</fadetime>
@@ -32,114 +37,126 @@
             </control>
             <control type="image" id="105">
                 <description>machine</description>
-                <posx>1785</posx>
-                <posy>975</posy>
+                <posx>1693</posx>
+                <posy>923</posy>
                 <width>120</width>
-                <height>90</height>
+                <height>97</height>
                 <texture></texture>
-                <aspectratio scalediffuse="true" alignx="right" aligny="center">keep</aspectratio>
+                <aspectratio scalediffuse="true" align="right" aligny="center">keep</aspectratio>
             </control>
             <control type="grouplist">
-                <description>right-aligned row: the plate of 102 ends at x 1770</description>
-                <posx>570</posx>
-                <posy>975</posy>
-                <width>1200</width>
-                <height>39</height>
+                <description>right-aligned row: the plate of 102 ends at x 1679</description>
+                <posx>401</posx>
+                <posy>923</posy>
+                <width>1278</width>
+                <height>60</height>
                 <orientation>horizontal</orientation>
                 <align>right</align>
                 <itemgap>0</itemgap>
                 <control type="button" id="102">
                     <description>name and year</description>
-                    <width min="1" max="1200">auto</width>
-                    <height>39</height>
+                    <width min="1" max="1278">auto</width>
+                    <height>60</height>
                     <visible>!String.IsEmpty(Control.GetLabel(102))</visible>
-                    <textoffsetx>12</textoffsetx>
+                    <textoffsetx>14</textoffsetx>
                     <aligny>center</aligny>
-                    <font>font14</font>
-                    <textcolor>white</textcolor>
-                    <focusedcolor>white</focusedcolor>
+                    <font>font40_title</font>
+                    <textcolor>FFB59A62</textcolor>
+                    <focusedcolor>FFB59A62</focusedcolor>
                     <shadowcolor>black</shadowcolor>
-                    <texturenofocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturenofocus>
-                    <texturefocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturefocus>
+                    <texturenofocus border="10" colordiffuse="CC000000">screensaver-rounded.png</texturenofocus>
+                    <texturefocus border="10" colordiffuse="CC000000">screensaver-rounded.png</texturefocus>
                 </control>
             </control>
             <control type="grouplist">
-                <description>right-aligned row: the plate of 108 ends at x 1770</description>
-                <posx>570</posx>
-                <posy>1014</posy>
-                <width>1200</width>
-                <height>39</height>
+                <description>right-aligned row: the plate of 108 ends at x 1679</description>
+                <posx>401</posx>
+                <posy>983</posy>
+                <width>1278</width>
+                <height>37</height>
                 <orientation>horizontal</orientation>
                 <align>right</align>
                 <itemgap>0</itemgap>
                 <control type="button" id="108">
                     <description>maker (category)</description>
-                    <width min="1" max="1200">auto</width>
-                    <height>39</height>
+                    <width min="1" max="1278">auto</width>
+                    <height>37</height>
                     <visible>!String.IsEmpty(Control.GetLabel(108))</visible>
-                    <textoffsetx>12</textoffsetx>
+                    <textoffsetx>14</textoffsetx>
                     <aligny>center</aligny>
-                    <font>font13</font>
-                    <textcolor>white</textcolor>
-                    <focusedcolor>white</focusedcolor>
+                    <font>font12</font>
+                    <textcolor>FFB59A62</textcolor>
+                    <focusedcolor>FFB59A62</focusedcolor>
                     <shadowcolor>black</shadowcolor>
-                    <texturenofocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturenofocus>
-                    <texturefocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturefocus>
+                    <texturenofocus border="10" colordiffuse="CC000000">screensaver-rounded.png</texturenofocus>
+                    <texturefocus border="10" colordiffuse="CC000000">screensaver-rounded.png</texturefocus>
                 </control>
             </control>
         </control>
         <control type="group">
             <description>music info: one line, VGM info first, otherwise Kodi music (screensaver setting ssaver_music_info)</description>
+            <!-- Against burn-in: the line stays for hours, so it moves to another of ten
+                 places every minute (last digit of the minute, 0 = posx/posy). A pixel shift
+                 of 1 or 2 px would leave the strokes of the letters overlapping. -->
+            <animation effect="slide" end="3,8" time="2000" condition="String.EndsWith(System.Time(mm),1)">Conditional</animation>
+            <animation effect="slide" end="2,14" time="2000" condition="String.EndsWith(System.Time(mm),2)">Conditional</animation>
+            <animation effect="slide" end="5,13" time="2000" condition="String.EndsWith(System.Time(mm),3)">Conditional</animation>
+            <animation effect="slide" end="7,11" time="2000" condition="String.EndsWith(System.Time(mm),4)">Conditional</animation>
+            <animation effect="slide" end="9,13" time="2000" condition="String.EndsWith(System.Time(mm),5)">Conditional</animation>
+            <animation effect="slide" end="11,5" time="2000" condition="String.EndsWith(System.Time(mm),6)">Conditional</animation>
+            <animation effect="slide" end="13,0" time="2000" condition="String.EndsWith(System.Time(mm),7)">Conditional</animation>
+            <animation effect="slide" end="10,1" time="2000" condition="String.EndsWith(System.Time(mm),8)">Conditional</animation>
+            <animation effect="slide" end="6,2" time="2000" condition="String.EndsWith(System.Time(mm),9)">Conditional</animation>
             <control type="button" id="4100">
                 <description>VGM info, text and format from UMSA.VGM.Info unchanged</description>
-                <posx>60</posx>
-                <posy>15</posy>
+                <posx>107</posx>
+                <posy>60</posy>
                 <visible>!String.IsEqual(Window(10000).Property(UMSA.VGM.Info),)</visible>
                 <label>$INFO[Window(10000).Property(UMSA.VGM.Info)]</label>
-                <width min="1" max="1500">auto</width>
-                <height>33</height>
-                <textoffsetx>12</textoffsetx>
+                <width min="1" max="1692">auto</width>
+                <height>37</height>
+                <textoffsetx>14</textoffsetx>
                 <aligny>center</aligny>
-                <font>font10</font>
-                <textcolor>FF6F8FAF</textcolor>
-                <focusedcolor>FF6F8FAF</focusedcolor>
+                <font>font12</font>
+                <textcolor>FFB59A62</textcolor>
+                <focusedcolor>FFB59A62</focusedcolor>
                 <shadowcolor>ff000000</shadowcolor>
-                <texturenofocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturenofocus>
-                <texturefocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturefocus>
+                <texturenofocus border="10" colordiffuse="CC000000">screensaver-rounded.png</texturenofocus>
+                <texturefocus border="10" colordiffuse="CC000000">screensaver-rounded.png</texturefocus>
             </control>
             <control type="button" id="4101">
                 <description>Kodi music: Song – Artist (-mm:ss remaining); empty parts drop their separator</description>
-                <posx>60</posx>
-                <posy>15</posy>
+                <posx>107</posx>
+                <posy>60</posy>
                 <visible>String.IsEqual(Window(10000).Property(UMSA.VGM.Info),) + Player.HasAudio + !String.IsEqual(Window.Property(MusicInfo.Hidden),true) + !String.IsEmpty(MusicPlayer.Title)</visible>
                 <label>$INFO[MusicPlayer.Title]$INFO[MusicPlayer.Artist, – ]$INFO[Player.TimeRemaining(mm:ss), (-,)]</label>
-                <width min="1" max="1500">auto</width>
-                <height>33</height>
-                <textoffsetx>12</textoffsetx>
+                <width min="1" max="1692">auto</width>
+                <height>37</height>
+                <textoffsetx>14</textoffsetx>
                 <aligny>center</aligny>
-                <font>font10</font>
-                <textcolor>FF6F8FAF</textcolor>
-                <focusedcolor>FF6F8FAF</focusedcolor>
+                <font>font12</font>
+                <textcolor>FFB59A62</textcolor>
+                <focusedcolor>FFB59A62</focusedcolor>
                 <shadowcolor>ff000000</shadowcolor>
-                <texturenofocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturenofocus>
-                <texturefocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturefocus>
+                <texturenofocus border="10" colordiffuse="CC000000">screensaver-rounded.png</texturenofocus>
+                <texturefocus border="10" colordiffuse="CC000000">screensaver-rounded.png</texturefocus>
             </control>
             <control type="button" id="4102">
                 <description>Kodi music without title: Artist (-mm:ss remaining)</description>
-                <posx>60</posx>
-                <posy>15</posy>
+                <posx>107</posx>
+                <posy>60</posy>
                 <visible>String.IsEqual(Window(10000).Property(UMSA.VGM.Info),) + Player.HasAudio + !String.IsEqual(Window.Property(MusicInfo.Hidden),true) + String.IsEmpty(MusicPlayer.Title)</visible>
                 <label>$INFO[MusicPlayer.Artist,, ]$INFO[Player.TimeRemaining(mm:ss),(-,)]</label>
-                <width min="1" max="1500">auto</width>
-                <height>33</height>
-                <textoffsetx>12</textoffsetx>
+                <width min="1" max="1692">auto</width>
+                <height>37</height>
+                <textoffsetx>14</textoffsetx>
                 <aligny>center</aligny>
-                <font>font10</font>
-                <textcolor>FF6F8FAF</textcolor>
-                <focusedcolor>FF6F8FAF</focusedcolor>
+                <font>font12</font>
+                <textcolor>FFB59A62</textcolor>
+                <focusedcolor>FFB59A62</focusedcolor>
                 <shadowcolor>ff000000</shadowcolor>
-                <texturenofocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturenofocus>
-                <texturefocus border="10" colordiffuse="99000000">screensaver-rounded.png</texturefocus>
+                <texturenofocus border="10" colordiffuse="CC000000">screensaver-rounded.png</texturenofocus>
+                <texturefocus border="10" colordiffuse="CC000000">screensaver-rounded.png</texturefocus>
             </control>
         </control>
     </controls>
