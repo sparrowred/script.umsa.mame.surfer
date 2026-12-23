@@ -1,10 +1,10 @@
 """Maintenance actions of the settings: ``RunScript(script.module.umsa.core,<command>)``.
 
-Deletes databases and retries the legacy import of history and filters, each
-after a confirmation. A running frontend holds umsa.db and status.db open, so
-it is asked to close first; with a running screensaver nothing runs. Also
-stops the music of the music service and creates the Kodi favourite of the
-music player.
+Deletes databases, cleans status.db up and retries the legacy import of history
+and filters, each after a confirmation. A running frontend holds umsa.db and
+status.db open, so it is asked to close first; with a running screensaver
+nothing runs. Also stops the music of the music service and creates the Kodi
+favourite of the music player.
 """
 
 import os
@@ -25,6 +25,7 @@ from umsa_core.data_paths import (
 )
 from umsa_core.history_import import retry_import
 from umsa_core.sqlite import connect_sqlite
+from umsa_core.status_cleanup import AREAS, count_orphans, remove_orphans
 from umsa_core.status_migrations import apply_migrations
 from umsa_core.window_properties import MUSIC_COMMAND_STOP_ALL
 from umsa_core_kodi import (
@@ -44,7 +45,7 @@ S_DESC_MEDIA_DB = 30403
 S_DELETE_QUESTION = 30404
 S_FRONTEND_WILL_CLOSE = 30405
 S_DELETE_ANYWAY = 30406
-S_CLEAN_STATUS_TODO = 30407
+S_NOTHING_TO_CLEAN = 30407
 S_STOP_SCREENSAVER = 30408
 S_DELETE_FAILED = 30409
 S_DELETED = 30410
@@ -61,6 +62,12 @@ S_NOT_REMOVED = 30420
 S_MUSIC_PLAYER_TITLE = 30421
 S_FAVOURITE_CREATED = 30422
 S_FAVOURITE_FAILED = 30423
+S_CLEAN_QUESTION = 30451
+S_CLEAN_PARTS = 30452
+S_CLEAN_ANYWAY = 30453
+S_CLEANED = 30454
+S_CLEAN_FAILED = 30455
+S_DELETE_STATUS_QUESTION = 30456
 
 ADD_MUSIC_PLAYER_FAVOURITE_COMMAND = "add_music_player_favourite"
 MUSIC_COMMANDS = (STOP_MUSIC_COMMAND, ADD_MUSIC_PLAYER_FAVOURITE_COMMAND)
@@ -98,6 +105,22 @@ def _log(message, level=xbmc.LOGINFO):
     xbmc.log(f"UMSA maintenance: {message}", level)
 
 
+def _confirm(dialog, monitor, question, anyway):
+    """Ask ``question`` and close a running frontend; return whether the action may run.
+
+    When the frontend does not close, the question ``anyway`` decides.
+    """
+
+    heading = _tr(S_HEADING)
+    frontend = is_frontend_running()
+    if frontend:
+        question = _tr(S_FRONTEND_WILL_CLOSE, question)
+    if not dialog.yesno(heading, question):
+        return False
+    return (not frontend or _wait_for_frontend_close(monitor)
+            or dialog.yesno(heading, anyway))
+
+
 def _wait_for_frontend_close(monitor):
     """Ask the frontend to close; return ``True`` once it is gone.
 
@@ -133,6 +156,36 @@ def _delete(paths):
             _log(f"could not delete {name}: {error!r}", xbmc.LOGERROR)
             failed.append(name)
     return deleted, failed
+
+
+def _clean_status(dialog, monitor):
+    """Remove the entries of status.db that umsa.db no longer has, after a question with their number.
+
+    Returns ``True`` when entries were removed.
+    """
+
+    paths = get_core_data_paths(create=False)
+    try:
+        counts = count_orphans(paths)
+        if not any(counts.values()):
+            dialog.notification(_tr(S_HEADING), _tr(S_NOTHING_TO_CLEAN),
+                                xbmcgui.NOTIFICATION_INFO, 4000)
+            return False
+        question = "[CR]".join([
+            _tr(S_CLEAN_QUESTION, sum(counts.values())),
+            _tr(S_CLEAN_PARTS, *(counts[area] for area in AREAS))])
+        if not _confirm(dialog, monitor, question, _tr(S_CLEAN_ANYWAY)):
+            return False
+        removed = remove_orphans(paths)
+    except (sqlite3.Error, OSError, RuntimeError) as exc:
+        _log(f"clean_status failed: {exc!r}", xbmc.LOGERROR)
+        dialog.notification(_tr(S_HEADING), _tr(S_CLEAN_FAILED),
+                            xbmcgui.NOTIFICATION_ERROR, 6000)
+        return False
+    _log(f"clean_status: removed {removed}")
+    dialog.notification(_tr(S_HEADING), _tr(S_CLEANED, sum(removed.values())),
+                        xbmcgui.NOTIFICATION_INFO, 4000)
+    return True
 
 
 def _retry_import(dialog):
@@ -196,8 +249,8 @@ def _run_music_command(command, dialog):
 def run(command, dialog=None, monitor=None):
     """Run one maintenance ``command``.
 
-    Returns ``True`` if files were deleted, the legacy import completed, the
-    stop command was sent or the favourite was created.
+    Returns ``True`` if files were deleted, entries were removed, the legacy
+    import completed, the stop command was sent or the favourite was created.
     """
 
     if command in MUSIC_COMMANDS:
@@ -208,40 +261,24 @@ def run(command, dialog=None, monitor=None):
     if command not in MAINTENANCE_COMMANDS:
         _log(f"unknown command {command!r}", xbmc.LOGWARNING)
         return False
-    if command == "clean_status":
-        dialog.notification(_tr(S_HEADING), _tr(S_CLEAN_STATUS_TODO),
-                            xbmcgui.NOTIFICATION_INFO, 4000)
-        return False
-
     if is_screensaver_running():
         dialog.notification(_tr(S_HEADING), _tr(S_STOP_SCREENSAVER),
                             xbmcgui.NOTIFICATION_WARNING, 4000)
         return False
 
-    heading = _tr(S_HEADING)
-    frontend = is_frontend_running()
+    if command == "clean_status":
+        return _clean_status(dialog, monitor)
     if command == "retry_import":
-        question = _tr(S_RETRY_QUESTION)
-        if frontend:
-            question = _tr(S_FRONTEND_WILL_CLOSE, question)
-        if not dialog.yesno(heading, question):
-            return False
-        if (frontend and not _wait_for_frontend_close(monitor)
-                and not dialog.yesno(heading, _tr(S_RETRY_ANYWAY))):
-            return False
-        return _retry_import(dialog)
+        return (_confirm(dialog, monitor, _tr(S_RETRY_QUESTION), _tr(S_RETRY_ANYWAY))
+                and _retry_import(dialog))
 
     what = _tr(DESCRIPTIONS[command])
-    question = _tr(S_DELETE_QUESTION, what)
-    if frontend:
-        question = _tr(S_FRONTEND_WILL_CLOSE, question)
-    if not dialog.yesno(heading, question):
+    question = _tr(S_DELETE_STATUS_QUESTION if command == "delete_status_db"
+                   else S_DELETE_QUESTION, what)
+    if not _confirm(dialog, monitor, question, _tr(S_DELETE_ANYWAY, what)):
         return False
 
-    if (frontend and not _wait_for_frontend_close(monitor)
-            and not dialog.yesno(heading, _tr(S_DELETE_ANYWAY, what))):
-        return False
-
+    heading = _tr(S_HEADING)
     targets = maintenance_targets(get_core_data_paths(create=False), command)
     deleted, failed = _delete(targets)
     _log(f"{command}: deleted {deleted}, failed {failed}")

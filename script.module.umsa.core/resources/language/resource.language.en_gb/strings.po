@@ -16,39 +16,43 @@ msgstr ""
 "Plural-Forms: nplurals=2; plural=(n != 1);\n"
 
 msgctxt "#30010"
-msgid "Emulators"
+msgid "Paths"
 msgstr ""
 
 msgctxt "#30011"
-msgid "Media"
+msgid "Emulation"
 msgstr ""
 
 msgctxt "#30012"
-msgid "Frontend"
+msgid "Music"
 msgstr ""
 
 msgctxt "#30013"
+msgid "Frontend"
+msgstr ""
+
+msgctxt "#30014"
 msgid "Maintenance"
 msgstr ""
 
 msgctxt "#30020"
-msgid "MAME"
+msgid "Optional folders"
 msgstr ""
 
 msgctxt "#30021"
-msgid "Start"
+msgid "MAME (optional)"
 msgstr ""
 
 msgctxt "#30022"
-msgid "Other collections"
+msgid "Players (optional)"
 msgstr ""
 
 msgctxt "#30023"
-msgid "Artwork"
+msgid "Manuals"
 msgstr ""
 
 msgctxt "#30024"
-msgid "Music"
+msgid "Media cache"
 msgstr ""
 
 msgctxt "#30100"
@@ -56,15 +60,15 @@ msgid "MAME executable"
 msgstr ""
 
 msgctxt "#30101"
-msgid "MAME ini file (optional)"
+msgid "MAME ini file"
 msgstr ""
 
 msgctxt "#30102"
-msgid "MAME working directory (optional)"
+msgid "MAME working directory"
 msgstr ""
 
 msgctxt "#30103"
-msgid "chdman executable (optional)"
+msgid "chdman executable"
 msgstr ""
 
 msgctxt "#30104"
@@ -72,19 +76,19 @@ msgid "Emulator start mode"
 msgstr ""
 
 msgctxt "#30105"
-msgid "Terminal for fallback start (optional)"
+msgid "Terminal for start mode Fallback"
 msgstr ""
 
 msgctxt "#30106"
-msgid "eXoDOS folder (optional)"
+msgid "eXoDOS folder"
 msgstr ""
 
 msgctxt "#30107"
-msgid "GameBase64 folder (optional)"
+msgid "GameBase64 folder"
 msgstr ""
 
 msgctxt "#30108"
-msgid "WHDLoad folder (optional)"
+msgid "WHDLoad folder"
 msgstr ""
 
 msgctxt "#30110"
@@ -96,15 +100,15 @@ msgid "Progetto-SNAPS folder"
 msgstr ""
 
 msgctxt "#30112"
-msgid "Own artwork folder (optional)"
+msgid "Own artwork folder"
 msgstr ""
 
 msgctxt "#30113"
-msgid "Support files folder"
+msgid "Support files folder (DATs)"
 msgstr ""
 
 msgctxt "#30114"
-msgid "VGM player executable (optional)"
+msgid "Separate MAME for VGM"
 msgstr ""
 
 msgctxt "#30115"
@@ -120,11 +124,11 @@ msgid "Show VGM in machine list"
 msgstr ""
 
 msgctxt "#30118"
-msgid "Max VGM duration (seconds)"
+msgid "Maximum VGM duration (seconds)"
 msgstr ""
 
 msgctxt "#30119"
-msgid "Play intro VGM (seconds)"
+msgid "Intro VGM duration (seconds)"
 msgstr ""
 
 msgctxt "#30120"
@@ -136,7 +140,7 @@ msgid "Play videos automatically"
 msgstr ""
 
 msgctxt "#30122"
-msgid "ROM temp folder (optional)"
+msgid "ROM temp folder"
 msgstr ""
 
 msgctxt "#30123"
@@ -144,7 +148,7 @@ msgid "Batocera folder layout"
 msgstr ""
 
 msgctxt "#30124"
-msgid "External PDF viewer (optional)"
+msgid "External PDF viewer"
 msgstr ""
 
 msgctxt "#30125"
@@ -176,11 +180,11 @@ msgid "Delete UMSA database"
 msgstr ""
 
 msgctxt "#30132"
-msgid "Delete status database"
+msgid "[COLOR red]Delete status database[/COLOR]"
 msgstr ""
 
 msgctxt "#30133"
-msgid "Delete artwork and support info"
+msgid "Delete artwork and DAT databases"
 msgstr ""
 
 msgctxt "#30134"
@@ -188,7 +192,7 @@ msgid "Retry legacy import"
 msgstr ""
 
 msgctxt "#30135"
-msgid "SID player executable (optional)"
+msgid "SID command line player"
 msgstr ""
 
 msgctxt "#30136"
@@ -220,171 +224,171 @@ msgid "Create favourite 'UMSA Music Player'"
 msgstr ""
 
 msgctxt "#30200"
-msgid "The MAME program (mame or mame.exe). Empty: UMSA looks for mame in the PATH; without MAME, games start in Kodi RetroPlayer."
+msgid "The MAME program (mame or mame.exe). Empty: mame from the PATH. Without MAME, games start in Kodi RetroPlayer."
 msgstr ""
 
 msgctxt "#30201"
-msgid "Leave empty to search automatically: next to the MAME executable, then ~/Library/Application Support/mame/mame.ini (macOS), ~/.mame/mame.ini (Linux/macOS) and /etc/mame/mame.ini (Linux)."
+msgid "Empty: mame.ini is searched next to the MAME executable, then in the usual folders of your system (~/.mame, /etc/mame)."
 msgstr ""
 
 msgctxt "#30202"
-msgid "Folder MAME is started in; relative paths in mame.ini are resolved from here. Leave empty to use the folder of the found mame.ini, otherwise the folder of the MAME executable."
+msgid "Folder MAME starts in; relative paths in mame.ini begin here. Empty: the folder of mame.ini, else the one of the MAME executable."
 msgstr ""
 
 msgctxt "#30203"
-msgid "Used to extract CHD images. Leave empty to use chdman next to the MAME executable, otherwise the one in the PATH."
+msgid "Extracts CHD images. Empty: chdman next to the MAME executable, else from the PATH."
 msgstr ""
 
 msgctxt "#30204"
-msgid "Normal: start the emulator directly. Watch: capture the emulator output and show it after exit. Fallback: start the emulator inside the terminal below."
+msgid "Normal: start directly. Watch: also show the emulator output after exit. Fallback: start in the terminal set below."
 msgstr ""
 
 msgctxt "#30205"
-msgid "Terminal program used by the Fallback start mode, for example xterm. It is called with -e and the emulator command. Not used on Windows: there the program gets a console window of its own."
+msgid "For example xterm; it is called with -e and the emulator command. Not needed on Windows."
 msgstr ""
 
 msgctxt "#30206"
-msgid "Root folder of your eXoDOS collection. Leave empty if you do not have it."
+msgid "Root folder of your eXoDOS collection. Run Update > Scan eXoDOS after a change."
 msgstr ""
 
 msgctxt "#30207"
-msgid "Root folder of your GameBase64 collection. Leave empty if you do not have it."
+msgid "Root folder of your GameBase64 collection. Run Update > Scan GB64 after a change."
 msgstr ""
 
 msgctxt "#30208"
-msgid "Root folder of your WHDLoad collection. Leave empty if you do not have it."
+msgid "Root folder of your WHDLoad collection."
 msgstr ""
 
 msgctxt "#30210"
-msgid "Opens the settings of the UMSA screensaver add-on (modes, timing, wall layout)."
+msgid "Opens the settings of the UMSA screensaver (modes, timing, wall layout)."
 msgstr ""
 
 msgctxt "#30211"
-msgid "Folder with the Progetto-SNAPS artwork (snaps, titles, cabinets, videos, manuals, ...)."
+msgid "Progetto-SNAPS artwork: snaps, titles, cabinets, videos, manuals. Run Update > Scan artwork after a change."
 msgstr ""
 
 msgctxt "#30212"
-msgid "Additional artwork in the same folder structure as Progetto-SNAPS."
+msgid "Your own artwork in the same folder structure as Progetto-SNAPS."
 msgstr ""
 
 msgctxt "#30213"
-msgid "Folder with history.xml, mameinfo.dat and other support files shown in the info panel."
+msgid "MAME support files like history.xml and mameinfo.dat, shown in the info panel. Run Update > Scan dat files after a change."
 msgstr ""
 
 msgctxt "#30214"
-msgid "A separate MAME build for Video Game Music playback. Leave empty to use the MAME executable."
+msgid "A separate MAME build for Video Game Music. Empty: the MAME executable."
 msgstr ""
 
 msgctxt "#30215"
-msgid "Local TCP port used to control the VGM playback. Change it only if port 22713 is used by another program."
+msgid "Local TCP port for the VGM playback. Change it only when another program uses port 22713."
 msgstr ""
 
 msgctxt "#30216"
-msgid "Show title and system of the playing music (UMSA VGM and Kodi music) in the label of the frontend. The screensaver has its own switch for its music line."
+msgid "Show title and system of the music in the frontend. The screensaver has its own switch."
 msgstr ""
 
 msgctxt "#30217"
-msgid "Show VGM softwarelist entries in the selected software's machine list."
+msgid "List the VGM sets of a game among its machines. Off: they are only in the media list."
 msgstr ""
 
 msgctxt "#30218"
-msgid "Maximum VGM playback duration, from 20 to 300 seconds. Defaults to 180 seconds."
+msgid "A VGM title stops after this time, 20 to 300 seconds."
 msgstr ""
 
 msgctxt "#30219"
-msgid "Duration of the selected software's intro VGM, from 0 to 30 seconds. Set to 0 to disable intro playback."
+msgid "Play VGM music of the selected game when it has no video, up to 30 seconds. 0: off."
 msgstr ""
 
 msgctxt "#30220"
-msgid "Region whose version is opened first when a software exists in several regions. Clean dumps come before prototypes, pirates and hacks; a country falls back to its region (Germany to Europe) after all chosen regions. The latest played set always wins."
+msgid "The version opened first when a game exists in several regions. The set you played last always wins."
 msgstr ""
 
 msgctxt "#30221"
-msgid "Play the video of the selected software automatically."
+msgid "Play the video of the selected game automatically."
 msgstr ""
 
 msgctxt "#30222"
-msgid "Folder for extracted ROMs and CHDs and for the ROM cache. Leave empty to use the Kodi temp folder."
+msgid "For extracted ROMs and CHDs and for the ROM cache. Empty: the Kodi temp folder."
 msgstr ""
 
 msgctxt "#30223"
-msgid "Sort extracted and cached ROMs into Batocera-style system folders inside the ROM temp folder. Off: one folder per set."
+msgid "Sort the ROM temp folder into system folders like Batocera. Off: one folder per set."
 msgstr ""
 
 msgctxt "#30224"
-msgid "Program used to open manuals when you prefer it, or for manuals with pages the built-in reader cannot show (text PDFs, unusual image formats)."
+msgid "Program for PDF manuals, used when you prefer it or when the built-in reader cannot show the pages."
 msgstr ""
 
 msgctxt "#30225"
-msgid "Aspect ratio of your screen, used to place the artwork correctly."
+msgid "Aspect ratio of your screen, used to place the artwork. Applies after a restart of UMSA."
 msgstr ""
 
 msgctxt "#30226"
-msgid "Copy the ROMs and CHDs of every started game into the ROM temp folder and start from there. MAME uses it with the machine index of the DAT scan; without the index MAME starts from its rompath. Off: only archives an emulator cannot read are extracted there."
+msgid "Copy ROMs and CHDs to the ROM temp folder and start from there. For MAME, run Update > Scan dat files once first."
 msgstr ""
 
 msgctxt "#30227"
-msgid "Size of the media cache in Kodi's temp folder. Above this size the oldest files are deleted."
+msgid "Size of the cache in Kodi's temp folder. The oldest files are deleted first."
 msgstr ""
 
 msgctxt "#30228"
-msgid "Only when needed: only archive members Kodi cannot read. Videos only: videos are copied before they play - recommended for media on a network share; images load directly and use Kodi's own image cache. Archives: every file inside an archive. Always (experimental): archive members and single files; images are copied in the background the first time they are shown, which can slow down artwork on slow devices. Videos, manuals and extras are copied before they open."
+msgid "Videos only: copy videos first, good for network shares. Archives: unpack all archive members. Always (experimental): also copy images and single files, can be slow."
 msgstr ""
 
 msgctxt "#30229"
-msgid "Open manuals in the external PDF viewer instead of the built-in reader. Off: the built-in reader shows the scanned pages; for a manual with pages it cannot show, the external viewer is offered."
+msgid "Open manuals in the external PDF viewer. Off: try the built-in reader first."
 msgstr ""
 
 msgctxt "#30230"
-msgid "Remove outdated entries from the status database. Not implemented yet."
+msgid "Removes play statistics, favourites, history, filter and emulator entries that no longer exist in the UMSA database."
 msgstr ""
 
 msgctxt "#30231"
-msgid "Delete umsa.db. It is downloaded again on the next start. A running UMSA frontend is closed first."
+msgid "Deletes umsa.db. It is downloaded again at the next start."
 msgstr ""
 
 msgctxt "#30232"
-msgid "Delete status.db with history, filters and emulator assignments. A running UMSA frontend is closed first."
+msgid "Deletes play statistics, favourites, history, filters and emulators. This cannot be undone."
 msgstr ""
 
 msgctxt "#30233"
-msgid "Delete artwork.db and dat.db. Scan artwork and support files again afterwards. A running UMSA frontend is closed first."
+msgid "Deletes artwork.db and dat.db. Scan artwork and dat files again afterwards."
 msgstr ""
 
 msgctxt "#30234"
-msgid "Import history and filters of the old add-on again after a failed import. A running UMSA frontend is closed first."
+msgid "Imports history and filters of the old add-on again when the first import failed."
 msgstr ""
 
 msgctxt "#30235"
-msgid "Command line SID player (sidplayfp). When set it plays the SID music instead of the Kodi add-on audiodecoder.sidplay. Leave empty to use the add-on."
+msgid "For example sidplayfp. Empty: the Kodi add-on audiodecoder.sidplay plays SID music."
 msgstr ""
 
 msgctxt "#30236"
-msgid "gme-pulse, or ffplay or mpv (both only when built with libgme). When set it plays SPC music instead of the Kodi add-ons audiodecoder.snesapu (preferred) and audiodecoder.gme. Leave empty to use the add-ons."
+msgid "gme-pulse, or ffplay/mpv built with libgme. Empty: the Kodi add-ons audiodecoder.snesapu or audiodecoder.gme play SPC music."
 msgstr ""
 
 msgctxt "#30237"
-msgid "MAME plays VGM logs with leveling, silence detection and fade-out. The Kodi add-on audiodecoder.gme plays them without those; MAME is used when the add-on is missing."
+msgid "MAME plays with leveling, silence detection and fade-out. The Kodi add-on plays without them; when it is missing, MAME is used."
 msgstr ""
 
 msgctxt "#30238"
-msgid "Folder with the .rsn files of the software list snes_spcsets (snesmusic.org), one file per set: <set>.rsn."
+msgid "SPC music of the software list snes_spcsets (snesmusic.org), one file <set>.rsn per set."
 msgstr ""
 
 msgctxt "#30239"
-msgid "7z or unrar. Only needed when Kodi's vfs.rar add-on is missing and no 7z/7zz/7za/unrar is found, or when the found one cannot unpack the .rsn files."
+msgid "7z or unrar. Only needed when Kodi's vfs.rar add-on is missing and UMSA finds no working archive program."
 msgstr ""
 
 msgctxt "#30240"
-msgid "Region tried after region 1 when the software has no set of region 1. None: only the regions before are used."
+msgid "Tried when a game has no version for region 1."
 msgstr ""
 
 msgctxt "#30241"
-msgid "Region tried after region 2. None: only the regions before are used."
+msgid "Tried when a game has no version for regions 1 and 2."
 msgstr ""
 
 msgctxt "#30242"
-msgid "Add the Kodi favourite 'UMSA Music Player'. It starts random UMSA music (MAME VGM, SID, SPC) or controls and stops the music that plays, also when neither the UMSA frontend nor the screensaver is open."
+msgid "Adds a Kodi favourite that starts and controls UMSA music, even when UMSA is closed."
 msgstr ""
 
 msgctxt "#30300"
@@ -496,11 +500,11 @@ msgid "the UMSA database (umsa.db)"
 msgstr ""
 
 msgctxt "#30402"
-msgid "the status database (status.db: history, filters, emulators)"
+msgid "the status database (status.db)"
 msgstr ""
 
 msgctxt "#30403"
-msgid "the artwork and support info (artwork.db, dat.db)"
+msgid "the artwork and DAT databases (artwork.db, dat.db)"
 msgstr ""
 
 msgctxt "#30404"
@@ -516,7 +520,7 @@ msgid "UMSA did not close.[CR]Delete {0} anyway?"
 msgstr ""
 
 msgctxt "#30407"
-msgid "Clean up status: not implemented yet"
+msgid "Nothing to clean up"
 msgstr ""
 
 msgctxt "#30408"
@@ -689,4 +693,28 @@ msgstr ""
 
 msgctxt "#30450"
 msgid "The previous music did not stop in time"
+msgstr ""
+
+msgctxt "#30451"
+msgid "Remove {0} entries that are no longer in the UMSA database?"
+msgstr ""
+
+msgctxt "#30452"
+msgid "Play statistics {0}, favourites {1}, history {2}, filters {3}, emulators {4}"
+msgstr ""
+
+msgctxt "#30453"
+msgid "UMSA did not close.[CR]Clean up the status database anyway?"
+msgstr ""
+
+msgctxt "#30454"
+msgid "Removed {0} entries"
+msgstr ""
+
+msgctxt "#30455"
+msgid "Could not clean up the status database. See the Kodi log."
+msgstr ""
+
+msgctxt "#30456"
+msgid "[COLOR red]WARNING:[/COLOR] play statistics, favourites, history, filters and emulators are lost for good.[CR]Delete {0}?"
 msgstr ""

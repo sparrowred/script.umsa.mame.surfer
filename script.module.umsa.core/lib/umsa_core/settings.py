@@ -66,44 +66,45 @@ class SharedSettings:
     ``resolve_chdman``; the Kodi adapter fills an empty ``rom_temp_dir``).
     """
 
-    # Emulators
+    # Paths
     mame_exe: str = ""
-    mame_ini: str = ""
-    mame_working_dir: str = ""
-    chdman_exe: str = ""
-    emulation_start: int = EMULATION_START_NORMAL
-    terminal: str = ""
+    progettosnaps_dir: str = ""
+    support_files_dir: str = ""
+    own_artwork_dir: str = ""
+    rom_temp_dir: str = ""
+    spcsets_dir: str = ""
     exodos_dir: str = ""
     gb64_dir: str = ""
     whdload_dir: str = ""
-    # Media
-    progettosnaps_dir: str = ""
-    own_artwork_dir: str = ""
-    support_files_dir: str = ""
+    # Emulation
+    emulation_start: int = EMULATION_START_WATCH
+    terminal: str = ""
+    rom_cache: bool = False
+    batocera_layout: bool = True
+    mame_ini: str = ""
+    mame_working_dir: str = ""
+    chdman_exe: str = ""
+    # Music
+    show_music_info: bool = True
+    vgm_max_duration: int = 180
+    vgm_intro_duration: int = 0
+    vgm_show_machine_list: bool = False
+    vgm_backend: int = VGM_BACKEND_MAME
     vgmplay_exe: str = ""
     sidplay_exe: str = ""
     spcplay_exe: str = ""
-    vgm_backend: int = VGM_BACKEND_MAME
-    spcsets_dir: str = ""
     archiver_exe: str = ""
     vgm_port: int = DEFAULT_VGM_PORT
-    show_music_info: bool = True
-    vgm_show_machine_list: bool = False
-    vgm_max_duration: int = 180
-    vgm_intro_duration: int = 0
-    media_cache_mode: int = MEDIA_CACHE_NEEDED
-    media_cache_mb: int = 1024
     # Frontend
     pref_country: str = "USA"
     pref_country2: str = NO_COUNTRY
     pref_country3: str = NO_COUNTRY
     auto_play_videos: bool = False
-    rom_temp_dir: str = ""
-    rom_cache: bool = False
-    batocera_layout: bool = True
+    aspect_ratio: str = DEFAULT_ASPECT_RATIO
     pdf_viewer: str = ""
     pdf_prefer_external: bool = False
-    aspect_ratio: str = DEFAULT_ASPECT_RATIO
+    media_cache_mode: int = MEDIA_CACHE_NEEDED
+    media_cache_mb: int = 1024
 
     @classmethod
     def from_settings(cls, get_bool, get_int, get_string):

@@ -29,7 +29,7 @@ msgid "Open screensaver settings"
 msgstr ""
 
 msgctxt "#32201"
-msgid "Opens the UMSA settings (emulators, media, frontend, maintenance) of the UMSA Core add-on."
+msgid "Opens the UMSA settings (paths, emulation, music, frontend, maintenance) of the UMSA Core add-on."
 msgstr ""
 
 msgctxt "#32202"
@@ -2002,23 +2002,23 @@ msgid "The settings open next. Everything is optional, set what you have:"
 msgstr ""
 
 msgctxt "#32859"
-msgid "MAME {0} found: {1} (another one: Emulators > MAME executable)"
+msgid "MAME {0} found: {1} (another one: Paths > MAME executable)"
 msgstr ""
 
 msgctxt "#32860"
-msgid "MAME found: {0} (another one: Emulators > MAME executable)"
+msgid "MAME found: {0} (another one: Paths > MAME executable)"
 msgstr ""
 
 msgctxt "#32861"
-msgid "No MAME found: games start in Kodi RetroPlayer. To use MAME, set Emulators > MAME executable"
+msgid "No MAME found: games start in Kodi RetroPlayer. To use MAME, set Paths > MAME executable"
 msgstr ""
 
 msgctxt "#32862"
-msgid "Media > Progetto-SNAPS folder: snaps, titles, cabinets, videos"
+msgid "Paths > Progetto-SNAPS folder: snaps, titles, cabinets, videos"
 msgstr ""
 
 msgctxt "#32863"
-msgid "Media > Support files folder: history.xml, mameinfo.dat and others"
+msgid "Paths > Support files folder: history.xml, mameinfo.dat and others"
 msgstr ""
 
 msgctxt "#32864"

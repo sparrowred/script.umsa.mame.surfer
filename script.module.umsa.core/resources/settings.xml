@@ -1,8 +1,8 @@
 <?xml version="1.0" ?>
 <settings version="1">
 	<section id="script.module.umsa.core">
-		<category id="emulators" label="30010" help="">
-			<group id="1" label="30020">
+		<category id="paths" label="30010" help="">
+			<group id="1" label="">
 				<setting id="mame_exe" type="path" label="30100" help="30200">
 					<level>0</level>
 					<default/>
@@ -14,18 +14,7 @@
 						<heading>30100</heading>
 					</control>
 				</setting>
-				<setting id="mame_ini" type="path" label="30101" help="30201">
-					<level>0</level>
-					<default/>
-					<constraints>
-						<writable>false</writable>
-						<allowempty>true</allowempty>
-					</constraints>
-					<control type="button" format="file">
-						<heading>30101</heading>
-					</control>
-				</setting>
-				<setting id="mame_working_dir" type="path" label="30102" help="30202">
+				<setting id="progettosnaps_dir" type="path" label="30111" help="30211">
 					<level>0</level>
 					<default/>
 					<constraints>
@@ -33,49 +22,55 @@
 						<allowempty>true</allowempty>
 					</constraints>
 					<control type="button" format="path">
-						<heading>30102</heading>
+						<heading>30111</heading>
 					</control>
 				</setting>
-				<setting id="chdman_exe" type="path" label="30103" help="30203">
+				<setting id="support_files_dir" type="path" label="30113" help="30213">
 					<level>0</level>
 					<default/>
 					<constraints>
 						<writable>false</writable>
 						<allowempty>true</allowempty>
 					</constraints>
-					<control type="button" format="file">
-						<heading>30103</heading>
+					<control type="button" format="path">
+						<heading>30113</heading>
 					</control>
 				</setting>
 			</group>
-			<group id="2" label="30021">
-				<setting id="emulation_start" type="integer" label="30104" help="30204">
-					<level>0</level>
-					<default>0</default>
-					<constraints>
-						<options>
-							<option label="30300">0</option>
-							<option label="30301">1</option>
-							<option label="30302">2</option>
-						</options>
-					</constraints>
-					<control type="list" format="integer">
-						<heading>30104</heading>
-					</control>
-				</setting>
-				<setting id="terminal" type="path" label="30105" help="30205">
+			<group id="2" label="30020">
+				<setting id="own_artwork_dir" type="path" label="30112" help="30212">
 					<level>0</level>
 					<default/>
 					<constraints>
 						<writable>false</writable>
 						<allowempty>true</allowempty>
 					</constraints>
-					<control type="button" format="file">
-						<heading>30105</heading>
+					<control type="button" format="path">
+						<heading>30112</heading>
 					</control>
 				</setting>
-			</group>
-			<group id="3" label="30022">
+				<setting id="rom_temp_dir" type="path" label="30122" help="30222">
+					<level>0</level>
+					<default/>
+					<constraints>
+						<writable>true</writable>
+						<allowempty>true</allowempty>
+					</constraints>
+					<control type="button" format="path">
+						<heading>30122</heading>
+					</control>
+				</setting>
+				<setting id="spcsets_dir" type="path" label="30138" help="30238">
+					<level>0</level>
+					<default/>
+					<constraints>
+						<writable>false</writable>
+						<allowempty>true</allowempty>
+					</constraints>
+					<control type="button" format="path">
+						<heading>30138</heading>
+					</control>
+				</setting>
 				<setting id="exodos_dir" type="path" label="30106" help="30206">
 					<level>0</level>
 					<default/>
@@ -111,19 +106,57 @@
 				</setting>
 			</group>
 		</category>
-		<category id="media" label="30011" help="">
-			<group id="1" label="30023">
-				<setting id="open_screensaver_settings" type="action" label="30110" help="30210">
+		<category id="emulation" label="30011" help="">
+			<group id="1" label="">
+				<setting id="emulation_start" type="integer" label="30104" help="30204">
 					<level>0</level>
-					<data>Addon.OpenSettings(screensaver.umsa.mame.surfer)</data>
-					<dependencies>
-						<dependency type="visible" on="property" name="InfoBool">System.HasAddon(screensaver.umsa.mame.surfer) + System.AddonIsEnabled(screensaver.umsa.mame.surfer)</dependency>
-					</dependencies>
-					<control type="button" format="action">
-						<close>true</close>
+					<default>1</default>
+					<constraints>
+						<options>
+							<option label="30300">0</option>
+							<option label="30301">1</option>
+							<option label="30302">2</option>
+						</options>
+					</constraints>
+					<control type="list" format="integer">
+						<heading>30104</heading>
 					</control>
 				</setting>
-				<setting id="progettosnaps_dir" type="path" label="30111" help="30211">
+				<setting id="terminal" type="path" label="30105" help="30205">
+					<level>0</level>
+					<default/>
+					<constraints>
+						<writable>false</writable>
+						<allowempty>true</allowempty>
+					</constraints>
+					<control type="button" format="file">
+						<heading>30105</heading>
+					</control>
+				</setting>
+				<setting id="rom_cache" type="boolean" label="30126" help="30226">
+					<level>0</level>
+					<default>false</default>
+					<control type="toggle"/>
+				</setting>
+				<setting id="batocera_layout" type="boolean" label="30123" help="30223">
+					<level>0</level>
+					<default>true</default>
+					<control type="toggle"/>
+				</setting>
+			</group>
+			<group id="2" label="30021">
+				<setting id="mame_ini" type="path" label="30101" help="30201">
+					<level>0</level>
+					<default/>
+					<constraints>
+						<writable>false</writable>
+						<allowempty>true</allowempty>
+					</constraints>
+					<control type="button" format="file">
+						<heading>30101</heading>
+					</control>
+				</setting>
+				<setting id="mame_working_dir" type="path" label="30102" help="30202">
 					<level>0</level>
 					<default/>
 					<constraints>
@@ -131,33 +164,73 @@
 						<allowempty>true</allowempty>
 					</constraints>
 					<control type="button" format="path">
-						<heading>30111</heading>
+						<heading>30102</heading>
 					</control>
 				</setting>
-				<setting id="own_artwork_dir" type="path" label="30112" help="30212">
+				<setting id="chdman_exe" type="path" label="30103" help="30203">
 					<level>0</level>
 					<default/>
 					<constraints>
 						<writable>false</writable>
 						<allowempty>true</allowempty>
 					</constraints>
-					<control type="button" format="path">
-						<heading>30112</heading>
-					</control>
-				</setting>
-				<setting id="support_files_dir" type="path" label="30113" help="30213">
-					<level>0</level>
-					<default/>
-					<constraints>
-						<writable>false</writable>
-						<allowempty>true</allowempty>
-					</constraints>
-					<control type="button" format="path">
-						<heading>30113</heading>
+					<control type="button" format="file">
+						<heading>30103</heading>
 					</control>
 				</setting>
 			</group>
-			<group id="2" label="30024">
+		</category>
+		<category id="music" label="30012" help="">
+			<group id="1" label="">
+				<setting id="show_music_info" type="boolean" label="30116" help="30216">
+					<level>0</level>
+					<default>true</default>
+					<control type="toggle"/>
+				</setting>
+				<setting id="vgm_max_duration" type="integer" label="30118" help="30218">
+					<level>0</level>
+					<default>180</default>
+					<constraints>
+						<minimum>20</minimum>
+						<step>1</step>
+						<maximum>300</maximum>
+					</constraints>
+					<control type="edit" format="integer">
+						<heading>30118</heading>
+					</control>
+				</setting>
+				<setting id="vgm_intro_duration" type="integer" label="30119" help="30219">
+					<level>0</level>
+					<default>0</default>
+					<constraints>
+						<minimum>0</minimum>
+						<step>1</step>
+						<maximum>30</maximum>
+					</constraints>
+					<control type="edit" format="integer">
+						<heading>30119</heading>
+					</control>
+				</setting>
+				<setting id="vgm_show_machine_list" type="boolean" label="30117" help="30217">
+					<level>0</level>
+					<default>false</default>
+					<control type="toggle"/>
+				</setting>
+				<setting id="vgm_backend" type="integer" label="30137" help="30237">
+					<level>0</level>
+					<default>0</default>
+					<constraints>
+						<options>
+							<option label="30317">0</option>
+							<option label="30318">1</option>
+						</options>
+					</constraints>
+					<control type="list" format="integer">
+						<heading>30137</heading>
+					</control>
+				</setting>
+			</group>
+			<group id="2" label="30022">
 				<setting id="vgmplay_exe" type="path" label="30114" help="30214">
 					<level>0</level>
 					<default/>
@@ -191,30 +264,6 @@
 						<heading>30136</heading>
 					</control>
 				</setting>
-				<setting id="vgm_backend" type="integer" label="30137" help="30237">
-					<level>0</level>
-					<default>0</default>
-					<constraints>
-						<options>
-							<option label="30317">0</option>
-							<option label="30318">1</option>
-						</options>
-					</constraints>
-					<control type="list" format="integer">
-						<heading>30137</heading>
-					</control>
-				</setting>
-				<setting id="spcsets_dir" type="path" label="30138" help="30238">
-					<level>0</level>
-					<default/>
-					<constraints>
-						<writable>false</writable>
-						<allowempty>true</allowempty>
-					</constraints>
-					<control type="button" format="path">
-						<heading>30138</heading>
-					</control>
-				</setting>
 				<setting id="archiver_exe" type="path" label="30139" help="30239">
 					<level>0</level>
 					<default/>
@@ -238,70 +287,9 @@
 						<heading>30115</heading>
 					</control>
 				</setting>
-				<setting id="show_music_info" type="boolean" label="30116" help="30216">
-					<level>0</level>
-					<default>true</default>
-					<control type="toggle"/>
-				</setting>
-				<setting id="vgm_show_machine_list" type="boolean" label="30117" help="30217">
-					<level>0</level>
-					<default>false</default>
-					<control type="toggle"/>
-				</setting>
-				<setting id="vgm_max_duration" type="integer" label="30118" help="30218">
-					<level>0</level>
-					<default>180</default>
-					<constraints>
-						<minimum>20</minimum>
-						<step>1</step>
-						<maximum>300</maximum>
-					</constraints>
-					<control type="edit" format="integer">
-						<heading>30118</heading>
-					</control>
-				</setting>
-				<setting id="vgm_intro_duration" type="integer" label="30119" help="30219">
-					<level>0</level>
-					<default>0</default>
-					<constraints>
-						<minimum>0</minimum>
-						<step>1</step>
-						<maximum>30</maximum>
-					</constraints>
-					<control type="edit" format="integer">
-						<heading>30119</heading>
-					</control>
-				</setting>
-				<setting id="media_cache_mode" type="integer" label="30128" help="30228">
-					<level>0</level>
-					<default>0</default>
-					<constraints>
-						<options>
-							<option label="30313">0</option>
-							<option label="30316">3</option>
-							<option label="30314">1</option>
-							<option label="30315">2</option>
-						</options>
-					</constraints>
-					<control type="list" format="integer">
-						<heading>30128</heading>
-					</control>
-				</setting>
-				<setting id="media_cache_mb" type="integer" label="30127" help="30227">
-					<level>0</level>
-					<default>1024</default>
-					<constraints>
-						<minimum>100</minimum>
-						<step>100</step>
-						<maximum>20000</maximum>
-					</constraints>
-					<control type="edit" format="integer">
-						<heading>30127</heading>
-					</control>
-				</setting>
 			</group>
 		</category>
-		<category id="frontend" label="30012" help="">
+		<category id="frontend" label="30013" help="">
 			<group id="1" label="">
 				<setting id="pref_country" type="string" label="30120" help="30220">
 					<level>0</level>
@@ -388,27 +376,33 @@
 					<default>false</default>
 					<control type="toggle"/>
 				</setting>
-				<setting id="rom_temp_dir" type="path" label="30122" help="30222">
+				<setting id="aspect_ratio" type="string" label="30125" help="30225">
 					<level>0</level>
-					<default/>
+					<default>16:9</default>
 					<constraints>
-						<writable>true</writable>
-						<allowempty>true</allowempty>
+						<options>
+							<option>16:9</option>
+							<option>16:10</option>
+							<option>5:4</option>
+							<option>4:3</option>
+						</options>
 					</constraints>
-					<control type="button" format="path">
-						<heading>30122</heading>
+					<control type="list" format="string">
+						<heading>30125</heading>
 					</control>
 				</setting>
-				<setting id="rom_cache" type="boolean" label="30126" help="30226">
+				<setting id="open_screensaver_settings" type="action" label="30110" help="30210">
 					<level>0</level>
-					<default>false</default>
-					<control type="toggle"/>
+					<data>Addon.OpenSettings(screensaver.umsa.mame.surfer)</data>
+					<dependencies>
+						<dependency type="visible" on="property" name="InfoBool">System.HasAddon(screensaver.umsa.mame.surfer) + System.AddonIsEnabled(screensaver.umsa.mame.surfer)</dependency>
+					</dependencies>
+					<control type="button" format="action">
+						<close>true</close>
+					</control>
 				</setting>
-				<setting id="batocera_layout" type="boolean" label="30123" help="30223">
-					<level>0</level>
-					<default>true</default>
-					<control type="toggle"/>
-				</setting>
+			</group>
+			<group id="2" label="30023">
 				<setting id="pdf_viewer" type="path" label="30124" help="30224">
 					<level>0</level>
 					<default/>
@@ -428,25 +422,46 @@
 					</dependencies>
 					<control type="toggle"/>
 				</setting>
-				<setting id="aspect_ratio" type="string" label="30125" help="30225">
+			</group>
+			<group id="3" label="30024">
+				<setting id="media_cache_mode" type="integer" label="30128" help="30228">
 					<level>0</level>
-					<default>16:9</default>
+					<default>0</default>
 					<constraints>
 						<options>
-							<option>16:9</option>
-							<option>16:10</option>
-							<option>5:4</option>
-							<option>4:3</option>
+							<option label="30313">0</option>
+							<option label="30316">3</option>
+							<option label="30314">1</option>
+							<option label="30315">2</option>
 						</options>
 					</constraints>
-					<control type="list" format="string">
-						<heading>30125</heading>
+					<control type="list" format="integer">
+						<heading>30128</heading>
+					</control>
+				</setting>
+				<setting id="media_cache_mb" type="integer" label="30127" help="30227">
+					<level>0</level>
+					<default>1024</default>
+					<constraints>
+						<minimum>100</minimum>
+						<step>100</step>
+						<maximum>20000</maximum>
+					</constraints>
+					<control type="edit" format="integer">
+						<heading>30127</heading>
 					</control>
 				</setting>
 			</group>
 		</category>
-		<category id="maintenance" label="30013" help="">
+		<category id="maintenance" label="30014" help="">
 			<group id="1" label="">
+				<setting id="add_music_player_favourite" type="action" label="30142" help="30242">
+					<level>0</level>
+					<data>RunScript(script.module.umsa.core,add_music_player_favourite)</data>
+					<control type="button" format="action">
+						<close>true</close>
+					</control>
+				</setting>
 				<setting id="clean_status" type="action" label="30130" help="30230">
 					<level>0</level>
 					<data>RunScript(script.module.umsa.core,clean_status)</data>
@@ -454,9 +469,9 @@
 						<close>true</close>
 					</control>
 				</setting>
-				<setting id="retry_import" type="action" label="30134" help="30234">
+				<setting id="delete_media_db" type="action" label="30133" help="30233">
 					<level>0</level>
-					<data>RunScript(script.module.umsa.core,retry_import)</data>
+					<data>RunScript(script.module.umsa.core,delete_media_db)</data>
 					<control type="button" format="action">
 						<close>true</close>
 					</control>
@@ -475,16 +490,9 @@
 						<close>true</close>
 					</control>
 				</setting>
-				<setting id="delete_media_db" type="action" label="30133" help="30233">
+				<setting id="retry_import" type="action" label="30134" help="30234">
 					<level>0</level>
-					<data>RunScript(script.module.umsa.core,delete_media_db)</data>
-					<control type="button" format="action">
-						<close>true</close>
-					</control>
-				</setting>
-				<setting id="add_music_player_favourite" type="action" label="30142" help="30242">
-					<level>0</level>
-					<data>RunScript(script.module.umsa.core,add_music_player_favourite)</data>
+					<data>RunScript(script.module.umsa.core,retry_import)</data>
 					<control type="button" format="action">
 						<close>true</close>
 					</control>
