@@ -1920,3 +1920,15 @@ msgstr ""
 msgctxt "#32835"
 msgid "the emulator cannot start this game"
 msgstr ""
+
+msgctxt "#32836"
+msgid "{0}: {1} error(s)"
+msgstr ""
+
+msgctxt "#32837"
+msgid "scan aborted"
+msgstr ""
+
+msgctxt "#32838"
+msgid "the result is incomplete"
+msgstr ""

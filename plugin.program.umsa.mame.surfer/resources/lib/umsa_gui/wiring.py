@@ -115,7 +115,7 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
         view=view, services=services, filters=filters, listing=listing)
     scan = ScanCtx(
         view=view, services=services, settings=settings, filters=filters,
-        listing=listing, exit=exit, start_scan=start_scan,
+        listing=listing, start_scan=start_scan,
         refuse_while_scanning=refuse_while_scanning,
         core_data_paths=core_data_paths)
     # the menu opens the lists and dialogs of the other modules

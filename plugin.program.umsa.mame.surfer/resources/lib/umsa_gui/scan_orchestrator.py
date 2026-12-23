@@ -57,7 +57,6 @@ class ScanCtx:
     """Database, scans and their dialogs.
 
     Attributes:
-        exit: Window callback that closes the window (Kodi shutdown during a scan).
         start_scan: Window callback ``start_scan(what)``: runs ``update(what)``
             in the scan thread.
         refuse_while_scanning: Window callback: ``True`` (after telling the
@@ -70,7 +69,6 @@ class ScanCtx:
     settings: object = None
     filters: object = None
     listing: object = None
-    exit: object = None
     start_scan: object = None
     refuse_while_scanning: object = None
     core_data_paths: object = None
@@ -135,7 +133,34 @@ def choose_update(ctx):
         ctx.start_scan(UPDATE_SCANS[ret])
 
 
-def update(ctx, what, core_data_paths):  # noqa: C901, PLR0915 - one branch per scan kind with its dialogs
+def _report_result(ctx, what, title, result):
+    """Tell the user when the scan ``title`` failed or its result is incomplete.
+
+    ``result`` is the summary of the scan, ``None`` when its worker failed. A
+    scan that was stopped on request stays silent.
+    """
+
+    dialog = ctx.services.dialog
+    if result is None:
+        # the worker failed; Core logged it with its traceback
+        error_notify.notify_error(
+            dialog, S.SCAN_FAILED, title, reason_id=S.REASON_UNEXPECTED)
+        return
+    aborted = result.get('aborted')
+    errors = result.get('errors')
+    if result.get('cancelled') or not (aborted or errors):
+        return
+    xbmc.log(f"UMSA gui: update: {what} scan {'aborted' if aborted else 'incomplete'}, "
+             f"errors {errors}; log: {result.get('log')}", xbmc.LOGWARNING)
+    if aborted:
+        error_notify.notify_error(
+            dialog, S.SCAN_FAILED, title, reason_id=S.REASON_SCAN_ABORTED)
+    else:
+        error_notify.notify_error(
+            dialog, S.SCAN_WITH_ERRORS, title, errors, reason_id=S.REASON_SCAN_INCOMPLETE)
+
+
+def update(ctx, what, core_data_paths):
     """Update the UMSA database, the artwork or the support files.
 
     For ``what == 'db'`` it returns True when the new umsa.db is open and False
@@ -250,14 +275,9 @@ def update(ctx, what, core_data_paths):  # noqa: C901, PLR0915 - one branch per 
                 wait=ctx.services.abort_wait,
                 is_cancelled=lambda: _cancel_pressed(ctx.services.progress_dialog))
         except ShutdownRequested:
+            # Kodi closes the window; the window thread releases the resources
             xbmc.log(f"UMSA gui: update: Kodi shuts down, {what} scan stopped", xbmc.LOGWARNING)
-            try:
-                ctx.services.progress_dialog.close()
-            except Exception as error:  # noqa: BLE001 - a dialog failure must not block the shutdown
-                xbmc.log(
-                    f'UMSA gui: could not close scan progress dialog: {error}',
-                    xbmc.LOGWARNING)
-            ctx.exit()
+            _close_dialog(ctx.services.progress_dialog)
             return
 
         if isinstance(scan_result, dict) and scan_result.get('busy'):
@@ -268,19 +288,11 @@ def update(ctx, what, core_data_paths):  # noqa: C901, PLR0915 - one branch per 
             return
 
         cancelled = _cancel_pressed(ctx.services.progress_dialog)
-        try:
-            ctx.services.progress_dialog.close()
-        except Exception as error:  # noqa: BLE001 - a dialog that only shows progress
-            xbmc.log(
-                f'UMSA gui: could not close scan progress dialog: {error}',
-                xbmc.LOGWARNING)
+        _close_dialog(ctx.services.progress_dialog)
         if cancelled:
             xbmc.log(f"UMSA gui: update: {what} scan cancelled by the user", xbmc.LOGINFO)
             ctx.services.dialog.notification(
                 tr(S.SCAN_STATUS), tr(S.SCAN_CANCELLED),
                 xbmcgui.NOTIFICATION_INFO, 4000)
-        elif scan_result is None:
-            # the worker failed; Core logged it with its traceback
-            error_notify.notify_error(
-                ctx.services.dialog, S.SCAN_FAILED, title,
-                reason_id=S.REASON_UNEXPECTED)
+        else:
+            _report_result(ctx, what, title, scan_result)

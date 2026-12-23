@@ -37,6 +37,7 @@ def _new_summary(busy=False):
     return {
         'busy': busy,
         'aborted': False,
+        'cancelled': False,
         'errors': 0,
         'matched': 0,
         'unmatched': 0,
@@ -88,8 +89,10 @@ class ExodosScanner:
         that abort before publication (a write failure is only logged).
 
         Returns:
-            Summary with ``busy``, ``aborted`` (metadata phase or pre-scan
-            failure), ``errors``, ``matched`` (games stored), ``unmatched``
+            Summary with ``busy``, ``aborted`` (failure or stop before the
+            metadata was stored),
+            ``cancelled`` (stopped on request, also in an artwork phase),
+            ``errors``, ``matched`` (games stored), ``unmatched``
             (games without a set), ``sets_without_game``, ``artwork_units``,
             ``artwork_rows``, ``artwork_errors``, ``artwork_aborted``,
             ``artwork_unmatched`` (GameData archives without a set),
@@ -170,7 +173,7 @@ class _ScanRun(ScanRunBase):
         """Return ``True`` when the scan may start (no cancel, root configured)."""
 
         if self._stop_requested("at the start"):
-            self._abort()
+            self._cancel()
             return False
         if not self._root:
             log("UMSA exodos scan: no eXoDOS root configured", level='error')
@@ -248,7 +251,7 @@ class _ScanRun(ScanRunBase):
         if self._stop_requested("before writing metadata"):
             log("UMSA exodos scan: stopped before writing metadata, "
                 "existing records kept", level='warning')
-            self._abort()
+            self._cancel()
             return False
 
         games = self._parsed.games
@@ -294,6 +297,7 @@ class _ScanRun(ScanRunBase):
             return
         if stop():
             self.summary['artwork_aborted'] = True
+            self.summary['cancelled'] = True
             self._media = PhaseResult(state=STATE_CANCELLED, aborted=True)
             return
         media_report = self._range_reporter(*MEDIA_PROGRESS_RANGE)

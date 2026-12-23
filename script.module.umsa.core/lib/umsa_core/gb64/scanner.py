@@ -122,8 +122,9 @@ class GB64Scanner:
         not opened again; a full re-read starts from an empty ``dat.db``.
 
         Returns:
-            Summary with ``busy``, ``aborted`` (pre-scan failure), ``errors``,
-            ``cancelled``, ``sets``, ``archives``, ``matched``,
+            Summary with ``busy``, ``aborted`` (pre-scan failure or stop),
+            ``errors``, ``cancelled`` (stopped on request, also in an artwork
+            phase), ``sets``, ``archives``, ``matched``,
             ``matched_by_uid``, ``archives_without_set``,
             ``sets_without_archive``, ``nfo_read``, ``nfo_unchanged``,
             ``nfo_errors``, ``artwork_units``, ``artwork_rows``,
@@ -191,7 +192,7 @@ class _ScanRun(ScanRunBase):
         """Return ``True`` when the scan may start (no stop request, usable root)."""
 
         if self._stop_requested("at the start"):
-            self._abort()
+            self._cancel()
             return False
         if not self._root:
             log("UMSA gb64 scan: no GameBase64 root configured", level='error')
@@ -253,10 +254,7 @@ class _ScanRun(ScanRunBase):
             log(f"UMSA gb64 scan: Games listing is {inventory.state} "
                 f"({inventory.label}); aborting without changes", level='error')
             if inventory.state == STATE_CANCELLED:
-                self.summary['aborted'] = True
-                self.summary['cancelled'] = True
-                if self._predicate_failed:
-                    self.summary['errors'] += 1
+                self._cancel()
             else:
                 self._abort()
             return False
@@ -455,6 +453,7 @@ class _ScanRun(ScanRunBase):
             artwork_report(100, "GameBase64 artwork complete")
         if self._artwork.aborted or stop():
             self.summary['artwork_aborted'] = True
+            self.summary['cancelled'] = True
             return
         media_report = self._range_reporter(*MEDIA_PROGRESS_RANGE)
         self._media, self._sid = scan_gb64_media(

@@ -23,8 +23,8 @@ class ScanRunBase:
     Args:
         scanner: The scanner the run belongs to.
         cancel_event: Optional ``threading.Event`` that stops the scan.
-        summary: The fresh summary; the run counts in ``aborted``, ``errors``
-            and the ``artwork_*`` numbers.
+        summary: The fresh summary; the run counts in ``aborted``,
+            ``cancelled``, ``errors`` and the ``artwork_*`` numbers.
 
     Attributes:
         LABEL: Prefix of the log lines (``"UMSA exodos scan"``).
@@ -92,6 +92,17 @@ class ScanRunBase:
         self.summary['aborted'] = True
         self.summary['errors'] += 1
 
+    def _cancel(self):
+        """Mark the scan as stopped on request before anything was stored.
+
+        That is no error unless a failing predicate caused the stop.
+        """
+
+        self.summary['aborted'] = True
+        self.summary['cancelled'] = True
+        if self._predicate_failed:
+            self.summary['errors'] += 1
+
     def _count_unexpected_end(self):
         """Mark a run that an exception ended as aborted by one error.
 
@@ -100,7 +111,7 @@ class ScanRunBase:
         """
 
         if not (self._finished_normally or self.summary['aborted']
-                or self.summary.get('cancelled')):
+                or self.summary['cancelled']):
             self._abort()
 
     @contextmanager
@@ -147,3 +158,4 @@ class ScanRunBase:
         summary['artwork_errors'] += phase.errors
         summary['errors'] += phase.errors
         summary['artwork_aborted'] = summary['artwork_aborted'] or phase.aborted
+        summary['cancelled'] = summary['cancelled'] or phase.aborted

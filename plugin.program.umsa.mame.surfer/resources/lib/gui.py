@@ -171,7 +171,7 @@ class VgmCommandMonitor(xbmc.Monitor):
             self.owner.requests.post(REQUEST_REFRESH_TRACKS)
 
 
-# guards the hand-over of the database close to a still running scan thread
+# guards the hand-over of the running flag to a still running scan thread
 _SCAN_LOCK = Lock()
 
 # screen aspect -> divisor for the width of the left images (skin is 16:9)
@@ -211,13 +211,12 @@ def _window_handler(method):
 
 
 def _close_database(window):
-    """Close the databases, then tell the maintenance script they are free."""
+    """Close the databases of the window; call it in the window thread only."""
 
     try:
         window.services.ggdb.close()
     except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
         xbmc.log(f"UMSA gui: exit: could not close database: {exc}", xbmc.LOGERROR)
-    set_frontend_running(False)
 
 
 def _close_archive_cache(window):
@@ -245,8 +244,8 @@ class UMSA(xbmcgui.WindowXML):
     _initialized = False
     # skin widths of the left images, read on the first onInit
     _left_image_widths = None
-    # the running scan thread closes the databases when it ends
-    _close_db_after_scan = False
+    # the running scan thread clears the running flag when it ends
+    _clear_running_after_scan = False
     # the scan thread left update() (set under _SCAN_LOCK)
     _scan_ended = False
     # set once release_resources() ran (exit() or Kodi shutdown)
@@ -491,7 +490,7 @@ class UMSA(xbmcgui.WindowXML):
                     return False
         else:
             # DB download in foreground, DAT scan in background, only on a
-            # profile without dat.db
+            # profile without dat.db and with a support files folder
             # dat.db is created by DBMod right after the download: look before
             had_dat_db = CORE_DATA_PATHS.dat_db.is_file()
             if not scan_orchestrator.update(self.ctx.scan_orchestrator, 'db', CORE_DATA_PATHS):
@@ -499,8 +498,9 @@ class UMSA(xbmcgui.WindowXML):
                          xbmc.LOGERROR)
                 self.close()
                 return False
-            if had_dat_db:
-                xbmc.log("UMSA gui: onInit: dat.db exists, no automatic DAT scan")
+            if had_dat_db or not self.settings.datdir:
+                xbmc.log("UMSA gui: onInit: no automatic DAT scan (dat.db exists "
+                         "or no support files folder is set)")
             else:
                 self._start_scan('dat')
 
@@ -824,8 +824,9 @@ class UMSA(xbmcgui.WindowXML):
     def _run_scan(self, what):
         """Body of the scan thread.
 
-        A scan that outlived ``release_resources()`` closes the databases
-        itself: they are never closed under a running scan.
+        A scan that outlived ``release_resources()`` clears the running flag
+        when it ends: the maintenance script must not delete the databases
+        the scan still writes to.
         """
 
         try:
@@ -837,9 +838,9 @@ class UMSA(xbmcgui.WindowXML):
         finally:
             with _SCAN_LOCK:
                 self._scan_ended = True
-                if self._close_db_after_scan:
-                    xbmc.log("UMSA gui: scan ended after exit, closing database")
-                    _close_database(self)
+                if self._clear_running_after_scan:
+                    xbmc.log("UMSA gui: scan ended after exit")
+                    set_frontend_running(False)
 
     def _handle_request(self, kind, value):
         """Run a queued request of the monitor (``self.requests``)."""
@@ -871,8 +872,9 @@ class UMSA(xbmcgui.WindowXML):
         when Kodi closed the window without ``exit()`` (shutdown), so a
         running scan does not keep the script alive.
 
-        A scan that does not stop in time keeps the databases: its thread
-        closes them when it ends (``_run_scan``).
+        Scans have their own connections, so the databases close here in any
+        case. A scan that does not stop in time only keeps the running flag:
+        its thread clears it when it ends (``_run_scan``).
         """
 
         if self._resources_released:
@@ -910,17 +912,17 @@ class UMSA(xbmcgui.WindowXML):
         except Exception as exc:  # noqa: BLE001 - shutdown cleanup must not mask the original error
             xbmc.log(f"UMSA gui: exit: could not inspect scan thread: {exc}", xbmc.LOGERROR)
 
+        _close_database(self)
         with _SCAN_LOCK:
             if scan_alive and not self._scan_ended:
-                # never close the databases under a running scan
-                self._close_db_after_scan = True
+                self._clear_running_after_scan = True
                 xbmc.log(
-                    "UMSA gui: exit: scan still running, its thread closes "
-                    "the database", xbmc.LOGWARNING)
+                    "UMSA gui: exit: scan still running, its thread clears "
+                    "the running flag", xbmc.LOGWARNING)
                 return
 
         # databases are closed: the maintenance script may go on
-        _close_database(self)
+        set_frontend_running(False)
 
 
 FRONTEND_REACTIVATE_TIMEOUT_S = 2.0
@@ -994,7 +996,7 @@ def main():
                      xbmc.LOGERROR)
         _close_archive_cache(gui)
         # also covers windows closed without exit() (e.g. failed first start);
-        # a scan that still runs clears the flag when it closed the databases
-        if not gui._close_db_after_scan:
+        # a scan that still runs clears the flag when it ends
+        if not gui._clear_running_after_scan:
             set_frontend_running(False)
     del gui
