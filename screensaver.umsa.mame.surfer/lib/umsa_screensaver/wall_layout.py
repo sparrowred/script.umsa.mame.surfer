@@ -6,6 +6,9 @@ picture inside its cell; the Kodi window creates the controls from them.
 
 from random import randint, sample, shuffle
 
+from umsa_core import fit_box
+from umsa_core.artwork import HORIZONTAL_RATIO, VERTICAL_RATIO
+
 from .constants import SCREEN_WIDTH
 
 X_SPACE = 30
@@ -18,8 +21,8 @@ Y_MARGIN = 30
 ASPECT_BASE = 1.3333
 
 # Kodi sets the aspect mode only in the control constructor, so every cell
-# owns a stretching control (horizontal/vertical games) and one that keeps
-# the file's aspect ratio (NotScaled).
+# owns a stretching control (known aspect ratio) and one that keeps the
+# file's aspect ratio.
 STRETCH = 'stretch'
 KEEP = 'keep'
 
@@ -132,17 +135,25 @@ def cell_positions(rows, cols, width, height, evspace):
 def cell_geometry(cell, aspect, grid):
     """Return ``(variant, x, y, width, height)`` of a picture in a wall cell.
 
-    A vertical picture is narrower and centered in its cell; a ``NotScaled``
-    picture uses the ``KEEP`` control, every other one ``STRETCH``.
+    ``aspect`` is width / height of the picture; ``None`` (the proportions of
+    the file) uses the ``KEEP`` control, every ratio ``STRETCH``. A 4:3
+    picture fills the cell, every other one is fitted and centered.
     """
 
     pos_x, pos_y = cell
-    if aspect == 'Vertical':
+    cell_width, cell_height = grid['width'], grid['height']
+    if aspect is None:
+        return KEEP, pos_x, pos_y, cell_width, cell_height
+    if aspect == HORIZONTAL_RATIO:
+        return STRETCH, pos_x, pos_y, cell_width, cell_height
+    if aspect == VERTICAL_RATIO:
         return (STRETCH, pos_x + grid['vert_x'], pos_y,
-                grid['vert_width'], grid['height'])
-    if aspect == 'NotScaled':
-        return KEEP, pos_x, pos_y, grid['width'], grid['height']
-    return STRETCH, pos_x, pos_y, grid['width'], grid['height']
+                grid['vert_width'], cell_height)
+    # The cell itself is 4:3 on screen, whatever its size in skin coordinates.
+    width, height = fit_box(
+        aspect / HORIZONTAL_RATIO * cell_width / cell_height, cell_width, cell_height)
+    return (STRETCH, pos_x + (cell_width - width)//2,
+            pos_y + (cell_height - height)//2, width, height)
 
 
 def free_slot_count(pics, free_percent):

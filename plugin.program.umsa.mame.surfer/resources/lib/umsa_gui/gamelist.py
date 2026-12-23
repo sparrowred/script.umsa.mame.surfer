@@ -15,7 +15,7 @@ import xbmcgui
 from gamelist_strategies import EARLY_RETURN, GAMELIST_STRATEGIES, favorite_rows
 from umsa_core.gamelist_filter import PAGE_SIZE, list_page
 
-from . import media_list, menu, software_selector
+from . import media_list, menu, snap_aspect, software_selector
 from . import strings as S
 from .constants import (
     ACTION_CONTEXT,
@@ -24,11 +24,11 @@ from .constants import (
     ACTION_MOVEMENT_LEFT,
     ACTION_MOVEMENT_RIGHT,
     GAME_LIST,
+    GAME_LIST_IMAGE_BOX,
+    GAME_LIST_IMAGE_FIXED,
     GAME_LIST_LABEL,
     GAME_LIST_OPTIONS,
     GAME_LIST_SORT,
-    GAMELIST_PICTURE_CABINET,
-    GAMELIST_PICTURE_PROPERTY,
     GAMELIST_SETTLE_DELAY,
     KIND_MACHINES,
     KIND_SELECT,
@@ -524,7 +524,17 @@ def _machine_move(ctx, pos, force):
     if cabinet:
         gamelist_item.setArt({'icon': cabinet})
         gamelist_item.setProperty('snap', cabinet)
-        gamelist_item.setProperty(GAMELIST_PICTURE_PROPERTY, GAMELIST_PICTURE_CABINET)
+        gamelist_item.setProperty(snap_aspect.NOT_SCALED, '1')
+
+
+def _fit_preview(ctx, gamelist_item):
+    """Size the preview control of a snap with a fixed aspect ratio."""
+
+    ratio = gamelist_item.getProperty(snap_aspect.RATIO)
+    if ratio:
+        snap_aspect.fit_control(
+            ctx.view.getControl(GAME_LIST_IMAGE_FIXED), float(ratio),
+            GAME_LIST_IMAGE_BOX, ctx.settings.aratio, centered=True)
 
 
 def gamelist_move(ctx, pos=None, force=False):
@@ -553,6 +563,7 @@ def gamelist_move(ctx, pos=None, force=False):
         return
     # data already loaded: only refresh when forced
     if gamelist_item.getProperty('text'):
+        _fit_preview(ctx, gamelist_item)
         if force:
             snap = gamelist_item.getProperty('snap')
             if snap:
@@ -566,18 +577,17 @@ def gamelist_move(ctx, pos=None, force=False):
     # the panel of the loaded software shows a snap already: same URL, so
     # Kodi's texture cache has it
     panel_snap = ctx.software.panel_snap
-    panel_url = ''
-    if panel_snap and str(panel_snap[0]) == gamelist_id:
-        panel_url = panel_snap[1]
-    snap = ctx.services.ggdb.art_queries.get_artwork_by_software_id(
-        gamelist_id, 'snap', ctx.settings.artwork_source_roots(),
-        not panel_url)
-    if panel_url:
-        snap = [panel_url, snap[1]]
-    if snap[0]:
-        gamelist_item.setArt({'icon': snap[0]})
-        gamelist_item.setProperty('snap', snap[0])
-    gamelist_item.setProperty('text', snap[1])
+    in_panel = bool(panel_snap) and str(panel_snap[0]) == gamelist_id
+    snap, machines, display = ctx.services.ggdb.art_queries.get_artwork_by_software_id(
+        gamelist_id, 'snap', ctx.settings.artwork_source_roots(), not in_panel)
+    if in_panel:
+        _software_id, snap, display = panel_snap
+    if snap:
+        snap_aspect.mark_aspect(gamelist_item, display)
+        _fit_preview(ctx, gamelist_item)
+        gamelist_item.setArt({'icon': snap})
+        gamelist_item.setProperty('snap', snap)
+    gamelist_item.setProperty('text', machines)
     xbmc.log(f"UMSA gui: gamelist_move: properties set = {gamelist_item.getProperty('text')}")
 
 

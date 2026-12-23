@@ -69,10 +69,6 @@ MACHINE_FAVORITE_PROPERTY = 'favorite'
 MACHINE_FAVORITE_YES = 'true'
 MACHINE_CABINET_PROPERTY = 'cabinet'
 MACHINE_CABINET_STAND_IN = 'standin'
-# ListItem property of a GAME_LIST entry whose preview is a machine cabinet;
-# the skin repeats name and value and shows it with its aspect ratio kept
-GAMELIST_PICTURE_PROPERTY = 'picture'
-GAMELIST_PICTURE_CABINET = 'cabinet'
 # ListItem properties of the SET_LIST items: emulation status of the set
 # ('good', 'imperfect', 'preliminary' or empty); the skin repeats the names and
 # builds the texture of the focus arrow from the value (arrow_<value>.png).
@@ -134,6 +130,9 @@ IMAGE_BIG_LIST = 2233
 IMAGE_LIST = 2223
 LEFT_IMAGE_HORI = 2222
 LEFT_IMAGE_VERT = 2221
+LEFT_IMAGE_FIXED = 2220
+# Position and size of LEFT_IMAGE_FIXED in the skin: the box its snaps are fitted into.
+LEFT_IMAGE_FIXED_BOX = (75, 345, 798, 300)
 SET_LIST = 4003
 SYSTEM_BORDER = 2405
 SYSTEM_WRAPLIST = 4005
@@ -148,7 +147,11 @@ GAME_LIST_BG = 4107
 GAME_LIST_LABEL = 4117
 GAME_LIST_OPTIONS = 4118
 GAME_LIST_SORT = 4119
-GAME_LIST_IMAGE = 4115
+GAME_LIST_IMAGE_HORI = 4115
+GAME_LIST_IMAGE_VERT = 4112
+GAME_LIST_IMAGE_FIXED = 4113
+# Position and size of the list preview: the box its pictures are fitted into.
+GAME_LIST_IMAGE_BOX = (1545, 780, 300, 210)
 GAME_LIST_TEXT = 4114
 FILTER_CATEGORY_LIST = 4008
 FILTER_CONTENT_LIST_ACTIVE = 4088

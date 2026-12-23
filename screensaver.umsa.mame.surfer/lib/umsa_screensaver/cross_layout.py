@@ -8,8 +8,14 @@ A rectangle is ``(left, top, right, bottom)``, cut at the screen.
 from math import sqrt
 from random import randint
 
+from umsa_core import fit_box
+
 from .constants import SCREEN_HEIGHT, SCREEN_WIDTH
 from .wall_layout import KEEP, STRETCH
+
+# Box of a picture with a known aspect ratio: 4:3 fills its width, 3:4 its height.
+BOX_WIDTH = 540
+BOX_HEIGHT = 480
 
 # Width of a picture in a KEEP control by its height. The size of the file is
 # not read: covers and flyers are mostly portraits, this is their median.
@@ -29,15 +35,15 @@ CELL = 20
 def cross_geometry(aspect, x_axis, y_axis):
     """Return ``(variant, x, y, width, height)`` of a cross picture.
 
-    ``x_axis``/``y_axis`` is the random center of the picture. A
-    ``NotScaled`` picture needs the ``KEEP`` variant, every other one ``STRETCH``.
+    ``x_axis``/``y_axis`` is the random center of the picture, ``aspect`` its
+    width / height. ``None`` (the proportions of the file) needs the ``KEEP``
+    variant, every ratio ``STRETCH``.
     """
 
-    if aspect == 'Vertical':
-        return STRETCH, x_axis-180, y_axis-240, 360, 480
-    if aspect == 'NotScaled':
+    if aspect is None:
         return KEEP, x_axis-270, y_axis-270, 540, 540
-    return STRETCH, x_axis-270, y_axis-202, 540, 405
+    width, height = fit_box(aspect, BOX_WIDTH, BOX_HEIGHT)
+    return STRETCH, x_axis - width//2, y_axis - height//2, width, height
 
 
 def visible_rect(variant, pos_x, pos_y, width, height):

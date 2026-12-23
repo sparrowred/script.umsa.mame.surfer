@@ -4,14 +4,14 @@ Wraps the shared Core resolver and derives the aspect handling of an
 artwork row. No Kodi controls are touched.
 """
 
-from umsa_core import check_image_aspect, get_machine_artwork_path, resolve_artwork_path
+from umsa_core import display_ratio, get_machine_artwork_path, resolve_artwork_path
 from umsa_core.artwork import cabinet_dir, local_media_path, machine_set_name
 
 from .constants import ART_TYPES_BY_MODE
 
 SNAPSHOT_TYPES = ('snap', 'titles', 'covers')
 
-# Types whose aspect ratio is detected; every other type is ``NotScaled``.
+# Types shown in the aspect ratio of the machine; every other type keeps its file proportions.
 ASPECT_TYPES = ('snap', 'titles')
 
 
@@ -57,24 +57,24 @@ def machine_picture(use_set, ggdb, roots, media_folder):
 
 
 def aspect_for(art):
-    """Return the aspect handling of an artwork row.
+    """Return width / height an artwork row is shown with.
 
-    Types outside ``ASPECT_TYPES`` are ``NotScaled``, the rest comes from
-    the shared Core detection.
+    ``None`` keeps the proportions of the file: every type outside
+    ``ASPECT_TYPES`` and the machines without a known ratio.
     """
 
     if art['type'] not in ASPECT_TYPES:
-        return 'NotScaled'
-    return check_image_aspect(art)
+        return None
+    return display_ratio(art)
 
 
 def display_for(art):
-    """Return the display orientation of the game screen of a row.
+    """Return width / height of the game screen of a row, ``None`` if unknown.
 
     Unlike ``aspect_for`` independent of the artwork type of the row.
     """
 
-    return check_image_aspect(art)
+    return display_ratio(art)
 
 
 def needs_snapshot_check(art_type):

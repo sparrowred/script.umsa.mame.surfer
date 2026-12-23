@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import zipfile
 from typing import Any
 from urllib.parse import quote
@@ -19,23 +20,55 @@ from .archive_cache import (
 from .logging import log
 from .media_files import art_file_name, media_kind
 
+# Width / height of a 4:3 screen and of one turned by 90 degrees.
+HORIZONTAL_RATIO = 4 / 3
+VERTICAL_RATIO = 3 / 4
 
-def check_image_aspect(set_info: dict) -> str:
-    """Return the skin orientation ``'Vertical'``, ``'Horizontal'`` or ``'NotScaled'``.
+_FIXED_ASPECT = re.compile(r'([1-9][0-9]*):([1-9][0-9]*)')
+
+
+def display_ratio(set_info: dict) -> float | None:
+    """Return width / height of a snap on screen, ``None`` for the proportions of its file.
 
     ``set_info`` needs the display columns of the machine: ``display_rotation``,
     ``display_type`` and ``display_aspect``. The latter is ``''`` for a 4:3
-    screen, ``'native'`` when the image file has the right proportions and
-    ``None`` on a umsa.db without the column. A fixed ``'W:H'`` counts as 4:3.
+    screen, ``'native'`` when the image file has the right proportions,
+    ``'W:H'`` for a fixed ratio before the rotation and ``None`` on a umsa.db
+    without the column. An unreadable value counts as 4:3.
     """
 
-    if set_info['display_aspect'] is None:
-        native = set_info['display_type'] in ('lcd', 'svg')
-    else:
-        native = set_info['display_aspect'] == 'native'
-    if native:
+    aspect = set_info['display_aspect']
+    if aspect is None and set_info['display_type'] in ('lcd', 'svg'):
+        aspect = 'native'
+    if aspect == 'native':
+        return None
+    fixed = _FIXED_ASPECT.fullmatch(aspect or '')
+    width, height = (int(fixed[1]), int(fixed[2])) if fixed else (4, 3)
+    if set_info['display_rotation'] in (90, 270):
+        width, height = height, width
+    return width / height
+
+
+def check_image_aspect(set_info: dict) -> str:
+    """Return the skin orientation of a snap.
+
+    ``'Horizontal'`` (4:3), ``'Vertical'`` (3:4), ``'NotScaled'`` (the
+    proportions of the file) or ``'Fixed'`` (any other :func:`display_ratio`,
+    which needs the same columns of ``set_info``).
+    """
+
+    ratio = display_ratio(set_info)
+    if ratio is None:
         return 'NotScaled'
-    return 'Vertical' if set_info['display_rotation'] in (90, 270) else 'Horizontal'
+    return {HORIZONTAL_RATIO: 'Horizontal', VERTICAL_RATIO: 'Vertical'}.get(ratio, 'Fixed')
+
+
+def fit_box(ratio: float, width: float, height: float) -> tuple[int, int]:
+    """Return ``(width, height)`` of the largest rectangle with ``ratio`` inside a box."""
+
+    if height * ratio > width:
+        return round(width), round(width / ratio)
+    return round(height * ratio), round(height)
 
 
 LEFT_IMAGELIST = (

@@ -8,6 +8,8 @@ the window stays the single owner of the Kodi controls.
 from random import randint
 from time import monotonic
 
+from umsa_core import fit_box
+
 from . import cross_layout, left_art
 from . import strings as S
 from .artwork_selector import (
@@ -21,6 +23,7 @@ from .constants import (
     BACKG,
     IMAGE,
     IMAGE_MODES,
+    IMAGE_STRETCHED,
     INFO_DETAIL,
     INFO_LABEL,
     MODE_CROSS,
@@ -28,6 +31,8 @@ from .constants import (
     MODE_SLIDE,
     MODE_WALL,
     PIC_MACHINE,
+    SCREEN_HEIGHT,
+    SCREEN_WIDTH,
 )
 from .strings import tr
 from .wall_layout import KEEP, STRETCH, cell_geometry, next_position
@@ -127,11 +132,26 @@ def render_cross(ctx, filename, aspect):
 
 
 def render_slide(ctx, filename, aspect):
-    """Show one picture in the slide view (slide mode)."""
+    """Show one picture in the slide view (slide mode).
+
+    A picture with a known ``aspect`` is fitted into the screen with a
+    stretching control, any other one (``None``) keeps its file proportions.
+    """
 
     saver = ctx.saver
     order = ctx.order
-    saver.getControl(IMAGE[order[0]]).setImage(filename)
+    used, unused = IMAGE[order[0]], IMAGE_STRETCHED[order[0]]
+    if aspect is not None:
+        used, unused = unused, used
+        width, height = fit_box(
+            aspect * saver.settings['ar_norm'] / saver.settings['ar_x'],
+            SCREEN_WIDTH, SCREEN_HEIGHT)
+        control = saver.getControl(used)
+        control.setPosition((SCREEN_WIDTH - width)//2, (SCREEN_HEIGHT - height)//2)
+        control.setWidth(width)
+        control.setHeight(height)
+    saver.getControl(unused).setImage('')
+    saver.getControl(used).setImage(filename)
     saver.setProperty(f'SlideView.Slide{order[0]+1}', '0')
     saver.setProperty(f'SlideView.Slide{order[1]+1}', '1')
     saver.setProperty(f'SlideView.Fade1{order[0]+1}', '0')
@@ -233,10 +253,8 @@ class RenderSession:
 
         saver = self.saver
         if self._mode == MODE_SLIDE:
-            saver.getControl(IMAGE[0]).setImage('')
-            saver.getControl(IMAGE[1]).setImage('')
-            saver.getControl(BACKG[0]).setImage('')
-            saver.getControl(BACKG[1]).setImage('')
+            for control_id in (*IMAGE, *IMAGE_STRETCHED, *BACKG):
+                saver.getControl(control_id).setImage('')
         elif self._mode == MODE_CROSS:
             ctx.piclist.reverse()
             for _variant, control, _rect in ctx.piclist:

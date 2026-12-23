@@ -347,8 +347,8 @@ class Saver(xbmcgui.WindowXMLDialog):
     def show_left_art(self, filename, kind=left_art.ARTWORK, display=None, use_cache=True):
         """Show the small artwork in the bottom left corner of the overlay.
 
-        A game screen (``left_art.SCREEN``) gets 4:3 or 3:4 from its
-        ``display`` orientation, other artwork keeps its file proportions.
+        A game screen (``left_art.SCREEN``) gets the ratio ``display``
+        (``None``: the one of its file), other artwork keeps its file proportions.
         An empty ``filename`` clears the picture.
         """
 

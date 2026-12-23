@@ -295,14 +295,15 @@ class ArtworkQueries:
 
     def get_artwork_by_software_id(
             self, software_id, artwork, source_roots=None, resolve_snap=True):
-        """Return ``[art_path, machines]`` for a software.
+        """Return ``[art_path, machines, display]`` for a software.
 
         ``art_path`` is the resolved path of the first artwork of type
         ``artwork`` (single files before archive members; ``''`` if none),
-        ``machines`` a comma-separated list of machine abbreviations. The
-        choice is stable, so Kodi's texture cache serves it again. With
-        ``resolve_snap=False`` the artwork is neither queried nor resolved
-        and ``art_path`` is ``''``.
+        ``machines`` a comma-separated list of machine abbreviations and
+        ``display`` the display columns of the machine of the artwork
+        (``None`` without one). The choice is stable, so Kodi's texture cache
+        serves it again. With ``resolve_snap=False`` the artwork is neither
+        queried nor resolved: ``art_path`` is ``''``, ``display`` ``None``.
         """
 
         all_machines = [
@@ -316,6 +317,8 @@ class ArtworkQueries:
         if resolve_snap:
             snap_info = self._execute(
                 "SELECT sets.name, swl.name as swl_name, \
+                       CASE WHEN swl.name = 'mame' THEN sets.id \
+                            ELSE swl.system_id END AS machine_id, \
                        art.source, art.root_key, art.scan_unit, \
                        art.type, art.extension, art.relative_path, \
                        art.archive_member \
@@ -331,12 +334,15 @@ class ArtworkQueries:
             ).fetchone()
 
         art_path = ''
+        display = None
         if snap_info:
             art = dict(snap_info)
             art_path = resolve_artwork_path(
                 art, art, source_roots or {}, self._archive_cache)
+            display = GameRepository(self._get_connection()).get_display_info(
+                art['machine_id'])
 
-        return [art_path, ', '.join(all_machines)]
+        return [art_path, ', '.join(all_machines), display]
 
     def _artwork_rows_for_ids(self, set_ids, art_type):
         """Return the ``art_set`` rows of ``art_type`` for the given set ids."""

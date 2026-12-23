@@ -110,7 +110,7 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     spc = SpcPlaybackCtx(
         services=services, settings=settings, software=software, gamelist=gamelist)
     vgm_addon = VgmAddonCtx(software=software)
-    artwork_viewer_ctx = ArtworkViewerCtx(software=software)
+    artwork_viewer_ctx = ArtworkViewerCtx(software=software, settings=settings)
     filter_ctx = FilterCtx(
         view=view, services=services, filters=filters, listing=listing)
     scan = ScanCtx(

@@ -6,10 +6,12 @@ already, so nothing is copied; a dialog of its own shows them because Kodi's
 grid, whose cells shrink with the number of systems.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 import xbmcgui
+from umsa_core import check_image_aspect
 from umsa_core.artwork import COVER_ART_TYPES
+from umsa_core.settings import DEFAULT_ASPECT_RATIO
 
 from . import strings as S
 from .constants import (
@@ -40,19 +42,25 @@ MIN_COMPARE_SYSTEMS = 2
 
 @dataclass(frozen=True)
 class Picture:
-    """One picture of a view: its path or URL, artwork type, caption and system."""
+    """One picture of a view: its path or URL, artwork type, caption and system.
+
+    ``aspect`` is the ``check_image_aspect`` name of a snap, ``''`` keeps the
+    proportions of the file.
+    """
 
     path: str
     art_type: str
     label: str
     system: str = ''
+    aspect: str = ''
 
 
 @dataclass
 class ArtworkViewerCtx:
-    """The software whose artwork the viewer shows."""
+    """The software whose artwork the viewer shows, and the settings (screen format)."""
 
     software: object = None
+    settings: object = None
 
 
 def _pictures(software, art_types=None):
@@ -113,7 +121,8 @@ def snap_pictures(software):
                 if path and art_type == 'snap':
                     seen.add(system)
                     label = f"{art_type} - {set_info['gamename']} ({system})"
-                    pictures.append(Picture(path, art_type, label, system))
+                    pictures.append(Picture(
+                        path, art_type, label, system, check_image_aspect(set_info)))
                     break
     return pictures
 
@@ -167,6 +176,8 @@ class ArtworkViewer(xbmcgui.WindowXMLDialog):
         for picture in self._pictures:
             item = xbmcgui.ListItem(caption(picture), offscreen=True)
             item.setArt({'icon': picture.path})
+            if picture.aspect:
+                item.setProperty(picture.aspect, '1')
             items.append(item)
         return items
 
@@ -248,5 +259,9 @@ def show_snap_compare(ctx):
     pictures = snap_pictures(ctx.software)
     if not pictures:
         return False
+    if ctx.settings.aratio != DEFAULT_ASPECT_RATIO:
+        # Python cannot size the pictures of a list: the boxes of the skin
+        # have the right shape on a 16:9 screen only.
+        pictures = [replace(picture, aspect='') for picture in pictures]
     show_pictures(pictures, tr(S.ARTWORK_COMPARE_ENTRY, len(pictures)))
     return True

@@ -65,7 +65,7 @@ class SoftwareState:
         actset: The selected set.
         oldset: ``(swl, set)`` the text list was built for.
         has_media: The media list has at least one file entry.
-        panel_snap: ``(software_id, url)`` of the snap the artwork panel shows
+        panel_snap: ``(software_id, url, set info)`` of the snap the artwork panel shows
             first (a set of the selected set preferred), ``None`` without one.
         vgms: The vgmplay sets of the software; ``vgm_titles`` holds their titles,
             ``vgm_ids`` their set ids.

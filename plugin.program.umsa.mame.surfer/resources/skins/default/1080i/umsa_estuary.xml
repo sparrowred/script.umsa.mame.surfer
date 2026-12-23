@@ -524,6 +524,16 @@
       <aspectratio align="center">keep</aspectratio>
       <visible>Container(2223).ListItem.Property(Vertical)</visible>
     </control>
+    <control type="image" id="2220">
+      <description>Fixed snapshot; Python fits it into this box (artwork_presenter.py)</description>
+      <posx>75</posx>
+      <posy>345</posy>
+      <width>798</width>
+      <height>300</height>
+      <texture background="true">$INFO[Container(2223).ListItem.Icon]</texture>
+      <fadetime>750</fadetime>
+      <visible>Container(2223).ListItem.Property(Fixed)</visible>
+    </control>
     <control type="image">
       <description>Unscaled snapshot</description>
       <posx>75</posx>
@@ -858,27 +868,48 @@
         <label>$INFO[Container(4007).ListItem.Property(text)]</label>
         <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out">VisibleChange</animation>
       </control>
-      <control type="image" id="4115">
-        <description>Selected game snapshot</description>
-        <posx>1545</posx>
-        <posy>780</posy>
-        <width>300</width>
-        <height>210</height>
-        <texture background="true">$INFO[Container(4007).ListItem.Icon]</texture>
-        <visible>ControlGroup(407).HasFocus + !String.IsEqual(Container(4007).ListItem.Property(picture),cabinet)</visible>
+      <!-- one animation for all: a change of the control must not slide -->
+      <control type="group">
+        <description>Picture of the selected list entry; Python sizes 4112, 4113 and 4115 (snap_aspect.py)</description>
+        <visible>ControlGroup(407).HasFocus</visible>
         <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out">VisibleChange</animation>
-      </control>
-      <!-- machine cabinet of the machine list: aspect ratio kept as on the machine tiles -->
-      <control type="image">
-        <description>Selected machine cabinet</description>
-        <posx>1545</posx>
-        <posy>780</posy>
-        <width>300</width>
-        <height>210</height>
-        <aspectratio align="center" aligny="center">keep</aspectratio>
-        <texture background="true">$INFO[Container(4007).ListItem.Icon]</texture>
-        <visible>ControlGroup(407).HasFocus + String.IsEqual(Container(4007).ListItem.Property(picture),cabinet)</visible>
-        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out">VisibleChange</animation>
+        <control type="image" id="4115">
+          <description>Selected game snapshot, 4:3</description>
+          <posx>1555</posx>
+          <posy>780</posy>
+          <width>280</width>
+          <height>210</height>
+          <texture background="true">$INFO[Container(4007).ListItem.Icon]</texture>
+          <visible>Container(4007).ListItem.Property(Horizontal)</visible>
+        </control>
+        <control type="image" id="4112">
+          <description>Selected game snapshot, 3:4</description>
+          <posx>1616</posx>
+          <posy>780</posy>
+          <width>158</width>
+          <height>210</height>
+          <texture background="true">$INFO[Container(4007).ListItem.Icon]</texture>
+          <visible>Container(4007).ListItem.Property(Vertical)</visible>
+        </control>
+        <control type="image" id="4113">
+          <description>Selected game snapshot, fixed aspect ratio</description>
+          <posx>1545</posx>
+          <posy>780</posy>
+          <width>300</width>
+          <height>210</height>
+          <texture background="true">$INFO[Container(4007).ListItem.Icon]</texture>
+          <visible>Container(4007).ListItem.Property(Fixed)</visible>
+        </control>
+        <control type="image">
+          <description>Selected game snapshot or machine cabinet, proportions of the file</description>
+          <posx>1545</posx>
+          <posy>780</posy>
+          <width>300</width>
+          <height>210</height>
+          <aspectratio align="center" aligny="center">keep</aspectratio>
+          <texture background="true">$INFO[Container(4007).ListItem.Icon]</texture>
+          <visible>Container(4007).ListItem.Property(NotScaled)</visible>
+        </control>
       </control>
       <control type="image">
         <description>Submenu panel - slides up from bottom</description>

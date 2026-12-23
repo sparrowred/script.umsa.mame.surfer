@@ -13,7 +13,6 @@ import xbmc
 import xbmcgui
 from umsa_core import (
     categorize_art_type,
-    check_image_aspect,
     find_local_snapshots,
     get_machine_artwork_path,
     machine_cabinet_stands_in,
@@ -24,7 +23,7 @@ from umsa_core.game_labels import split_gamename
 from umsa_core.launch.rom_finder import NONMAME
 from umsa_core.media_files import MEDIA_KINDS, art_file_name, is_sid, media_kind
 
-from . import dat_layout, error_notify, menu, optional_plugins
+from . import dat_layout, error_notify, menu, optional_plugins, snap_aspect
 from . import strings as S
 from .constants import (
     ACTION_CONTEXT,
@@ -32,6 +31,8 @@ from .constants import (
     DAT_GB64,
     IMAGE_BIG_LIST,
     IMAGE_LIST,
+    LEFT_IMAGE_FIXED,
+    LEFT_IMAGE_FIXED_BOX,
     MACHINE_CABINET_PROPERTY,
     MACHINE_CABINET_STAND_IN,
     MACHINE_FAVORITE_PROPERTY,
@@ -160,9 +161,7 @@ def create_gui_element_from_snap(set_info, image, art_type='unset'):
     list_item.setLabel(f"{art}: {set_info['detail']} ({label})")
     list_item.setArt({'icon': image})
     list_item.setProperty('detail', f"{art}: {label} {set_info['detail']}")
-    aspect = check_image_aspect(set_info)
-    for name in ('Vertical', 'Horizontal', 'NotScaled'):
-        list_item.setProperty(name, '1' if aspect == name else '')
+    snap_aspect.mark_aspect(list_item, set_info)
     return list_item
 
 
@@ -232,7 +231,8 @@ def create_artworklist(ctx):
                 if (art['type'] == 'snap' and filename and not snap_of_actset
                         and (ctx.software.panel_snap is None
                              or set_info['id'] == actset_id)):
-                    ctx.software.panel_snap = (set_info.get('software_id'), filename)
+                    ctx.software.panel_snap = (
+                        set_info.get('software_id'), filename, set_info)
                     snap_of_actset = set_info['id'] == actset_id
                 if art_category == 'right':
                     list_item = xbmcgui.ListItem(offscreen=True)
@@ -317,6 +317,20 @@ def _fill_image_list(control, items):
     control.addItems(items)
 
 
+def _size_fixed_image(ctx, items):
+    """Fit the control of the snaps with a fixed aspect ratio to the first one of ``items``.
+
+    The skin moves through the list without Python, so one size serves the
+    whole list: the sets of a software share at most one fixed ratio.
+    """
+
+    ratio = next(filter(None, (item.getProperty(snap_aspect.RATIO) for item in items)), '')
+    if ratio:
+        snap_aspect.fit_control(
+            ctx.view.getControl(LEFT_IMAGE_FIXED), float(ratio), LEFT_IMAGE_FIXED_BOX,
+            ctx.settings.aratio)
+
+
 def show_artwork(ctx, howmuch='all'):
     """Show the artwork of the current set."""
 
@@ -337,6 +351,7 @@ def show_artwork(ctx, howmuch='all'):
                 llist += i['left_pics'] + i['localsnaps']
 
     _fill_image_list(ctx.view.getControl(IMAGE_BIG_LIST), rlist)
+    _size_fixed_image(ctx, llist)
     _fill_image_list(ctx.view.getControl(IMAGE_LIST), llist)
 
     if show_text(ctx):

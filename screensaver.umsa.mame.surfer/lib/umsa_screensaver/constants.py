@@ -43,6 +43,8 @@ LEFT_ART = 104
 
 # Control ids of umsa_saver.xml
 IMAGE = [1, 2]
+# The stretched counterparts of IMAGE, for pictures with a known aspect ratio.
+IMAGE_STRETCHED = [3, 4]
 BACKG = [5, 6]
 
 SKIN_NAME = "default"

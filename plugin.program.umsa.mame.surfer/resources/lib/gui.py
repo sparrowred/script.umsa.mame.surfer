@@ -17,6 +17,7 @@ from emulator_launcher import PLAYTIME_MIN_SECONDS, LaunchCtx, launch_emulator
 from retroplayer_cache import RetroplayerCtx, RetroplayerWatch, run_retroplayer
 from settings_adapter import FrontendSettings
 from umsa_core import ShutdownRequested, set_log
+from umsa_core.artwork import HORIZONTAL_RATIO, VERTICAL_RATIO
 from umsa_core.browser import browser_available
 from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
@@ -76,6 +77,9 @@ from umsa_gui.constants import (
     FILTER_OPTION_NONE,
     FILTER_OPTIONS,
     GAME_LIST,
+    GAME_LIST_IMAGE_BOX,
+    GAME_LIST_IMAGE_HORI,
+    GAME_LIST_IMAGE_VERT,
     GAME_LIST_OPTIONS,
     GAME_LIST_SORT,
     LEFT_IMAGE_HORI,
@@ -116,6 +120,7 @@ from umsa_gui.request_queue import (
     REQUEST_REFRESH_TRACKS,
     RequestQueue,
 )
+from umsa_gui.snap_aspect import fit_control
 from umsa_gui.state import (
     FilterState,
     History,
@@ -405,6 +410,10 @@ class UMSA(xbmcgui.WindowXML):
             _4to3, _3to4 = self._left_image_widths
             self.getControl(LEFT_IMAGE_HORI).setWidth(int(_4to3 / aspect * 1.77)) # 4:3
             self.getControl(LEFT_IMAGE_VERT).setWidth(int(_3to4 * 1.77 / aspect)) # 3:4
+        for control_id, ratio in (
+                (GAME_LIST_IMAGE_HORI, HORIZONTAL_RATIO), (GAME_LIST_IMAGE_VERT, VERTICAL_RATIO)):
+            fit_control(self.getControl(control_id), ratio, GAME_LIST_IMAGE_BOX,
+                        self.settings.aratio, centered=True)
 
         # the saved filters come from status.db: the first onInit fills the
         # list in _init_once, a later one here

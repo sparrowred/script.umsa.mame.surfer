@@ -2,6 +2,8 @@
 <!-- Artwork viewer dialog (slides, snap compare grid): 1920x1080 coordinates.
      Window properties: grid = cell count of the shown panel (empty: slides),
      zoom = a grid picture is shown big in the slides, title = grid caption.
+     Item properties Horizontal and Vertical = a 4:3 or 3:4 snap: the layouts stretch
+     it into a box of that shape, every other picture keeps the proportions of its file.
      allowhiddenfocus lets Python focus a control before its visibility is updated. -->
 <window>
   <defaultcontrol always="true">6000</defaultcontrol>
@@ -37,6 +39,25 @@
           <aspectratio>keep</aspectratio>
           <fadetime>200</fadetime>
           <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>String.IsEmpty(ListItem.Property(Horizontal)) + String.IsEmpty(ListItem.Property(Vertical))</visible>
+        </control>
+        <control type="image">
+          <posx>293</posx>
+          <posy>0</posy>
+          <width>1333</width>
+          <height>1000</height>
+          <fadetime>200</fadetime>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Horizontal))</visible>
+        </control>
+        <control type="image">
+          <posx>585</posx>
+          <posy>0</posy>
+          <width>750</width>
+          <height>1000</height>
+          <fadetime>200</fadetime>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Vertical))</visible>
         </control>
       </itemlayout>
       <focusedlayout width="1920" height="1000">
@@ -48,6 +69,25 @@
           <aspectratio>keep</aspectratio>
           <fadetime>200</fadetime>
           <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>String.IsEmpty(ListItem.Property(Horizontal)) + String.IsEmpty(ListItem.Property(Vertical))</visible>
+        </control>
+        <control type="image">
+          <posx>293</posx>
+          <posy>0</posy>
+          <width>1333</width>
+          <height>1000</height>
+          <fadetime>200</fadetime>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Horizontal))</visible>
+        </control>
+        <control type="image">
+          <posx>585</posx>
+          <posy>0</posy>
+          <width>750</width>
+          <height>1000</height>
+          <fadetime>200</fadetime>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Vertical))</visible>
         </control>
       </focusedlayout>
     </control>
@@ -81,6 +121,23 @@
           <height>930</height>
           <aspectratio>keep</aspectratio>
           <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>String.IsEmpty(ListItem.Property(Horizontal)) + String.IsEmpty(ListItem.Property(Vertical))</visible>
+        </control>
+        <control type="image">
+          <posx>10</posx>
+          <posy>122</posy>
+          <width>940</width>
+          <height>705</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Horizontal))</visible>
+        </control>
+        <control type="image">
+          <posx>131</posx>
+          <posy>10</posy>
+          <width>698</width>
+          <height>930</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Vertical))</visible>
         </control>
         <control type="label">
           <posx>10</posx>
@@ -109,6 +166,23 @@
           <height>930</height>
           <aspectratio>keep</aspectratio>
           <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>String.IsEmpty(ListItem.Property(Horizontal)) + String.IsEmpty(ListItem.Property(Vertical))</visible>
+        </control>
+        <control type="image">
+          <posx>10</posx>
+          <posy>122</posy>
+          <width>940</width>
+          <height>705</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Horizontal))</visible>
+        </control>
+        <control type="image">
+          <posx>131</posx>
+          <posy>10</posy>
+          <width>698</width>
+          <height>930</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Vertical))</visible>
         </control>
         <control type="label">
           <posx>10</posx>
@@ -140,6 +214,23 @@
           <height>430</height>
           <aspectratio>keep</aspectratio>
           <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>String.IsEmpty(ListItem.Property(Horizontal)) + String.IsEmpty(ListItem.Property(Vertical))</visible>
+        </control>
+        <control type="image">
+          <posx>193</posx>
+          <posy>10</posy>
+          <width>573</width>
+          <height>430</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Horizontal))</visible>
+        </control>
+        <control type="image">
+          <posx>319</posx>
+          <posy>10</posy>
+          <width>322</width>
+          <height>430</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Vertical))</visible>
         </control>
         <control type="label">
           <posx>10</posx>
@@ -168,6 +259,23 @@
           <height>430</height>
           <aspectratio>keep</aspectratio>
           <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>String.IsEmpty(ListItem.Property(Horizontal)) + String.IsEmpty(ListItem.Property(Vertical))</visible>
+        </control>
+        <control type="image">
+          <posx>193</posx>
+          <posy>10</posy>
+          <width>573</width>
+          <height>430</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Horizontal))</visible>
+        </control>
+        <control type="image">
+          <posx>319</posx>
+          <posy>10</posy>
+          <width>322</width>
+          <height>430</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Vertical))</visible>
         </control>
         <control type="label">
           <posx>10</posx>
@@ -199,6 +307,23 @@
           <height>263</height>
           <aspectratio>keep</aspectratio>
           <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>String.IsEmpty(ListItem.Property(Horizontal)) + String.IsEmpty(ListItem.Property(Vertical))</visible>
+        </control>
+        <control type="image">
+          <posx>144</posx>
+          <posy>10</posy>
+          <width>351</width>
+          <height>263</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Horizontal))</visible>
+        </control>
+        <control type="image">
+          <posx>221</posx>
+          <posy>10</posy>
+          <width>197</width>
+          <height>263</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Vertical))</visible>
         </control>
         <control type="label">
           <posx>10</posx>
@@ -227,6 +352,23 @@
           <height>263</height>
           <aspectratio>keep</aspectratio>
           <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>String.IsEmpty(ListItem.Property(Horizontal)) + String.IsEmpty(ListItem.Property(Vertical))</visible>
+        </control>
+        <control type="image">
+          <posx>144</posx>
+          <posy>10</posy>
+          <width>351</width>
+          <height>263</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Horizontal))</visible>
+        </control>
+        <control type="image">
+          <posx>221</posx>
+          <posy>10</posy>
+          <width>197</width>
+          <height>263</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Vertical))</visible>
         </control>
         <control type="label">
           <posx>10</posx>
@@ -258,6 +400,23 @@
           <height>180</height>
           <aspectratio>keep</aspectratio>
           <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>String.IsEmpty(ListItem.Property(Horizontal)) + String.IsEmpty(ListItem.Property(Vertical))</visible>
+        </control>
+        <control type="image">
+          <posx>120</posx>
+          <posy>10</posy>
+          <width>240</width>
+          <height>180</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Horizontal))</visible>
+        </control>
+        <control type="image">
+          <posx>172</posx>
+          <posy>10</posy>
+          <width>135</width>
+          <height>180</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Vertical))</visible>
         </control>
         <control type="label">
           <posx>10</posx>
@@ -286,6 +445,23 @@
           <height>180</height>
           <aspectratio>keep</aspectratio>
           <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>String.IsEmpty(ListItem.Property(Horizontal)) + String.IsEmpty(ListItem.Property(Vertical))</visible>
+        </control>
+        <control type="image">
+          <posx>120</posx>
+          <posy>10</posy>
+          <width>240</width>
+          <height>180</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Horizontal))</visible>
+        </control>
+        <control type="image">
+          <posx>172</posx>
+          <posy>10</posy>
+          <width>135</width>
+          <height>180</height>
+          <texture background="true">$INFO[ListItem.Icon]</texture>
+          <visible>!String.IsEmpty(ListItem.Property(Vertical))</visible>
         </control>
         <control type="label">
           <posx>10</posx>
