@@ -19,6 +19,7 @@ from typing import Any, Callable
 from zipfile import BadZipFile, ZipFile
 
 from umsa_core import calculate_playback_plan, parse_vgm_header
+from umsa_core.history_repository import FILTER_CATEGORY_ORDER
 from umsa_core.launch.emurun import EmuRun
 from umsa_core.launch.rom_finder import find_roms
 from umsa_core.logging import log
@@ -195,12 +196,18 @@ def _plan_of(value):
 
 
 def _filter_of(value):
-    """Return ``(join, where, params)`` of the ``filter`` of ``play_playlist``, ``None`` without one."""
+    """Return the selections of the ``filter`` of ``play_playlist``, ``None`` without one.
 
-    if not value:
+    Raises:
+        ValueError: It is not ``{filter category: [ids]}``.
+    """
+
+    if value is None:
         return None
-    return (tuple(value.get('join', ())), tuple(value.get('where', ())),
-            tuple(value.get('params', ())))
+    if (not isinstance(value, dict) or not set(value).issubset(FILTER_CATEGORY_ORDER)
+            or not all(isinstance(ids, (list, tuple)) for ids in value.values())):
+        raise ValueError("the filter holds no selections of filter categories")
+    return {category: [str(entry) for entry in ids] for category, ids in value.items()}
 
 
 class MusicController:
@@ -260,7 +267,7 @@ class MusicController:
         self._find_vgm_archive = find_vgm_archive or self._vgm_archive
         self._playlist = MusicPlaylist(
             self.settings, vgm, self._find_vgm_archive, lambda: session, archive_cache, wait,
-            rar_reader, lambda: None, self._show_info, self._hide_info, self._on_notice,
+            rar_reader, self._show_info, self._hide_info, self._on_notice,
             self._on_error, sid_playable or (lambda: bool(self.settings.sidplay_exe)),
             spc_playable=spc_playable or (lambda: bool(self.settings.spcplay_exe)),
             vgm_addon=vgm_addon, spc_direct_rsn=spc_direct_rsn, spawn=spawn)
@@ -394,14 +401,15 @@ class MusicController:
     def _play_playlist(self, data):
         """``play_playlist {kinds, jingles, favorites, filter?}``."""
 
+        # unusable data must not cancel a title that is just starting
+        kinds, set_filter = tuple(data['kinds']), _filter_of(data.get('filter'))
         if self._refuse_start(MUSIC_COMMAND_PLAY_PLAYLIST) or self._album_plays():
             return False
         with self._lock:
             self._tunes_token += 1
         return self._playlist.start_playlist(
-            tuple(data['kinds']), include_jingles=bool(data.get('jingles')),
-            favorites_only=bool(data.get('favorites')),
-            set_filter=_filter_of(data.get('filter')))
+            kinds, include_jingles=bool(data.get('jingles')),
+            favorites_only=bool(data.get('favorites')), set_filter=set_filter)
 
     def _start_random(self, data):
         """``start_random``: the last playlist again, without one every playable kind."""

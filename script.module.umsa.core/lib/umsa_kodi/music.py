@@ -44,8 +44,8 @@ def play_playlist(kinds, jingles: bool = False, favorites: bool = False,
                   music_filter: dict | None = None) -> bool:
     """Ask the music service for the shuffled playlist of ``kinds``.
 
-    ``music_filter`` (``join``, ``where``, ``params`` of the game list filter)
-    limits the SIDs and SPC sets; ``None`` plays all.
+    ``music_filter`` (selections of the game list filter, category name ->
+    active ids) limits the SIDs and SPC sets; ``None`` plays all.
     """
 
     data = {'kinds': list(kinds), 'jingles': bool(jingles), 'favorites': bool(favorites)}

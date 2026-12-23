@@ -140,7 +140,7 @@ class MusicPlaylist:
 
     def __init__(  # noqa: PLR0913 - one parameter per collaborator
             self, settings, vgm, find_vgm_archive, session, archive_cache, wait,
-            rar_reader, set_filter, show_info, hide_info, notice, error, sid_playable,
+            rar_reader, show_info, hide_info, notice, error, sid_playable,
             spc_playable=None, vgm_addon=None, spc_direct_rsn=None, spawn=None):
         """Build the playlist; nothing is read until it starts.
 
@@ -158,9 +158,6 @@ class MusicPlaylist:
                 ``ArchiveCache``; the caller replaces it on a settings change.
             wait: The abort-aware ``wait(ms)`` of long unpacks.
             rar_reader: The ``RarReader`` of the SPC sets, ``None`` without one.
-            set_filter: ``set_filter()`` returns ``(join, where, params)`` of the
-                active game filter, ``None`` when no filter applies; a filter
-                given to :meth:`start_playlist` takes its place.
             sid_playable: ``sid_playable()`` says whether a SID player exists.
             spc_playable: ``spc_playable()`` says whether an SPC player exists.
             vgm_addon: ``vgm_addon()`` says whether the GME add-on plays the
@@ -178,7 +175,6 @@ class MusicPlaylist:
         self._archive_cache = archive_cache
         self._wait = wait
         self._rar_reader = rar_reader
-        self._set_filter = set_filter
         self._show_info = show_info
         self._hide_info = hide_info
         self._notice = notice
@@ -234,9 +230,9 @@ class MusicPlaylist:
                        set_filter=None):
         """Start a shuffled batch of random titles from the selected formats.
 
-        ``set_filter`` is ``(join, where, params)`` of a game filter that
-        limits the SID and SPC pools of this playlist; ``None`` asks the
-        ``set_filter()`` callable of the constructor.
+        ``set_filter`` are the selections of a game list filter
+        (``Gamelist.filter_lists``) that limits the SID and SPC pools of this
+        playlist; ``None`` = no limit.
         """
 
         selected = tuple(dict.fromkeys(kinds))
@@ -477,7 +473,7 @@ class MusicPlaylist:
         return RandomTuneSource(candidates, open_file, choose_tune=choose_tune)
 
     def _pool_candidates(self, kind):
-        """Return a batch of ``(row, None)`` of the SIDs or SPC sets the default filter lets through."""
+        """Return a batch of ``(row, None)`` of the SIDs or SPC sets the filter lets through."""
 
         if kind not in self._set_ids:
             self._set_ids[kind] = self._filtered_set_ids(kind)
@@ -493,12 +489,10 @@ class MusicPlaylist:
         An empty result means no restriction: the pool falls back to every set.
         """
 
-        active = self._start_filter if self._start_filter is not None else self._set_filter()
-        if active is None:
+        if self._start_filter is None:
             return set()
-        join, where, params = active
         set_ids = spc_set_ids if kind == KIND_SPC else sid_set_ids
-        ids = set_ids(self._settings.settings_folder, join, where, params)
+        ids = set_ids(self._settings.settings_folder, self._start_filter)
         if not ids:
             log(f"UMSA music: random {kind}: the filter leaves none, using all", level='info')
         return ids

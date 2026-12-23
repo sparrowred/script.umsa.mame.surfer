@@ -75,7 +75,7 @@ def run_music_player(settings, wait: Callable[[int], bool], *, dialog=None, play
         dialog: ``xbmcgui.Dialog``; a new one without.
         player: ``xbmc.Player`` that stops a video first; a new one without.
         players: ``KodiMusicPlayers``; new ones for ``settings`` without.
-        music_filter: The game list filter of ``play_playlist``.
+        music_filter: The filter selections of ``play_playlist``.
         on_video_stopped: Called after a running video was stopped.
         background: Start a playlist that waits for the old music in a daemon
             thread; a Kodi callback must not wait. A script waits itself, a

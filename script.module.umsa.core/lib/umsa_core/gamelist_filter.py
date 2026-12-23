@@ -136,21 +136,19 @@ def _category_condition(cursor, column, table, active_ids):
     return f"{column} NOT IN ({_placeholders(inactive)})", inactive
 
 
-def define_filter(connection: sqlite3.Connection, filter_lists: dict | None):
-    """Build the filter clauses for ``filter_lists``.
+def filter_conditions(connection: sqlite3.Connection, filter_lists: dict | None):
+    """Return ``(conditions, params)`` on the columns of ``sets`` for ``filter_lists``.
 
     ``filter_lists`` maps a public category name to its active ids: only
     sets whose entry is active pass, an empty list lets nothing of that
     category pass. A category missing from the dict (or ``None`` for the
-    whole filter) is not filtered. Returns ``(state, display_string)``:
-    ``state`` carries the ``filter_where``/``filter_where_params`` clauses
-    on the columns of ``sets`` (``filter_join`` stays empty),
-    ``display_string`` the ``"count (percent%)"`` label.
+    whole filter) is not filtered. No value of ``filter_lists`` becomes
+    statement text.
     """
 
     filter_lists = filter_lists or {}
-    filter_where = []
-    filter_where_params = []
+    conditions: list = []
+    params: list = []
     cursor = connection.cursor()
     try:
         for categories, column, table in _FILTER_COLUMNS:
@@ -160,11 +158,28 @@ def define_filter(connection: sqlite3.Connection, filter_lists: dict | None):
                       for entry_id in (filter_lists.get(category) or [])]
             condition = _category_condition(cursor, column, table, active)
             if condition is None:
-                log(f"UMSA database: define_filter: all of {table} active, no condition",
+                log(f"UMSA database: filter_conditions: all of {table} active, no condition",
                     level='debug')
                 continue
-            filter_where.append(condition[0])
-            filter_where_params.extend(condition[1])
+            conditions.append(condition[0])
+            params.extend(condition[1])
+    finally:
+        cursor.close()
+    return conditions, params
+
+
+def define_filter(connection: sqlite3.Connection, filter_lists: dict | None):
+    """Build the filter clauses for ``filter_lists`` and count what passes.
+
+    Returns ``(state, display_string)``: ``state`` carries the clauses of
+    :func:`filter_conditions` as ``filter_where``/``filter_where_params``
+    (``filter_join`` stays empty), ``display_string`` the
+    ``"count (percent%)"`` label.
+    """
+
+    filter_where, filter_where_params = filter_conditions(connection, filter_lists)
+    cursor = connection.cursor()
+    try:
         cursor.execute("SELECT COUNT (software.id) FROM software")
         all_count = _fetch_scalar(cursor)
         if NOTHING_PASSES in filter_where:
@@ -673,8 +688,9 @@ class Gamelist:
     Attributes:
         use_filter: Whether the active filter is applied.
         order: ``name``, ``year`` or ``publisher``.
-        filter_join: Clauses of the active filter (with ``filter_where`` and
-            ``filter_where_params``), see :meth:`define_filter`.
+        filter_lists: Selections of the active filter, see :meth:`define_filter`.
+        filter_join: Its clauses (with ``filter_where`` and
+            ``filter_where_params``), for queries inside Core only.
         join: Selector of the last list (with ``where`` and
             ``where_params``), set by the ``get_by_*`` family and reused for
             its Prev/Next pages.
@@ -688,6 +704,7 @@ class Gamelist:
         self.join = ''
         self.where = ''
         self.where_params = []
+        self.filter_lists = {}
         self.filter_join = []
         self.filter_where = []
         self.filter_where_params = []
@@ -722,9 +739,15 @@ class Gamelist:
         self.order = order
 
     def define_filter(self, filter_lists):
-        """Make ``filter_lists`` the active filter and return its count label."""
+        """Make ``filter_lists`` the active filter and return its count label.
+
+        Keeps a copy, so a later change of the lists does not count before
+        the next call. After an error the previous filter stays active.
+        """
 
         state, display = define_filter(self._get_connection(), filter_lists)
+        self.filter_lists = {
+            category: list(ids or ()) for category, ids in (filter_lists or {}).items()}
         self.filter_join = list(state.filter_join)
         self.filter_where = list(state.filter_where)
         self.filter_where_params = list(state.filter_where_params)

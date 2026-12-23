@@ -85,10 +85,13 @@ class DBMod:
 
         The status.db connection is left untouched. Any previous umsa.db
         connection is closed first so it can never be silently overwritten.
-        No artwork/DAT data is copied into umsa.db.
+        No artwork/DAT data is copied into umsa.db. The active filter is built
+        again from its selections: entries the new umsa.db added are inactive.
 
         If opening or attaching fails, every cleanup step is attempted
-        independently and logged; the original exception is re-raised.
+        independently and logged; the original exception is re-raised. An
+        error while the filter is built propagates too, the new connection
+        and the previous filter stay.
         """
 
         self.close_umsa_db()
@@ -134,6 +137,8 @@ class DBMod:
                     log(f"UMSA database open_db: could not close umsa "
                         f"connection during cleanup: {exc}", level='error')
             raise
+
+        self.gamelist.define_filter(self.gamelist.filter_lists)
 
     def close_umsa_db(self):
         """Close the persistent umsa.db connection, keeping status.db open.

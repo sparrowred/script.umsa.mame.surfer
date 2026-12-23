@@ -12,6 +12,7 @@ from urllib.request import pathname2url
 
 from ..dat_repository import DatRepository
 from ..data_paths import CoreDataPaths
+from ..gamelist_filter import filter_conditions
 from ..logging import log
 from ..music_lists import SPCSETS_LIST, VGMPLAY_LIST
 from ..sqlite import connect_sqlite_readonly
@@ -155,24 +156,22 @@ def random_sid_batch(db_path, limit=100, set_ids=None):
     return rows
 
 
-def sid_set_ids(db_path, filter_join=(), filter_where=(), filter_params=()):
-    """Return the ids of the sets with a GameBase64 SID that the filter clauses let through.
+def sid_set_ids(db_path, filter_lists=None):
+    """Return the ids of the sets with a GameBase64 SID that a game list filter lets through.
 
-    ``filter_join``, ``filter_where`` and ``filter_params`` are the clauses of
-    the game list filter (``Gamelist.filter_join`` ...); without conditions
-    every set with a SID is returned. A database error gives an empty set.
+    ``filter_lists`` are its selections (``Gamelist.filter_lists``); without
+    them every set with a SID is returned. A database error gives an empty set.
     """
 
     connection = _open_sid_connection(db_path, "sid_set_ids")
     if connection is None:
         return set()
-    join = " ".join(filter_join) if filter_where else ""
-    where = f" AND {' AND '.join(filter_where)}" if filter_where else ""
-    params = list(filter_params) if filter_where else []
     try:
-        statement = (f"SELECT DISTINCT art.id FROM art.art_set art "
-                     f"JOIN sets ON sets.id = art.id {join} "
-                     f"WHERE art.source = 'gb64' AND art.type = 'soundtrack' "
+        conditions, params = filter_conditions(connection, filter_lists)
+        where = "".join(f" AND {condition}" for condition in conditions)
+        statement = ("SELECT DISTINCT art.id FROM art.art_set art "
+                     "JOIN sets ON sets.id = art.id "
+                     "WHERE art.source = 'gb64' AND art.type = 'soundtrack' "
                      f"AND art.extension = 'sid'{where}")
         return {row[0] for row in connection.execute(statement, params)}
     except sqlite3.Error as error:
@@ -217,13 +216,11 @@ def random_spc_batch(db_path, limit=100, set_ids=None):
     return rows
 
 
-def spc_set_ids(db_path, filter_join=(), filter_where=(), filter_params=()):
-    """Return the ids of the SPC sets that the filter clauses let through.
+def spc_set_ids(db_path, filter_lists=None):
+    """Return the ids of the SPC sets that a game list filter lets through.
 
-    ``filter_join``, ``filter_where`` and ``filter_params`` are the clauses of
-    the game list filter (``Gamelist.filter_join`` ...); without conditions
-    every SPC set is returned. The list is selected by a subquery, because
-    the filter may join ``swl`` itself. A database error gives an empty set.
+    ``filter_lists`` are its selections (``Gamelist.filter_lists``); without
+    them every SPC set is returned. A database error gives an empty set.
     """
 
     db_paths = CoreDataPaths(os.path.abspath(db_path))
@@ -232,13 +229,12 @@ def spc_set_ids(db_path, filter_join=(), filter_where=(), filter_params=()):
     except sqlite3.Error as error:
         log(f"UMSA database spc_set_ids: open failed: {error}", level='warning')
         return set()
-    join = " ".join(filter_join) if filter_where else ""
-    where = f" AND {' AND '.join(filter_where)}" if filter_where else ""
-    params = [SPCSETS_LIST] + (list(filter_params) if filter_where else [])
     try:
-        statement = (f"SELECT DISTINCT sets.id FROM sets {join} "
+        conditions, params = filter_conditions(connection, filter_lists)
+        where = "".join(f" AND {condition}" for condition in conditions)
+        statement = ("SELECT sets.id FROM sets "
                      f"WHERE sets.swllink_id IN (SELECT id FROM swl WHERE name = ?){where}")
-        return {row[0] for row in connection.execute(statement, params)}
+        return {row[0] for row in connection.execute(statement, [SPCSETS_LIST, *params])}
     except sqlite3.Error as error:
         log(f"UMSA database spc_set_ids: read failed: {error}", level='warning')
         return set()

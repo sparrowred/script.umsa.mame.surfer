@@ -30,6 +30,7 @@ _SQUASHED_NAME = (
     "replace(replace(replace(replace(replace(lower(sets.gamename), "
     "' ', ''), '-', ''), ':', ''), '.', ''), '''', '')")
 _CANDIDATE_COLUMNS = "sets.id, sets.gamename, sets.softwarelink_id, sets.cloneof_id"
+_SWL_CONDITION = "sets.swllink_id IN (SELECT id FROM swl WHERE name = ?)"
 
 
 @dataclass
@@ -140,11 +141,13 @@ class SoftwareSearch:
         self._vocabulary_connection = None
 
     def search(self, term, filter_join=(), filter_where=(),
-               filter_where_params=(), fuzzy_in_filter=False) -> SearchResult:
+               filter_where_params=(), fuzzy_in_filter=False,
+               swl_name=None) -> SearchResult:
         """Search software whose set names contain every word of ``term``.
 
         ``filter_*`` are the trusted clauses of the active filter (empty: no
-        filter). Candidates are grouped by software and cut to
+        filter), only for callers inside Core; ``swl_name`` limits the sets to
+        one software list. Candidates are grouped by software and cut to
         ``MAX_RESULTS``. When every hit is outside the filter the result is
         empty, unless ``fuzzy_in_filter`` lets the fuzzy search run inside
         the filter.
@@ -155,6 +158,9 @@ class SoftwareSearch:
             return SearchResult([], 0)
         start = time.time()
         connection = self._get_connection()
+        if swl_name is not None:
+            filter_where = (*filter_where, _SWL_CONDITION)
+            filter_where_params = (*filter_where_params, swl_name)
         filter_sql = _filter_sql(filter_join, filter_where)
         filter_params = list(filter_where_params) if filter_sql else []
         variants = [_base_variants(word) for word in words]

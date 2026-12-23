@@ -38,12 +38,11 @@ def any_kind_playable(settings):
 
 
 def filter_of(gamelist):
-    """Return the ``music_filter`` of the playlist for the game list filter, ``None`` when it is off."""
+    """Return the selections of the game list filter for a playlist, ``None`` when it is off."""
 
-    if gamelist is None or not (gamelist.use_filter and gamelist.filter_where):
+    if gamelist is None or not gamelist.use_filter:
         return None
-    return {'join': list(gamelist.filter_join), 'where': list(gamelist.filter_where),
-            'params': list(gamelist.filter_where_params)}
+    return gamelist.filter_lists or None
 
 
 def start_random():
