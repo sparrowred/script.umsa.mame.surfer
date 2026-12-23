@@ -95,6 +95,30 @@ def parse_results(html: str, limit: int = 20) -> list[YoutubeHit]:
         return []
 
 
+def parse_stored(text: str | None) -> list[tuple[str, str]]:
+    """Return the ``(video id, label)`` pairs of a stored list ``[["<id>", "<label>"], ...]``.
+
+    Text that is no such list gives ``[]`` and an entry that is no pair of
+    strings is left out, both with one warning.
+    """
+
+    if not text:
+        return []
+    try:
+        rows = json.loads(text)
+    except ValueError:
+        rows = None
+    if not isinstance(rows, list):
+        log("UMSA youtube: stored list is unreadable", level="warning")
+        return []
+    hits = [(row[0], row[1]) for row in rows
+            if isinstance(row, list) and len(row) == 2 and all(isinstance(part, str) for part in row)]
+    if len(hits) < len(rows):
+        log(f"UMSA youtube: stored list has {len(rows) - len(hits)} unreadable entries",
+            level="warning")
+    return hits
+
+
 def _log_missing_data(html: str) -> None:
     """Log why a page without ``ytInitialData`` gave no result."""
 

@@ -173,7 +173,7 @@ def select_software(ctx, software_id, set_id=None):
     else:
         details = ctx.services.ggdb.software.get_all_for_software(
             software_id, set_id=set_id)
-    all_info, pos_machine, pos_set, ctx.software.all_dat, ctx.software.all_art = details
+    all_info, pos_machine, pos_set, all_dat, all_art = details
 
     if not all_info:
         xbmc.log(f"UMSA gui: select_software: ERROR: software id={software_id}", xbmc.LOGERROR)
@@ -182,6 +182,7 @@ def select_software(ctx, software_id, set_id=None):
             xbmcgui.NOTIFICATION_ERROR, 4000)
         return False
 
+    ctx.software.all_dat, ctx.software.all_art = all_dat, all_art
     # the software will be shown: its old text, pictures and machines go at once
     for control_id in (TEXTLIST, IMAGE_BIG_LIST, IMAGE_LIST, SYSTEM_WRAPLIST):
         ctx.view.getControl(control_id).reset()
@@ -518,8 +519,7 @@ def software_move(ctx, direction):
     nav_start = max(0, len(ctx.history.last) - 10)
 
     if direction == 'left' and ctx.history.lastptr > nav_start:
-        ctx.history.lastptr -= 1
-        select_software(ctx, ctx.history.last[ctx.history.lastptr])
+        _show_entry(ctx, ctx.history.last, ctx.history.lastptr - 1)
         return
     if direction == 'right':
         if ctx.history.lastptr + 1 >= len(ctx.history.last):
@@ -535,8 +535,7 @@ def software_move(ctx, direction):
                 return
             remember_and_select(ctx, software_id)
         else:
-            ctx.history.lastptr += 1
-            select_software(ctx, ctx.history.last[ctx.history.lastptr])
+            _show_entry(ctx, ctx.history.last, ctx.history.lastptr + 1)
 
 
 def open_software(ctx, software_id):
@@ -544,6 +543,44 @@ def open_software(ctx, software_id):
 
     xbmc.log(f"UMSA gui: open software from handoff: id = {software_id}")
     remember_and_select(ctx, software_id)
+
+
+def load_history(ctx):
+    """Read the stored history and point to the software shown when the frontend closed.
+
+    Software without a set in umsa.db (gone with an update) is left out,
+    unless umsa.db holds no software at all; when the shown one is gone, the
+    pointer is on the next entry. A history of fewer than ten entries is
+    filled with random software. Without a valid stored position the pointer
+    is on the newest entry.
+    """
+
+    ggdb = ctx.services.ggdb
+    stored = ggdb.history.load_lastgames()
+    position = ggdb.history.load_lastgames_position()
+    if position is not None and not 0 <= position < len(stored):
+        position = None
+
+    last = stored
+    if ggdb.games.has_software():
+        existing = ggdb.games.get_existing_software_ids(stored)
+        last = [software_id for software_id in stored if software_id in existing]
+        if len(last) < len(stored):
+            xbmc.log("UMSA gui: history: no longer in umsa.db: "
+                     f"{[entry for entry in stored if entry not in existing]}", xbmc.LOGINFO)
+            if position is not None:
+                position = sum(entry in existing for entry in stored[:position])
+
+    while len(last) < 10:
+        software_id = ggdb.gamelist.get_random_id()
+        if software_id is None:
+            # empty database: nothing to fill in
+            break
+        last.append(software_id)
+
+    newest = len(last) - 1
+    ctx.history.last = last
+    ctx.history.lastptr = newest if position is None else min(position, newest)
 
 
 def save_lastgames(ctx):
@@ -567,6 +604,34 @@ def _select(ctx, software_id, set_id):
     if set_id is None:
         return select_software(ctx, software_id)
     return select_software(ctx, software_id, set_id)
+
+
+def _show_entry(ctx, entries, position, set_id=None):
+    """Make ``entries`` the history and show the software at ``position``.
+
+    The pointer moves first, the menu is built from it. It goes back when the
+    software is not shown: after an exception with the old entries, else (no
+    set in umsa.db) without the entry at ``position``.
+
+    Returns:
+        Like :func:`select_software`.
+    """
+
+    history = ctx.history
+    old_entries, old_position = history.last, history.lastptr
+    software_id = entries[position]
+    history.last, history.lastptr = entries, position
+    try:
+        shown = _select(ctx, software_id, set_id)
+    except Exception:
+        # an error after its text is on the screen: the menu belongs to it
+        if str(ctx.software.software_id) != str(software_id):
+            history.last, history.lastptr = old_entries, old_position
+        raise
+    if not shown:
+        del entries[position]
+        history.lastptr = old_position - 1 if position < old_position else old_position
+    return shown
 
 
 def restore_software(ctx, refresh_text=False):
@@ -613,13 +678,14 @@ def restore_software(ctx, refresh_text=False):
 def remember_and_select(ctx, software_id, set_id=None):
     """Insert a display event, select it, and persist only on success.
 
-    A failed display (empty `select_software`) must not leave a phantom
-    entry: the in-memory insert is rolled back and nothing is persisted.
+    A failed display must not leave a phantom entry: the in-memory insert is
+    rolled back and nothing is persisted (:func:`_show_entry`).
 
     ``set_id`` (search result) selects that set. A software that is shown
     already is reloaded only for another set; the history stays as it is.
     """
 
+    position = ctx.history.lastptr + 1
     # no identical entries next to each other in the history
     if ctx.history.last and 0 <= ctx.history.lastptr < len(ctx.history.last):
         if str(ctx.history.last[ctx.history.lastptr]) == str(software_id):
@@ -630,19 +696,12 @@ def remember_and_select(ctx, software_id, set_id=None):
                 return select_software(ctx, software_id, set_id)
             xbmc.log(f"UMSA gui: remember_and_select: {software_id} already shown")
             return True
-        if (ctx.history.lastptr + 1 < len(ctx.history.last)
-                and str(ctx.history.last[ctx.history.lastptr + 1]) == str(software_id)):
-            ctx.history.lastptr += 1
-            if not _select(ctx, ctx.history.last[ctx.history.lastptr], set_id):
-                ctx.history.lastptr -= 1
-                return False
-            return True
+        if (position < len(ctx.history.last)
+                and str(ctx.history.last[position]) == str(software_id)):
+            return _show_entry(ctx, ctx.history.last, position, set_id)
 
-    ctx.history.lastptr += 1
-    ctx.history.last.insert(ctx.history.lastptr, software_id)
-    if not _select(ctx, software_id, set_id):
-        del ctx.history.last[ctx.history.lastptr]
-        ctx.history.lastptr -= 1
+    entries = [*ctx.history.last[:position], software_id, *ctx.history.last[position:]]
+    if not _show_entry(ctx, entries, position, set_id):
         return False
     # Cap in-memory history at 100 entries to match persistent storage limit.
     # Only applied after successful selection; failed selection fully rolls back.

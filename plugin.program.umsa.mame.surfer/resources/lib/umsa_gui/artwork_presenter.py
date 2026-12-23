@@ -4,7 +4,6 @@ The module resolves the artwork of the selected software (Core helpers do the
 path resolution) and fills the skin controls that show it.
 """
 
-import re
 import traceback
 from dataclasses import dataclass
 from typing import Callable
@@ -140,27 +139,14 @@ def displayed_dat(set_dat):
     return shown
 
 
-def create_gui_element_from_snap(set_info, image, art_type='unset'):
-    """Return a Kodi list item for a snapshot."""
-
-    if image:
-        # Windows paths use "\", artwork URLs and POSIX paths "/".
-        parts = re.split(r'[\\/]', image)
-        dir_split = parts[:-1]
-        if len(dir_split) < 2:
-            art = art_type
-        else:
-            art = dir_split[-2]
-            if art == set_info['swl_name']:
-                art = parts[-1][:-4]
-    else:
-        art = art_type
+def create_gui_element_from_snap(set_info, image, art_type):
+    """Return a Kodi list item for a left picture; ``art_type`` leads its label."""
 
     list_item = xbmcgui.ListItem(offscreen=True)
     label = swl_label(set_info)
-    list_item.setLabel(f"{art}: {set_info['detail']} ({label})")
+    list_item.setLabel(f"{art_type}: {set_info['detail']} ({label})")
     list_item.setArt({'icon': image})
-    list_item.setProperty('detail', f"{art}: {label} {set_info['detail']}")
+    list_item.setProperty('detail', f"{art_type}: {label} {set_info['detail']}")
     snap_aspect.mark_aspect(list_item, set_info)
     return list_item
 
@@ -188,7 +174,7 @@ def search_snaps(ctx, set_info):
     """Return list items for the files of the set in the MAME snapshot folder."""
 
     return [
-        create_gui_element_from_snap(set_info, snap_path)
+        create_gui_element_from_snap(set_info, snap_path, tr(S.OWN_SNAP))
         for snap_path in find_local_snapshots(
             ctx.services.emulation.snapshot_directory, set_info)
     ]
@@ -245,7 +231,7 @@ def create_artworklist(ctx):
                 elif art_category == 'left':
                     set_info['left_art'].append((art['type'], filename))
                     set_info['left_pics'].append(
-                        create_gui_element_from_snap(set_info, filename, art)
+                        create_gui_element_from_snap(set_info, filename, art['type'])
                     )
                 elif art_category in MEDIA_CATEGORIES:
                     set_info['media'].append(art)

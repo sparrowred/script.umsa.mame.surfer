@@ -810,15 +810,7 @@ msgid "Nothing to migrate."
 msgstr ""
 
 msgctxt "#32555"
-msgid "Import failed: {0}. Retry it in the UMSA Core settings under Maintenance."
-msgstr ""
-
-msgctxt "#32556"
-msgid "unknown"
-msgstr ""
-
-msgctxt "#32557"
-msgid "{0} (discarded: {1})"
+msgid "Import failed - see kodi.log. Retry it in the UMSA Core settings under Maintenance."
 msgstr ""
 
 msgctxt "#32558"
@@ -1935,4 +1927,8 @@ msgstr ""
 
 msgctxt "#32840"
 msgid "downloading cabinet pictures..."
+msgstr ""
+
+msgctxt "#32841"
+msgid "shot"
 msgstr ""

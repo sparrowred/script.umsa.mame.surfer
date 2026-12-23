@@ -647,6 +647,8 @@ def on_listmode_action(ctx, action_id):
     """
 
     entry = ctx.view.getControl(LISTMODE_MENU).getSelectedItem()
+    if entry is None and action_id in ACTION_MOVEMENT_RIGHT + ACTION_ENTER + ACTION_CONTEXT:
+        return
     if action_id in ACTION_MOVEMENT_RIGHT + ACTION_ENTER:
         open_listmode_gamelist(ctx, int(entry.getLabel2()))
     elif action_id in ACTION_MOVEMENT_LEFT:

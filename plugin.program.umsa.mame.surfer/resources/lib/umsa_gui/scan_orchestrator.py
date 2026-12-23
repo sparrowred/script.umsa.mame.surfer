@@ -65,10 +65,8 @@ class ScanCtx:
         core_data_paths: Data paths of the Core add-on (``CoreDataPaths``).
     """
 
-    view: object = None
     services: object = None
     settings: object = None
-    listing: object = None
     start_scan: object = None
     refuse_while_scanning: object = None
     core_data_paths: object = None
@@ -263,8 +261,6 @@ def update(ctx, what, core_data_paths):
         return True
 
     elif what in ('dat', 'exo', 'gb64', 'art'):
-        ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
-
         titles = {
             'dat': S.SCAN_TITLE_DATS,
             'exo': S.SCAN_TITLE_EXODOS,

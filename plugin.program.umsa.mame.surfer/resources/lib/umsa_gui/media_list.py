@@ -8,12 +8,11 @@ import os
 import sqlite3
 import traceback
 from dataclasses import dataclass
-from json import loads
 from random import choice
 
 import xbmc
 import xbmcgui
-from umsa_core import ShutdownRequested, browser
+from umsa_core import ShutdownRequested, browser, youtube_scrape
 from umsa_core.artwork import categorize_art_type, local_media_path
 from umsa_core.background_call import CallCancelled
 from umsa_core.dat_parser import find_recommended
@@ -377,15 +376,14 @@ def choose_media(ctx):
     media = ctx.services.ggdb.status.get_further_media(ctx.software.actset['id'])
     if optional_plugins.youtube_mode() is optional_plugins.YOUTUBE_NONE:
         yt_list = []
-    elif media and media['youtube']:
-        yt_list = [{'name': _heading_label(S.MEDIA_YOUTUBE), 'id': YOUTUBE_SEARCH_ID,
-                    'year': '', 'maker': ''}]
-        for i in loads(media['youtube']):
-            yt_list.append(
-                {'name': i[1], 'id': f"yt::{i[0]}", 'year': '', 'maker': ''})
     else:
-        yt_list = [{'name': _heading_label(S.MEDIA_YOUTUBE_SEARCH),
-                    'id': YOUTUBE_SEARCH_ID, 'year': '', 'maker': ''}]
+        hits = youtube_scrape.parse_stored(media['youtube'] if media else None)
+        heading = S.MEDIA_YOUTUBE if hits else S.MEDIA_YOUTUBE_SEARCH
+        yt_list = [{'name': _heading_label(heading), 'id': YOUTUBE_SEARCH_ID,
+                    'year': '', 'maker': ''}]
+        for video_id, title in hits:
+            yt_list.append(
+                {'name': title, 'id': f"yt::{video_id}", 'year': '', 'maker': ''})
 
     exodos_video = _exodos_youtube_entry(ctx)
     if exodos_video and yt_list:

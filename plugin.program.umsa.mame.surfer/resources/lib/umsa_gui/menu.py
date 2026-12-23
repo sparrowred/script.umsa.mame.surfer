@@ -229,10 +229,14 @@ def on_main_menu_action(ctx, action_id):
 
     if action_id in ACTION_MOVEMENT_LEFT:
         _close(ctx)
-    elif action_id in ACTION_MOVEMENT_RIGHT + ACTION_ENTER:
-        _open_entry(ctx, _selected_entry(ctx))
+        return
+    entry = _selected_entry(ctx)
+    if entry is None:
+        return
+    if action_id in ACTION_MOVEMENT_RIGHT + ACTION_ENTER:
+        _open_entry(ctx, entry)
     elif action_id in ACTION_CONTEXT:
-        _entry_shortcut(ctx, _selected_entry(ctx))
+        _entry_shortcut(ctx, entry)
 
 
 # (heading, lines) of the help text, as string ids
@@ -266,7 +270,10 @@ def show_help(ctx):
 
 
 def _selected_entry(ctx):
-    return int(ctx.view.getControl(MAIN_MENU).getSelectedItem().getLabel2())
+    """Return the menu code of the selected entry, ``None`` without one."""
+
+    item = ctx.view.getControl(MAIN_MENU).getSelectedItem()
+    return None if item is None else int(item.getLabel2())
 
 
 def _video_is_playing(ctx):

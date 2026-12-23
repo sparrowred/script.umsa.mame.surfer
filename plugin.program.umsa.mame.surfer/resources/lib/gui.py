@@ -516,20 +516,7 @@ class UMSA(xbmcgui.WindowXML):
         filter_ui.remember_saved(self.ctx.filter_ui)
         filter_ui.refresh_category_list(self.ctx.filter_ui)
 
-        self.history.last = self.services.ggdb.history.load_lastgames()
-        # fill with random software if not 10
-        while len(self.history.last) < 10:
-            software_id = self.services.ggdb.gamelist.get_random_id()
-            if software_id is None:
-                # empty database: nothing to fill in
-                break
-            self.history.last.append(software_id)
-        # the software shown when the frontend closed, else the newest one
-        position = self.services.ggdb.history.load_lastgames_position()
-        if position is not None and 0 <= position < len(self.history.last):
-            self.history.lastptr = position
-        else:
-            self.history.lastptr = len(self.history.last) - 1
+        software_selector.load_history(self.ctx.software_selector)
         return True
 
     @_window_handler
@@ -571,6 +558,8 @@ class UMSA(xbmcgui.WindowXML):
             return
 
         selected = self.getControl(control_id).getSelectedItem()
+        if selected is None:
+            return
         # option lists carry their key in label2
         item = selected.getLabel2()
         if control_id == TEXTLIST:
@@ -814,8 +803,10 @@ class UMSA(xbmcgui.WindowXML):
         return True
 
     def _start_scan(self, what):
-        """Run ``update(what)`` in the scan thread."""
+        """Run ``update(what)`` in the scan thread; the focus returns to the main control."""
 
+        # only the window thread moves the focus
+        self.setFocus(self.getControl(self.listing.main_focus))
         self._scan_ended = False
         self.scan_thread = Thread(target=self._run_scan, args=(what,))
         self.scan_thread.start()

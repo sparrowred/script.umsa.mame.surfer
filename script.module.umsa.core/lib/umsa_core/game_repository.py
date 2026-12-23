@@ -265,6 +265,25 @@ class GameRepository:
         finally:
             cursor.close()
 
+    def get_existing_software_ids(self, software_ids) -> set:
+        """Return the requested software ids that have a set in ``umsa.db``."""
+
+        ids = list(software_ids)
+        existing: set[int] = set()
+        cursor = self._conn.cursor()
+        try:
+            for start in range(0, len(ids), _IN_BLOCK):
+                block = ids[start:start + _IN_BLOCK]
+                placeholders = ",".join(["?"] * len(block))
+                cursor.execute(
+                    "SELECT DISTINCT softwarelink_id FROM sets "
+                    f"WHERE softwarelink_id IN ({placeholders})", block
+                )
+                existing.update(row[0] for row in cursor.fetchall())
+            return existing
+        finally:
+            cursor.close()
+
     def get_set_ids_for_software(self, software_id) -> list:
         """Return all set ids belonging to a software id, in row order."""
         cursor = self._conn.cursor()

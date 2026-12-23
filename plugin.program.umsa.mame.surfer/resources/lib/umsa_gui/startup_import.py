@@ -5,6 +5,7 @@ only drives the import/cleanup and the user notification.
 """
 
 import os
+import traceback
 from dataclasses import dataclass
 
 import xbmc
@@ -40,7 +41,8 @@ def run_startup_import(ctx):
     try:
         result = ctx.services.ggdb.run_legacy_import()
     except Exception as exc:  # noqa: BLE001 - reported to the user
-        xbmc.log(f"UMSA gui: legacy import failed: {exc}", xbmc.LOGERROR)
+        xbmc.log(f"UMSA gui: legacy import failed: {exc}\n{traceback.format_exc()}",
+                 xbmc.LOGERROR)
         ctx.services.dialog.notification(
             tr(S.IMPORT_TITLE), tr(S.IMPORT_FAILED_RETRY),
             xbmcgui.NOTIFICATION_ERROR, 5000, False)
@@ -70,12 +72,10 @@ def run_startup_import(ctx):
             xbmcgui.NOTIFICATION_WARNING, 6000, False)
 
     if result.status == 'failed':
-        detail = result.error or tr(S.IMPORT_UNKNOWN_ERROR)
-        if result.discarded:
-            detail = tr(
-                S.IMPORT_ERROR_DISCARDED, detail, ', '.join(result.discarded))
+        xbmc.log(f"UMSA gui: legacy import failed: {result.error}, "
+                 f"discarded: {result.discarded}", xbmc.LOGERROR)
         ctx.services.dialog.notification(
-            tr(S.IMPORT_TITLE), tr(S.IMPORT_FAILED, detail),
+            tr(S.IMPORT_TITLE), tr(S.IMPORT_FAILED),
             xbmcgui.NOTIFICATION_ERROR, 7000, False)
     if result.pending_cleanup:
         names = ', '.join(

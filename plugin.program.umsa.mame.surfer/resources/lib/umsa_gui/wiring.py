@@ -114,9 +114,8 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     filter_ctx = FilterCtx(
         view=view, services=services, filters=filters, listing=listing)
     scan = ScanCtx(
-        view=view, services=services, settings=settings, listing=listing,
-        start_scan=start_scan, refuse_while_scanning=refuse_while_scanning,
-        core_data_paths=core_data_paths)
+        services=services, settings=settings, start_scan=start_scan,
+        refuse_while_scanning=refuse_while_scanning, core_data_paths=core_data_paths)
     # the menu opens the lists and dialogs of the other modules
     menu.filter_ui = filter_ctx
     menu.gamelist = gamelist
