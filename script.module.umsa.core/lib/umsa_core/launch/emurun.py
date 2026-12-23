@@ -27,6 +27,8 @@ class EmuRun:
         set_clone: Set name of the parent of a clone, else ``None``.
         disks: ``{'disk': name}`` of every CHD of a software-list set, read from
             its hash file; empty without one.
+        disc: Name of the CHD the user chose from ``disks``; empty without a
+            choice.
         hash_paths: Directories of the MAME software-list XML files (``hashpath``
             of mame.ini); filled before a ROM zip is extracted.
         zips: Found ROM zips; after a ROM cache copy the cached paths.
@@ -66,6 +68,7 @@ class EmuRun:
     publisher: str | None = None
     set_clone: str | None = None
     disks: list = field(default_factory=list)
+    disc: str = ''
     hash_paths: list = field(default_factory=list)
     zips: list = field(default_factory=list)
     chds: list = field(default_factory=list)

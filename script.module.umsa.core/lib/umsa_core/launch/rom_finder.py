@@ -48,22 +48,57 @@ KEEP_EXTENSIONS = {
 }
 
 
+def _software_chds(emurun, rom_paths):
+    """Return the CHDs of a software-list set disc by disc, the chosen disc first.
+
+    A disc is looked for in every rompath, in the folder of the set and of its
+    parent (merged sets). Without a file of the chosen disc the list is empty:
+    another disc must not start in its place.
+    """
+
+    names = []
+    for row in emurun.disks or []:
+        try:
+            name = row['disk']
+        except (KeyError, IndexError, TypeError):
+            continue
+        if name:
+            names.append(name)
+    if emurun.disc:
+        names.sort(key=lambda name: name != emurun.disc)
+
+    folders = [emurun.set_name]
+    if emurun.set_clone:
+        folders.append(emurun.set_clone)
+    chds = []
+    for name in names:
+        files = [os.path.join(path, emurun.swl_name, folder, f'{name}.chd')
+                 for path in rom_paths for folder in folders]
+        found = [file for file in files if os.path.isfile(file)]
+        if not found and name == emurun.disc:
+            log(f'UMSA rom_finder: no CHD of the chosen disc {name!r} of '
+                f'{emurun.swl_name}/{emurun.set_name}', level='warning')
+            return []
+        chds.extend(found)
+    return chds
+
+
 def find_roms(emurun, rom_paths):
     """Set ``emurun.zips`` and ``emurun.chds`` from the MAME rompath.
 
-    ``emurun`` needs ``swl_name``, ``set_name`` and optionally ``set_clone``
-    and ``disks``. MAME CHDs are found by listing the set directories,
+    ``emurun`` needs ``swl_name``, ``set_name`` and optionally ``set_clone``,
+    ``disks`` and ``disc``. MAME CHDs are found by listing the set directories,
     because umsa.db has no file names for them; software-list CHDs use the
-    disk names of ``emurun.disks``.
+    disk names of ``emurun.disks``. When the chosen ``emurun.disc`` has no
+    file, no CHD is found.
 
     Returns:
         The first zip for a software-list set (VGM uses it), else ``None``.
     """
-    zips, chds, all_chds = [], [], []
+    zips, chds = [], []
     swl_name = emurun.swl_name
     set_name = emurun.set_name
     set_clone = emurun.set_clone
-    disks = emurun.disks or []
 
     zip_name = set_name + '.zip' if swl_name == 'mame' else os.path.join(swl_name, set_name + '.zip')
 
@@ -90,28 +125,9 @@ def find_roms(emurun, rom_paths):
                 except (FileNotFoundError, NotADirectoryError):
                     continue
     else:
-        for i in disks:
-            try:
-                disk_name = i['disk']
-            except (KeyError, IndexError, TypeError):
-                continue
-            if not disk_name:
-                continue
-            all_chds.append(os.path.join(
-                swl_name, set_name,
-                f'{disk_name}.chd'))
-            # Also the parent, for merged sets.
-            if set_clone:
-                all_chds.append(os.path.join(
-                    swl_name, set_clone,
-                    f'{disk_name}.chd'))
+        chds = _software_chds(emurun, rom_paths)
 
     for path in rom_paths:
-        if swl_name != 'mame' and all_chds:
-            for i in all_chds:
-                chd_file = os.path.join(path, i)
-                if os.path.isfile(chd_file):
-                    chds.append(chd_file)
         zip_file = os.path.join(path, zip_name)
         if os.path.isfile(zip_file):
             zips.append(zip_file)

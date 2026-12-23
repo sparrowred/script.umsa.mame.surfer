@@ -773,7 +773,7 @@ class UMSA(xbmcgui.WindowXML):
             stop_screensaver=screensaver_vgm.stop_screensaver,
             stop_music=music_client.stop_all,
             music_busy=music_client.busy,
-            get_screensaver_mode=screensaver_vgm.get_screensaver_mode,
+            media_paused=functools.partial(xbmc.getCondVisibility, 'Player.Paused'),
             set_emulator_running=set_emulator_running,
             search_snaps=functools.partial(
                 artwork_presenter.search_snaps, self.ctx.artwork_presenter),

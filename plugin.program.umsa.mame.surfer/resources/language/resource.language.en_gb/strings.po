@@ -645,10 +645,6 @@ msgctxt "#32492"
 msgid "{0} stopped"
 msgstr ""
 
-msgctxt "#32493"
-msgid "Screensaver active. Press a button to escape!"
-msgstr ""
-
 msgctxt "#32494"
 msgid "searching roms..."
 msgstr ""

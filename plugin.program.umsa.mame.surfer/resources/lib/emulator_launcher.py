@@ -18,7 +18,6 @@ from umsa_core.launch.emurun import new_emurun
 from umsa_core.launch.preparer import RomNotFoundError
 from umsa_core.launch.rom_cache import CacheCopyCancelled
 from umsa_core.launch.savestates import list_savestates, with_savestate
-from umsa_core.window_properties import SCREENSAVER_MODE_NONE
 from umsa_gui import error_notify
 from umsa_gui import strings as S
 from umsa_gui.strings import tr
@@ -40,6 +39,7 @@ class LaunchCtx:
         on_shutdown: Called once after a shutdown request ended the launch.
         detached: Set when Kodi shut down while the emulator ran; it keeps running.
         keep_video: A video that played before UMSA started is paused, not stopped.
+        media_paused: Tells whether the media in Kodi's player are paused.
         stop_music: Asks the music service to stop all music; never waits.
         music_busy: Tells whether the music service still plays or ends music.
         refresh_played: Reads the play status of the set again and redraws
@@ -67,13 +67,13 @@ class LaunchCtx:
     stop_screensaver: Callable[[], None] = lambda: None
     stop_music: Callable[[], Any] = lambda: None
     music_busy: Callable[[], bool] = lambda: False
-    get_screensaver_mode: Callable[[], str] = lambda: SCREENSAVER_MODE_NONE
+    media_paused: Callable[[], bool] = lambda: False
     set_emulator_running: Callable[[bool], None] = lambda flag: None
     search_snaps: Callable[[dict], Any] = lambda actset: []
     show_artwork: Callable[[str], None] = lambda kind: None
     add_or_update_emu_output: Callable[[str, str, int, list], None] = lambda out, err, code, args: None
     refresh_played: Callable[[], None] = lambda: None
-    notify_final: Callable[[str, str, str], None] = lambda notif, name, mode: None
+    notify_final: Callable[[str, str], None] = lambda notif, name: None
     sleep: Callable[[int], None] = lambda ms: None
     wait: Callable[[int], bool] = lambda ms: False
     on_shutdown: Callable[[], None] = lambda: None
@@ -140,6 +140,38 @@ def _choose_savestate(ctx: LaunchCtx) -> bool:
         slot = states[choice - 1].slot
         emurun.args = with_savestate(emurun.args, slot)
         log(f'UMSA gui: loading save state {slot!r}', level='debug')
+    return True
+
+
+def _choose_disc(ctx: LaunchCtx, launch_id, emu_infos) -> bool:
+    """Let the user choose the CHD to start when the set has several.
+
+    The chosen one becomes ``emurun.disc``. MAME and MARP get no selection: it
+    does not change their command line.
+
+    Returns:
+        ``False`` when the launch ends: the selection was cancelled (silent)
+        or the dialog failed (one notification).
+    """
+
+    emurun = ctx.emulation.emurun
+    names = [disk['disk'] for disk in emurun.disks or [] if disk['disk']]
+    if len(names) < 2 or emu_infos.get('exe') in ('mame', 'marp'):
+        return True
+    try:
+        picked = ctx.dialog.select(tr(S.RUN_SELECT_CHD), names)
+    except Exception as error:  # noqa: BLE001 - Kodi dialog; the launch ends with a notification
+        log(f'UMSA gui: CHD selection failed: {error}', level='warning')
+        _end_failed_launch(ctx)
+        error_notify.notify_error(
+            ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''), error=error)
+        return False
+    if picked < 0:
+        log(f'UMSA gui: launch={launch_id} CHD selection cancelled', level='debug')
+        ctx.stop_screensaver()
+        _close_emu_dialog(ctx, 'CHD selection')
+        return False
+    emurun.disc = names[picked]
     return True
 
 
@@ -272,6 +304,57 @@ def _stop_music(ctx: LaunchCtx) -> None:
             level='warning')
 
 
+def _pause_media(ctx: LaunchCtx) -> bool:
+    """Stop a video of UMSA or pause the other media before the run.
+
+    ``pause()`` toggles, so media the user has paused are left alone.
+
+    Returns:
+        ``True`` when media were paused here and are to be resumed.
+    """
+
+    try:
+        video = ctx.player.isPlayingVideo()
+        if video and not ctx.keep_video:
+            ctx.player.stop()
+        elif (video or ctx.player.isPlayingAudio()) and not ctx.media_paused():
+            ctx.player.pause()
+            return True
+    except Exception as error:  # noqa: BLE001 - Kodi player call; the launch goes on, logged
+        log(
+            f'UMSA gui: could not pause media before emulator launch: {error}',
+            level='warning')
+    return False
+
+
+def _resume_media(ctx: LaunchCtx) -> None:
+    """Resume the media paused for the run, unless they ended or play again."""
+
+    try:
+        if ((ctx.player.isPlayingVideo() or ctx.player.isPlayingAudio())
+                and ctx.media_paused()):
+            ctx.player.pause()
+    except Exception as error:  # noqa: BLE001 - Kodi player call; must not hide the run result, logged
+        log(
+            f'UMSA gui: could not resume media after emulator run: {error}',
+            level='warning')
+
+
+def _show_emulator_output(ctx: LaunchCtx, out: str, err: str, exit_code: int) -> None:
+    """Show command line, exit code and captured output of a failed run in the text list."""
+
+    try:
+        emurun = ctx.emulation.emurun
+        args = [emurun.args] if isinstance(emurun.args, str) else list(emurun.args or [])
+        if emurun.emu_exe:
+            args.insert(0, emurun.emu_exe)
+        ctx.add_or_update_emu_output(out or '', err or '', int(exit_code), args)
+    except Exception as error:  # noqa: BLE001 - output window is optional; must not hide the run result
+        log(
+            f'UMSA gui: could not show emulator output: {error}',
+            level='warning')
+
+
 def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - one branch per launch kind
     """Run the launch workflow of every emulator except RetroPlayer."""
 
@@ -313,39 +396,8 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             reason_id=S.REASON_MAME_MISSING)
         return
 
-    emurun_disks = ctx.emulation.emurun.disks or []
-    if emurun_disks and len(emurun_disks) > 1:
-        select = []
-        select_index = []
-        for idx, i in enumerate(emurun_disks):
-            try:
-                if i['disk']:
-                    select.append(i['disk'])
-                    select_index.append(idx)
-            except (KeyError, IndexError, TypeError) as error:
-                log(
-                    f'UMSA gui: skipping invalid disk row {idx}: {error}',
-                    level='warning')
-        if select:
-            try:
-                which_disk = ctx.dialog.select(tr(S.RUN_SELECT_CHD), select)
-            except Exception as error:  # noqa: BLE001 - Kodi dialog; the launch ends with a notification
-                log(f'UMSA gui: CHD selection failed: {error}', level='warning')
-                _end_failed_launch(ctx)
-                error_notify.notify_error(
-                    ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''),
-                    error=error)
-                return
-            if which_disk > -1:
-                try:
-                    picked = select_index[which_disk]
-                    this_disk = emurun_disks[picked]
-                    emurun_disks[picked] = emurun_disks[0]
-                    emurun_disks[0] = this_disk
-                except (IndexError, TypeError) as error:
-                    log(
-                        f'UMSA gui: could not promote selected CHD: {error}',
-                        level='warning')
+    if not _choose_disc(ctx, launch_id, emu_infos):
+        return
 
     # A preparation failure is reported here and ends the launch.
     try:
@@ -413,18 +465,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             and not _choose_extracted_file(ctx, exe, launch_id, emu_infos)):
         return
 
-    try:
-        if ctx.player.isPlayingVideo():
-            if ctx.keep_video:
-                ctx.player.pause()
-            else:
-                ctx.player.stop()
-        elif ctx.player.isPlayingAudio():
-            ctx.player.pause()
-    except Exception as error:  # noqa: BLE001 - Kodi player call; the launch goes on, logged
-        log(
-            f'UMSA gui: could not pause media before emulator launch: {error}',
-            level='warning')
+    media_paused = _pause_media(ctx)
 
     try:
         ctx.emu_dialog.update(50, tr(S.RUN_RUNNING))
@@ -476,6 +517,8 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             _close_emu_dialog(ctx, 'shutdown')
     finally:
         ctx.set_emulator_running(False)
+        if media_paused and not ctx.detached:
+            _resume_media(ctx)
     if ctx.detached:
         ctx.on_shutdown()
         return
@@ -491,15 +534,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
         S.RUN_PLAYED,
         make_time_nice(end - start))
     ctx.stop_screensaver()
-    try:
-        # pause() toggles: resumes what was paused before the run
-        if ((ctx.keep_video and ctx.player.isPlayingVideo())
-                or ctx.player.isPlayingAudio()):
-            ctx.player.pause()
-    except Exception as error:  # noqa: BLE001 - Kodi player call; must not hide the run result, logged
-        log(
-            f'UMSA gui: could not pause media after emulator run: {error}',
-            level='warning')
 
     percent = _average_speed(out)
     if percent:
@@ -523,19 +557,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
         f'mode={emurun.emulation_start} '
         f'duration={end - start:.3f}s managed_exit_code={exit_code!r}',
         level='debug')
-    if exit_code is not None and exit_code != 0:
-        try:
-            cmd_args = ctx.emulation.emurun.args
-            if cmd_args is None:
-                cmd_args = []
-            if isinstance(cmd_args, str):
-                cmd_args = [cmd_args]
-            ctx.add_or_update_emu_output(out or '', err or '', int(exit_code), cmd_args)
-        except Exception as error:  # noqa: BLE001 - output window is optional; must not hide the run result
-            log(
-                f'UMSA gui: could not show emulator output: {error}',
-                level='warning')
-        notif += f"\n{tr(S.RUN_SEE_OUTPUT)}"
 
     try:
         if emu_infos.get('exe') != "marp":
@@ -574,9 +595,13 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             f'UMSA gui: could not finalize emulator status: {error}',
             level='warning')
 
+    if exit_code:
+        # after the statistics: they fill the text list again
+        _show_emulator_output(ctx, out, err, exit_code)
+        notif += f"\n{tr(S.RUN_SEE_OUTPUT)}"
+
     try:
-        mode = ctx.get_screensaver_mode()
-        ctx.notify_final(notif, emu_infos.get('name', ''), mode)
+        ctx.notify_final(notif, emu_infos.get('name', ''))
     except Exception as error:  # noqa: BLE001 - Kodi notification at the end of the run; logged
         log(
             f'UMSA gui: could not show final emulator notification: {error}',
