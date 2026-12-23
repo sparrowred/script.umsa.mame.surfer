@@ -4,7 +4,7 @@ Only the ``umsa.db`` member is extracted to a temporary file, checked, given
 its indexes and moved into place with ``os.replace``; a failed download never
 touches the existing ``umsa.db`` or any other file of the profile. When the
 server publishes ``umsa_db.zip.sha256``, the archive is verified against it
-before it is opened.
+before it is opened. :mod:`umsa_core.cabinet_pack` uses the same steps.
 """
 
 import hashlib
@@ -24,13 +24,12 @@ from .logging import log
 from .media_files import damaged_member_as_bad_zip
 
 UMSA_DB_URL = "https://umsa.info/umsa_db.zip"
-UMSA_DB_SHA256_URL = UMSA_DB_URL + ".sha256"
 UMSA_DB_NAME = "umsa.db"
 CHUNK_SIZE = 102400
 
 
 class UmsaDbDownloadError(RuntimeError):
-    """Raised when the UMSA database cannot be downloaded or validated."""
+    """Raised when a file of umsa.info cannot be downloaded or validated."""
 
 
 def _content_length(response):
@@ -43,8 +42,8 @@ def _content_length(response):
     return value if value > 0 else None
 
 
-def _download(progress, title):
-    """Return the whole archive; an empty read ends the download.
+def download_archive(url, progress, title):
+    """Return the whole archive ``url``; an empty read ends the download.
 
     Raises:
         UmsaDbDownloadError: If fewer bytes than announced or none arrived,
@@ -52,7 +51,7 @@ def _download(progress, title):
     """
 
     data = bytearray()
-    with open_url(UMSA_DB_URL, timeout=10) as response:
+    with open_url(url, timeout=10) as response:
         size = _content_length(response)
         while True:
             try:
@@ -72,28 +71,26 @@ def _download(progress, title):
     return data
 
 
-def _expected_sha256():
-    """Return the published SHA-256 (lower case hex) of the archive, or ``None``.
+def published_sha256(url):
+    """Return the SHA-256 (lower case hex) published for the archive ``url``.
 
-    A missing file (404) or a network error means no check. The file holds
-    the ``sha256sum`` format or the bare hash.
+    ``None`` when the server has no ``<url>.sha256`` (404). The file holds the
+    ``sha256sum`` format or the bare hash.
 
     Raises:
         UmsaDbDownloadError: If the answer does not start with a hash.
+        OSError: The request failed.
+        http.client.HTTPException: The answer breaks off.
     """
 
     try:
-        with open_url(UMSA_DB_SHA256_URL, timeout=10) as response:
+        with open_url(url + ".sha256", timeout=10) as response:
             body = response.read(4096)
     except HTTPError as error:
         if error.code == 404:
-            log("UMSA db: no checksum published", level="debug")
-        else:
-            log(f"UMSA db: checksum not available ({error})", level="warning")
-        return None
-    except (OSError, http.client.HTTPException) as error:
-        log(f"UMSA db: checksum not available ({error})", level="warning")
-        return None
+            log(f"UMSA db: no checksum published for {url}", level="debug")
+            return None
+        raise
     if isinstance(body, bytes):
         body = body.decode('utf-8', errors='replace')
     tokens = body.split()
@@ -103,12 +100,25 @@ def _expected_sha256():
     return token
 
 
-def _verify_checksum(data):
-    """Raise when ``data`` differs from the published SHA-256 (if there is one)."""
+def _expected_sha256():
+    """Return the published SHA-256 of the database archive, ``None`` for no check.
 
-    expected = _expected_sha256()
-    if expected is None:
-        return
+    Not published or a network error means no check.
+
+    Raises:
+        UmsaDbDownloadError: If the answer does not start with a hash.
+    """
+
+    try:
+        return published_sha256(UMSA_DB_URL)
+    except (OSError, http.client.HTTPException) as error:
+        log(f"UMSA db: checksum not available ({error})", level="warning")
+        return None
+
+
+def verify_checksum(data, expected):
+    """Raise ``UmsaDbDownloadError`` when the SHA-256 of ``data`` is not ``expected``."""
+
     actual = hashlib.sha256(data).hexdigest()
     if actual != expected:
         raise UmsaDbDownloadError(
@@ -177,19 +187,20 @@ def _build_indexes(path, progress):
         ) from error
 
 
-def _remove_stale_parts(data_dir):
+def remove_stale_parts(data_dir, name):
     """Remove the ``.part`` files (and their SQLite side files) of earlier downloads.
 
-    A killed Kodi leaves ``.umsa.db.<random>.part`` and maybe its journal
+    ``name`` is the file the download installs. A killed Kodi leaves
+    ``.<name>.<random>.part`` and maybe its journal
     behind. Only one download runs at a time (one frontend instance), so
     every file matching these patterns is stale. Only these patterns are
-    touched, never ``umsa.db`` or other files; a removal failure is logged
+    touched, never ``name`` itself or other files; a removal failure is logged
     and ignored.
     """
 
     removed = 0
     for suffix in ('.part', '.part-journal', '.part-wal', '.part-shm'):
-        for stale in data_dir.glob(f'.{UMSA_DB_NAME}.*{suffix}'):
+        for stale in data_dir.glob(f'.{name}.*{suffix}'):
             try:
                 stale.unlink()
                 removed += 1
@@ -227,11 +238,13 @@ def download_and_update_umsa_db(data_dir, progress, title='Updating UMSA databas
     data_dir = Path(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
 
-    data = _download(progress, title)
-    _verify_checksum(data)
+    data = download_archive(UMSA_DB_URL, progress, title)
+    expected = _expected_sha256()
+    if expected is not None:
+        verify_checksum(data, expected)
 
     progress(99, title, 'unzip file...')
-    _remove_stale_parts(data_dir)
+    remove_stale_parts(data_dir, UMSA_DB_NAME)
     fd, tmp_name = tempfile.mkstemp(
         prefix=f'.{UMSA_DB_NAME}.', suffix='.part', dir=data_dir)
     os.close(fd)

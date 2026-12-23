@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32835) and must stay in step with the English
+the string ids (range 32300-32840) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -403,6 +403,8 @@ REASON_GAME_UNSUPPORTED = 32835
 SCAN_WITH_ERRORS = 32836  # {0}: {1} error(s)
 REASON_SCAN_ABORTED = 32837
 REASON_SCAN_INCOMPLETE = 32838
+CABINETS_TITLE = 32839
+CABINETS_DOWNLOADING = 32840
 TEXTLIST_XML_INFO = 32665
 XML_INFO_CLICK_TO_FILL = 32666
 XML_INFO_NONE = 32667

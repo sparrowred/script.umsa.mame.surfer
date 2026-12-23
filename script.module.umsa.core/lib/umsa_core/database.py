@@ -62,6 +62,7 @@ class DBMod:
         """Open the persistent umsa.db/status.db connections and prepare them."""
 
         self.db_paths = _core_data_paths(db_path)
+        self.art_queries.set_cabinet_pack(self.db_paths.cabinet_pack)
 
         self._ensure_source_databases()
 
@@ -93,6 +94,7 @@ class DBMod:
         self.close_umsa_db()
 
         self.db_paths = _core_data_paths(db_path)
+        self.art_queries.set_cabinet_pack(self.db_paths.cabinet_pack)
 
         self._ensure_source_databases()
 

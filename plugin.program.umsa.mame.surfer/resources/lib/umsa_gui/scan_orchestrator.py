@@ -10,6 +10,7 @@ from dataclasses import dataclass
 import xbmc
 import xbmcgui
 from umsa_core import ShutdownRequested
+from umsa_core.cabinet_pack import update_cabinet_pack
 from umsa_core.database import DBMod
 from umsa_core.default_filter import new_filter_entries
 from umsa_core.scan.progress import run_scan_with_progress
@@ -160,13 +161,35 @@ def _report_result(ctx, what, title, result):
             dialog, S.SCAN_WITH_ERRORS, title, errors, reason_id=S.REASON_SCAN_INCOMPLETE)
 
 
+def _update_cabinets(ctx, data_dir, progress_dialog, progress):
+    """Fetch the cabinet pack if the server has another one.
+
+    The new umsa.db is already open: a cancel or a failure here only keeps
+    the installed pack and is reported.
+    """
+
+    progress_dialog.update(0, tr(S.CABINETS_DOWNLOADING))
+    try:
+        update_cabinet_pack(data_dir, progress)
+    except _DownloadCancelled:
+        xbmc.log("UMSA gui: update: cabinet pack download cancelled", xbmc.LOGINFO)
+        ctx.services.dialog.notification(
+            tr(S.CABINETS_TITLE), tr(S.DB_DOWNLOAD_CANCELLED),
+            xbmcgui.NOTIFICATION_INFO, 5000)
+    except Exception as error:  # noqa: BLE001 - reported to the user, the old pack stays
+        xbmc.log(f"UMSA gui: update: cabinet pack download failed: {error}\n"
+                 f"{traceback.format_exc()}", xbmc.LOGERROR)
+        error_notify.notify_error(ctx.services.dialog, S.CABINETS_TITLE, error=error)
+
+
 def update(ctx, what, core_data_paths):
     """Update the UMSA database, the artwork or the support files.
 
     For ``what == 'db'`` it returns True when the new umsa.db is open and False
     when the download failed or was cancelled. In that case the previous
     umsa.db (left untouched by the Core download) is reopened if there was one;
-    on a first start ``ctx.services.ggdb`` stays None.
+    on a first start ``ctx.services.ggdb`` stays None. The cabinet pack follows
+    the new umsa.db; its failure does not change the result.
     """
 
     settings_folder = core_data_paths.filters_dir
@@ -240,6 +263,7 @@ def update(ctx, what, core_data_paths):
             _db_open_failed(ctx, progress_dialog, error)
             return False
 
+        _update_cabinets(ctx, core_data_paths.data_dir, progress_dialog, progress)
         progress_dialog.close()
         _show_new_filter_entries(ctx, before)
         return True

@@ -54,6 +54,11 @@ class CoreDataPaths:
         return self.data_dir / "artwork.db"
 
     @property
+    def cabinet_pack(self) -> Path:
+        """Return the path of the downloaded cabinet pack (:mod:`umsa_core.cabinet_pack`)."""
+        return self.data_dir / "umsa_cabinets.zip"
+
+    @property
     def romlinks_file(self) -> Path:
         """Return the path of ``romlinks.txt``, the download sources of missing ROMs."""
         return self.data_dir / "romlinks.txt"

@@ -494,8 +494,9 @@ def scanned_machine_cabinet(
             continue
         # set_name: parent or clone whose cabinet stands in for the machine.
         set_name = art.get("set_name", name)
-        path = resolve_artwork_path(art, {"name": set_name, "swl_name": "mame"},
-                                    source_roots or {})
+        # The rows of the cabinet pack bring their path along.
+        path = art.get("path") or resolve_artwork_path(
+            art, {"name": set_name, "swl_name": "mame"}, source_roots or {})
         # Empty when the source root changed since the scan.
         if path:
             return path, set_name

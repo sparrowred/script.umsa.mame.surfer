@@ -11,6 +11,7 @@ from array import array
 
 from .artwork import resolve_artwork_path, root_key_for_path
 from .artwork_repository import ArtworkRepository
+from .cabinet_pack import CABINET_PACK, CabinetPack
 from .game_repository import MACHINE_TYPE_COLUMNS, PARENT_CATEGORY_JOINS, GameRepository
 from .logging import log
 from .machine_type import machine_type_fields, machine_type_of_row
@@ -21,9 +22,12 @@ _RANDOM_ART_CACHE_SIZE = 8
 # Remembered machine cabinets of get_machine_cabinets (machine names).
 _CABINET_MEMO_SIZE = 512
 
+_SOURCE_RANKS = {"own_artwork": 0, CABINET_PACK: 1}
+
+
 def _source_rank(row):
-    """Sort key of art rows: own artwork before the other sources."""
-    return 0 if row["source"] == "own_artwork" else 1
+    """Sort key of art rows: own artwork, the cabinet pack, then the other sources."""
+    return _SOURCE_RANKS.get(row["source"], 2)
 
 
 _ART_COLUMNS = ("id, source, root_key, scan_unit, type, extension, "
@@ -50,6 +54,7 @@ class ArtworkQueries:
         self._cabinet_memo = {}
         self._cabinet_scan = None
         self._cabinet_token = None
+        self._cabinet_pack = CabinetPack(None)
         # (source, root_key) pairs the random selection may pick from;
         # None = no root filter.
         self._root_filter = None
@@ -83,6 +88,16 @@ class ArtworkQueries:
         """
 
         self._archive_cache = cache
+
+    def set_cabinet_pack(self, path):
+        """Set the file of the cabinet pack :meth:`get_machine_cabinets` looks into.
+
+        The file may be missing and may be replaced at any time. ``None``
+        looks only into the scanned artwork.
+        """
+
+        self._cabinet_pack = CabinetPack(path)
+        self._cabinet_token = None
 
     def _root_clause(self):
         """Return the SQL condition and parameters of the root restriction, or None.
@@ -211,9 +226,9 @@ class ArtworkQueries:
                 connection.execute("PRAGMA art.data_version").fetchone()[0])
 
     def _cabinet_state(self):
-        """Drop the remembered cabinets when ``artwork.db`` or the connection changed."""
+        """Drop the remembered cabinets when ``artwork.db``, the pack or the connection changed."""
 
-        token = self._art_token(self._get_connection())
+        token = (self._art_token(self._get_connection()), self._cabinet_pack.refresh())
         if self._cabinet_token != token:
             self._cabinet_memo = {}
             self._cabinet_scan = None
@@ -374,15 +389,22 @@ class ArtworkQueries:
         ).fetchall()
         return [dict(row) for row in rows]
 
-    def _family_artwork(self, sets, art_type):
+    def _family_artwork(self, sets, art_type, pack=None):
         """Return ``{key: [art rows]}`` for sets with clone/parent fallback.
 
         ``sets`` holds ``(key, set id, set name, cloneof_id)`` tuples. Order:
         the set, its parent, the other clones (by name); own artwork first in
         each step. ``set_name`` of a row names the set the artwork belongs to.
         umsa.db has no clones of clones, so the family is the parent and its
-        clones.
+        clones. A :class:`CabinetPack` as ``pack`` adds its pictures to every
+        step, after own artwork.
         """
+
+        def ranked(rows, name):
+            """Return ``rows`` and the pack picture of the set ``name`` in fallback order."""
+
+            packed = pack.rows(name) if pack else []
+            return sorted([*rows, *packed], key=_source_rank)
 
         own = {}
         for row in self._artwork_rows_for_ids([s[1] for s in sets], art_type):
@@ -391,7 +413,7 @@ class ArtworkQueries:
         result = {}
         missing = []
         for key, set_id, set_name, cloneof_id in sets:
-            rows = sorted(own.get(set_id, []), key=_source_rank)
+            rows = ranked(own.get(set_id, []), set_name)
             if rows:
                 result[key] = [dict(row, set_name=set_name) for row in rows]
             else:
@@ -422,23 +444,24 @@ class ArtworkQueries:
             rows = [
                 dict(row, set_name=names[member])
                 for member in ordered
-                for row in sorted(art.get(member, []), key=_source_rank)
+                for row in ranked(art.get(member, []), names[member])
             ]
             if rows:
                 result[key] = rows
         return result
 
     def get_machine_cabinets(self, machine_names):
-        """Return ``{machine set name: art row}`` of scanned cabinets.
+        """Return ``{machine set name: art row}`` of scanned cabinets and the cabinet pack.
 
         Looks up the ``cabinets`` artwork of the MAME sets named in
         ``machine_names``: the machine itself, else its parent, else another
-        clone of the family; own artwork wins over progettosnaps on each
-        step. ``set_name`` of a row names the set the picture belongs to.
-        Machines without a scanned cabinet are missing from the result, so
-        callers fall back to the fixed progettosnaps path. The rows (and that
-        a machine has none) are remembered until ``artwork.db`` or the
-        connection changes. Never raises.
+        clone of the family; own artwork wins over the cabinet pack and the
+        pack over progettosnaps on each step. ``set_name`` of a row names the
+        set the picture belongs to; a row of the pack holds its ``path``.
+        Machines without a cabinet are missing from the result, so callers
+        fall back to the fixed progettosnaps path. The rows (and that a
+        machine has none) are remembered until ``artwork.db``, the pack or
+        the connection changes. Never raises.
         """
 
         names = {name for name in machine_names if name}
@@ -450,7 +473,8 @@ class ArtworkQueries:
             result = {name: memo[name] for name in names if name in memo}
             missing = sorted(names - result.keys())
             if missing:
-                found = self._query_mame_family_art(missing, "cabinets")
+                found = self._query_mame_family_art(
+                    missing, "cabinets", pack=self._cabinet_pack)
                 if len(memo) + len(missing) > _CABINET_MEMO_SIZE:
                     memo.clear()
                 for name in missing:
@@ -486,10 +510,11 @@ class ArtworkQueries:
                     break
         return snaps
 
-    def _query_mame_family_art(self, names, art_type, first_only=True):
+    def _query_mame_family_art(self, names, art_type, first_only=True, pack=None):
         """Return ``{MAME set name: art row}`` of ``art_type`` for ``names`` from the database.
 
         With ``first_only=False`` the values are all rows in fallback order.
+        ``pack`` as in :meth:`_family_artwork`.
 
         Raises:
             sqlite3.Error: The query failed.
@@ -503,7 +528,7 @@ class ArtworkQueries:
             names,
         ).fetchall()
         sets = [(row[0], row[1], row[0], row[2]) for row in rows]
-        family = self._family_artwork(sets, art_type)
+        family = self._family_artwork(sets, art_type, pack)
         if not first_only:
             return family
         return {name: rows[0] for name, rows in family.items()}
