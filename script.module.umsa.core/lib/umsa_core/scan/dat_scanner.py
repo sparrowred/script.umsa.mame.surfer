@@ -64,7 +64,8 @@ class DatScanner:
             the scan to stop.
         listdir: Directory listing callable (default ``os.listdir``).
         machine_index: Optional ``machine_index(repo, progress, is_cancelled)``
-            run after the DAT files were published; returns one report line
+            run after the DAT files were published, or alone without a DAT
+            folder; returns one report line
             (:func:`umsa_core.mame_xml.scan_machine_index`).
     """
 
@@ -171,12 +172,14 @@ class DatScanner:
         scan_log = ScanLog(
             self._db_paths.scan_log('dat'), 'UMSA dat scan',
             started_at=started_at)
-        scan_log.line(f"Folder: {datdir}")
+        scan_log.line(f"Folder: {datdir or 'not set'}")
         status = ('published' if summary['published'] else
                   'cancelled' if summary['cancelled'] else
-                  'aborted' if summary['aborted'] else 'not published')
+                  'aborted' if summary['aborted'] else
+                  'not published' if datdir else 'machine index only')
         scan_log.line(f"Status: {status}")
-        scan_log.line(f"Sets in umsa.db: {set_count}")
+        if datdir:
+            scan_log.line(f"Sets in umsa.db: {set_count}")
         if summary.get('machine_index'):
             scan_log.line(summary['machine_index'])
         for report in reports:
@@ -221,6 +224,10 @@ class DatScanner:
         Holds the scan lock throughout; when another scan owns it, returns at
         once with ``busy`` set.
 
+        An empty ``datdir`` (no folder is set) runs the machine index step
+        alone: nothing is published, the stored DAT rows stay, and the run is
+        ``aborted`` when there is no machine index afterwards.
+
         Returns:
             Summary with ``files``, ``entries``, ``published``, ``cancelled``,
             ``aborted``, ``errors``, ``busy``, the sums ``unmatched_entries``,
@@ -250,7 +257,42 @@ class DatScanner:
                     level='warning')
                 summary['busy'] = True
                 return summary
+            if not datdir and self._machine_index is not None:
+                return self._index_locked(cancel_event, summary)
             return self._scan_locked(datdir, cancel_event, summary)
+
+    def _index_locked(self, cancel_event, summary):
+        """Run only the machine index step while the shared lock is held by the caller."""
+
+        started_at = time.monotonic()
+        db_conn = None
+        try:
+            db_conn = connect_sqlite(self._db_paths.dat_db, row_factory=sqlite3.Row)
+            cursor = db_conn.cursor()
+            (self._initialize_tables or create_dat_tables)(cursor)
+            cursor.close()
+            db_conn.commit()
+
+            repo = DatRepository(db_conn)
+            summary['machine_index'] = self._machine_index(
+                repo, self._progress or (lambda *_: None),
+                lambda: self._stop_requested(cancel_event))
+            if self._stop_requested(cancel_event):
+                summary['cancelled'] = True
+            elif repo.get_mame_source() is None:
+                summary['aborted'] = True
+                summary['errors'] += 1
+            else:
+                self._vacuum_if_fragmented(db_conn, repo)
+        except sqlite3.Error as exc:
+            log(f"UMSA dat scan: cannot store the machine index: {exc}", level='error')
+            summary['aborted'] = True
+            summary['errors'] += 1
+        finally:
+            if db_conn is not None:
+                db_conn.close()
+            self._finish_report('', 0, [], summary, started_at)
+        return summary
 
     def _scan_locked(self, datdir, cancel_event, summary):  # noqa: C901, PLR0912, PLR0915 - scan loop with abort handling
         """Run the DAT scan while the shared lock is held by the caller."""

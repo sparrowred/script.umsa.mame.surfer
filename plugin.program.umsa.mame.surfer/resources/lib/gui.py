@@ -21,8 +21,9 @@ from umsa_core.browser import browser_available
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.launch.emulation import Emulation
 from umsa_core.library import activate_last_filter, apply_settings, open_library
+from umsa_core.mame_xml import mame_version
 from umsa_core.scan.scans import Scans
-from umsa_core.settings import EmulationPaths
+from umsa_core.settings import EmulationPaths, resolve_mame_exe
 from umsa_core.window_properties import SCREENSAVER_IMAGE_MODES, SCREENSAVER_MODE_NONE
 from umsa_core_kodi import (
     VGM_SENDER,
@@ -56,6 +57,7 @@ from umsa_gui import (
     screensaver_vgm,
     software_selector,
     startup_import,
+    welcome,
     xml_info,
 )
 from umsa_gui import (
@@ -135,7 +137,6 @@ from umsa_gui.wiring import build_contexts
 PLATFORM = sys.platform
 
 CORE_DATA_PATHS = get_core_data_paths(create=False)
-SETTINGS_FOLDER = CORE_DATA_PATHS.filters_dir
 
 
 class VgmCommandMonitor(xbmc.Monitor):
@@ -265,8 +266,10 @@ class UMSA(xbmcgui.WindowXML):
         # The maintenance script must not delete the databases while this is set.
         set_frontend_running(True)
 
-        # no settings yet = open the UMSA (Core) settings first
-        if not os.path.exists(SETTINGS_FOLDER):
+        # The profile folder says nothing: the music service creates it at login.
+        if not (CORE_DATA_PATHS.umsa_db.is_file() or CORE_DATA_PATHS.dat_db.is_file()):
+            mame_exe = resolve_mame_exe(get_core_settings().mame_exe, platform=PLATFORM)
+            welcome.show_welcome(xbmcgui.Dialog(), mame_exe, mame_version(mame_exe))
             open_core_settings()
         self.read_settings()
 
@@ -497,7 +500,7 @@ class UMSA(xbmcgui.WindowXML):
                     return False
         else:
             # DB download in foreground, DAT scan in background, only on a
-            # profile without dat.db and with a support files folder
+            # profile without dat.db and with a support files folder or MAME
             # opening the library after the download creates dat.db: look before
             had_dat_db = CORE_DATA_PATHS.dat_db.is_file()
             if not scan_orchestrator.update(self.ctx.scan_orchestrator, 'db', CORE_DATA_PATHS):
@@ -505,9 +508,9 @@ class UMSA(xbmcgui.WindowXML):
                          xbmc.LOGERROR)
                 self.close()
                 return False
-            if had_dat_db or not core.support_files_dir:
-                xbmc.log("UMSA gui: onInit: no automatic DAT scan (dat.db exists "
-                         "or no support files folder is set)")
+            if had_dat_db or not self.services.scans.has_dat_sources(core.support_files_dir):
+                xbmc.log("UMSA gui: onInit: no automatic DAT scan (dat.db exists, or "
+                         "neither a support files folder nor MAME was found)")
             else:
                 self._start_scan('dat')
 

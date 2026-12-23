@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32840) and must stay in step with the English
+the string ids (range 32300-32866) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -420,6 +420,19 @@ ROM_KIND_MERGED = 32852
 ROM_KIND_SPLIT = 32853
 ROM_KIND_NONMERGED = 32854
 ROM_KIND_UNKNOWN = 32855
+
+# welcome text of the first start
+WELCOME_TITLE = 32856
+WELCOME_INTRO = 32857
+WELCOME_SETTINGS = 32858
+WELCOME_MAME_VERSION = 32859  # version, path
+WELCOME_MAME = 32860
+WELCOME_MAME_MISSING = 32861
+WELCOME_ARTWORK = 32862
+WELCOME_SUPPORT_FILES = 32863
+WELCOME_DOWNLOAD = 32864
+WELCOME_MAIN_MENU = 32865
+WELCOME_MENU_ENTRIES = 32866
 
 # XML info of the text list
 TEXTLIST_XML_INFO = 32665

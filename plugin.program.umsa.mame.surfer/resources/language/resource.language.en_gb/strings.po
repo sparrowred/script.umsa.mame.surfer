@@ -1988,3 +1988,47 @@ msgstr ""
 msgctxt "#32855"
 msgid "unknown"
 msgstr ""
+
+msgctxt "#32856"
+msgid "Welcome to UMSA MAME Surfer!"
+msgstr ""
+
+msgctxt "#32857"
+msgid "Browse games with all their ports, conversions and remakes on one page."
+msgstr ""
+
+msgctxt "#32858"
+msgid "The settings open next. Everything is optional, set what you have:"
+msgstr ""
+
+msgctxt "#32859"
+msgid "MAME {0} found: {1} (another one: Emulators > MAME executable)"
+msgstr ""
+
+msgctxt "#32860"
+msgid "MAME found: {0} (another one: Emulators > MAME executable)"
+msgstr ""
+
+msgctxt "#32861"
+msgid "No MAME found: games start in Kodi RetroPlayer. To use MAME, set Emulators > MAME executable"
+msgstr ""
+
+msgctxt "#32862"
+msgid "Media > Progetto-SNAPS folder: snaps, titles, cabinets, videos"
+msgstr ""
+
+msgctxt "#32863"
+msgid "Media > Support files folder: history.xml, mameinfo.dat and others"
+msgstr ""
+
+msgctxt "#32864"
+msgid "After that the UMSA database is downloaded, and support files and MAME are scanned in the background."
+msgstr ""
+
+msgctxt "#32865"
+msgid "Open the main menu with the context key: C or Menu on the keyboard, long Back on the remote, X on the gamepad."
+msgstr ""
+
+msgctxt "#32866"
+msgid "There you find Settings, Update (artwork and ROM scan) and Help with all controls."
+msgstr ""

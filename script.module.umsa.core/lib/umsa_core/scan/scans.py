@@ -13,7 +13,7 @@ from ..artwork_repository import create_artwork_tables
 from ..dat_repository import create_dat_tables
 from ..exodos.scanner import ExodosScanner
 from ..gb64.scanner import GB64Scanner
-from ..mame_xml import scan_machine_index
+from ..mame_xml import find_source, scan_machine_index
 from .artwork_scanner import ArtworkScanner
 from .coordinator import try_scan_lock
 from .dat_scanner import DatScanner
@@ -100,8 +100,21 @@ class Scans:
         roots = self._nonmame() or {}
         return roots.get(key, '')
 
+    def has_dat_sources(self, datdir):
+        """Return whether :meth:`dats` has a DAT folder or a source of the machine index to read."""
+
+        if datdir:
+            return True
+        if self._mame_source is None:
+            return False
+        hash_paths, mame_exe, _working_dir = self._mame_source()
+        return bool(find_source(hash_paths, mame_exe))
+
     def dats(self, datdir):
-        """Read all MAME DAT files of ``datdir`` and the machine index (see :meth:`DatScanner.scan`)."""
+        """Read all MAME DAT files of ``datdir`` and the machine index (see :meth:`DatScanner.scan`).
+
+        An empty ``datdir`` reads the machine index only.
+        """
 
         def machine_index(repo, progress, is_cancelled):
             hash_paths, mame_exe, working_dir = self._mame_source()

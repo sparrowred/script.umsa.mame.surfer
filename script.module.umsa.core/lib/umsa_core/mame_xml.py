@@ -9,6 +9,7 @@ of one set asks MAME for that set (:func:`read_set_roms`).
 from __future__ import annotations
 
 import os
+import re
 import sqlite3
 import subprocess
 import threading
@@ -25,6 +26,7 @@ from .sqlite import connect_sqlite_readonly
 PROGRESS_EVERY = 1000
 LISTXML_FILE = 'mame.xml'
 LISTXML_TIMEOUT = 60
+VERSION_TIMEOUT = 10
 ROM_MEMO_LIMIT = 32
 
 # SetRom.role
@@ -249,6 +251,29 @@ def open_index(dat_db):
         pass
     connection.close()
     return None
+
+
+def mame_version(mame_exe) -> str:
+    """Return the version ``mame_exe -version`` prints (``0.276``).
+
+    ``''`` without an executable and when it cannot be started, gives no answer
+    within ``VERSION_TIMEOUT`` seconds or does not know the option.
+    """
+
+    if not mame_exe:
+        return ''
+    try:
+        # The output is "0.276 (mame0276)".
+        output = subprocess.run(
+            [mame_exe, '-version'], check=False, stdout=subprocess.PIPE,
+            stderr=subprocess.DEVNULL, timeout=VERSION_TIMEOUT,
+            encoding='utf-8', errors='replace',
+            **process_module.hidden_console_kwargs()).stdout
+    except (OSError, subprocess.SubprocessError) as error:
+        log(f'UMSA mame index: no version from {mame_exe}: {error}', level='warning')
+        return ''
+    match = re.match(r'\s*(\d+\.\d+\w*)', output)
+    return match.group(1) if match else ''
 
 
 def find_source(hash_paths, mame_exe):
