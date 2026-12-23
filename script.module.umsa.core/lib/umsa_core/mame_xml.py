@@ -2,8 +2,8 @@
 
 The scan reads ``mame.xml`` of a hash folder or the output of ``mame -listxml``
 as a stream and stores parent, BIOS, device ROMs, disks and media devices of
-every machine in dat.db. The ROM cache reads that index instead of parsing XML
-at a start.
+every machine in dat.db. The index has no ROM files; a start that needs those
+of one set asks MAME for that set (:func:`read_set_roms`).
 """
 
 from __future__ import annotations
@@ -25,6 +25,16 @@ from .sqlite import connect_sqlite_readonly
 PROGRESS_EVERY = 1000
 LISTXML_FILE = 'mame.xml'
 LISTXML_TIMEOUT = 60
+ROM_MEMO_LIMIT = 32
+
+# SetRom.role
+ROM_OWN = 'own'
+ROM_MERGED = 'merged'
+ROM_BIOS = 'bios'
+ROM_DEVICE = 'device'
+ROM_OPTIONAL = 'optional'
+
+_rom_memo: dict = {}
 
 
 class MameIndexCancelled(Exception):
@@ -50,6 +60,23 @@ class Machine:
     devices: tuple
     disks: tuple
     media: tuple
+
+
+@dataclass(frozen=True)
+class SetRom:
+    """One ROM file a set needs.
+
+    Attributes:
+        crc: CRC32 of the content.
+        role: ``ROM_OWN`` (only in the set itself), ``ROM_MERGED`` (also in its
+            parent or BIOS set), ``ROM_BIOS`` (one of several BIOS versions),
+            ``ROM_DEVICE`` (from a device set) or ``ROM_OPTIONAL``.
+    """
+
+    name: str
+    crc: int
+    size: int
+    role: str = ROM_OWN
 
 
 def _machine(element) -> Machine:
@@ -126,6 +153,19 @@ def required_zips(index, machine) -> list:
         names.append(name)
         queue.extend(parent for parent in (row['cloneof'], row['romof']) if parent)
         queue.extend(index.get_mame_devices(name))
+    return names
+
+
+def required_devices(index, machine) -> list:
+    """Return the names of the devices with ROMs that ``machine`` references, also through other devices."""
+
+    names: list = []
+    queue = index.get_mame_devices(machine)
+    while queue:
+        name = queue.pop(0)
+        if name not in names:
+            names.append(name)
+            queue.extend(index.get_mame_devices(name))
     return names
 
 
@@ -299,6 +339,90 @@ def read_machine_element(name, hash_paths, mame_exe, working_dir='', is_cancelle
         return None
     with open(path, 'rb') as handle:
         return _find_machine(handle, name, is_cancelled)
+
+
+def _rom_role(rom, device) -> str:
+    if rom.get('optional') == 'yes' or (device and rom.get('bios')):
+        return ROM_OPTIONAL
+    if device:
+        return ROM_DEVICE
+    if rom.get('bios'):
+        return ROM_BIOS
+    return ROM_MERGED if rom.get('merge') else ROM_OWN
+
+
+def _collect_set_roms(stream, name, wanted, is_cancelled):
+    """Return the ROMs of the machine ``name`` and its devices, ``None`` when it is not in ``stream``.
+
+    ``wanted`` are the names of the machine and its devices, the read stops
+    when all were seen; ``None`` takes every machine of the stream as a device.
+    """
+
+    roms: dict = {}
+    root = None
+    for event, element in ET.iterparse(stream, events=('start', 'end')):
+        if event == 'start':
+            root = element if root is None else root
+            continue
+        if element.tag != 'machine':
+            continue
+        machine = element.get('name')
+        if wanted is None or machine in wanted:
+            roms[machine] = [
+                SetRom(rom.get('name', ''), int(rom.get('crc'), 16), int(rom.get('size') or 0),
+                       _rom_role(rom, machine != name))
+                for rom in element.findall('rom') if rom.get('crc')]
+            if wanted is not None and len(roms) == len(wanted):
+                break
+        root.clear()
+        if is_cancelled is not None and is_cancelled():
+            raise MameIndexCancelled()
+    own = roms.pop(name, None)
+    if own is None:
+        return None
+    return tuple(own + [rom for device in roms.values() for rom in device])
+
+
+def read_set_roms(name, hash_paths, mame_exe, working_dir='', devices=(),
+                  is_cancelled=None):
+    """Return the :class:`SetRom` files of the MAME set ``name`` and its devices, ``None`` when unknown.
+
+    The files of the parent and the BIOS that the set uses are listed too
+    (a complete, non-merged set); dumps that do not exist are left out. Asks
+    ``mame_exe -listxml name``, else reads ``mame.xml`` of a hash folder,
+    where only the devices named in ``devices`` are found. The last results
+    are kept until their source changes. Blocking, like
+    :func:`read_machine_element`; a failure is logged and gives ``None``.
+
+    Raises:
+        MameIndexCancelled: When ``is_cancelled()`` is true.
+    """
+
+    exe = mame_exe if mame_exe and os.path.isfile(mame_exe) else ''
+    for source in (exe, find_source(hash_paths, '')):
+        if not source:
+            continue
+        wanted = None if source == exe else frozenset((name, *devices))
+        try:
+            stat = os.stat(source)
+            key = (name, source, stat.st_size, stat.st_mtime, wanted)
+            if key in _rom_memo:
+                return _rom_memo[key]
+            if wanted is None:
+                with _listxml_output(exe, working_dir, name, LISTXML_TIMEOUT) as stream:
+                    roms = _collect_set_roms(stream, name, None, is_cancelled)
+            else:
+                with open(source, 'rb') as stream:
+                    roms = _collect_set_roms(stream, name, wanted, is_cancelled)
+        except (OSError, ET.ParseError) as error:
+            log(f'UMSA mame_xml: no ROM list of {name} from {source}: {error}', level='warning')
+            continue
+        if roms is not None:
+            if len(_rom_memo) >= ROM_MEMO_LIMIT:
+                _rom_memo.pop(next(iter(_rom_memo)))
+            _rom_memo[key] = roms
+            return roms
+    return None
 
 
 def scan_machine_index(repo, hash_paths, mame_exe, working_dir='',

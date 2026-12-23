@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import posixpath
 from dataclasses import dataclass
+from functools import lru_cache
 from urllib.parse import quote
 
 from ..logging import log
@@ -108,7 +109,8 @@ def _missing(rel, target, rom_paths):
     return find_in_rompath(rel, rom_paths) is None and not os.path.isfile(target)
 
 
-def download_plan(emurun, links, layout, rom_paths=(), index=None, machine=None):
+def download_plan(emurun, links, layout, rom_paths=(), index=None, machine=None,
+                  is_complete=lambda _swl, _name: False):
     """Return the :class:`RomDownload` list that fills the missing files of the set of ``emurun``.
 
     The set itself first (when its archive is in neither ``rom_paths`` nor
@@ -118,11 +120,16 @@ def download_plan(emurun, links, layout, rom_paths=(), index=None, machine=None)
     ``emurun.hash_paths``) and, with ``machine`` (a MAME start), the missing
     sets of that machine. Everything goes where the ROM cache puts it
     (``layout``, a ``CacheLayout``). Sets without URLs are left out.
+    ``is_complete(list, set)`` tells whether the archives at hand have every
+    file of a set: a merged parent zip holds its clones, a non-merged zip its
+    parent, BIOS and device files. Then nothing of that set is missing.
     """
 
     swl_name = emurun.swl_name or ''
     set_name = emurun.set_name or ''
     plan = []
+    # one read of MAME's file list per set
+    complete = lru_cache(maxsize=None)(is_complete)
 
     def add(key, rel, target):
         if any(entry.target == target for entry in plan):
@@ -135,8 +142,9 @@ def download_plan(emurun, links, layout, rom_paths=(), index=None, machine=None)
     if relative:
         target = layout.archive_path(
             swl_name, set_name, posixpath.basename(relative), emurun.source)
-        searched = () if swl_name in NONMAME else rom_paths
-        if _missing(relative.replace('/', os.sep), target, searched):
+        nonmame = swl_name in NONMAME
+        if (_missing(relative.replace('/', os.sep), target, () if nonmame else rom_paths)
+                and (nonmame or not complete(swl_name, set_name))):
             add(link_key(swl_name), relative, target)
     if swl_name in NONMAME:
         return plan
@@ -147,7 +155,7 @@ def download_plan(emurun, links, layout, rom_paths=(), index=None, machine=None)
             rel = f'{other}.zip'
             target = layout.archive_path(
                 'mame', other, rel, own_source if other == name else None)
-            if _missing(rel, target, rom_paths):
+            if _missing(rel, target, rom_paths) and not complete('mame', name):
                 add('mame', rel, target)
 
     if swl_name == 'mame':
@@ -157,10 +165,14 @@ def download_plan(emurun, links, layout, rom_paths=(), index=None, machine=None)
             add_machine_sets(emurun.set_clone, None)
         return plan
 
-    for swl, name, _entry in software_chain(emurun.hash_paths or [], swl_name, set_name)[1:]:
+    (_swl, _name, software), *needed = software_chain(
+        emurun.hash_paths or [], swl_name, set_name)
+    for swl, name, _entry in needed:
         rel = f'{swl}/{name}.zip'
         target = layout.archive_path(swl, name, f'{name}.zip')
-        if _missing(rel.replace('/', os.sep), target, rom_paths):
+        parent = swl == swl_name and software is not None and name == software.cloneof
+        if (_missing(rel.replace('/', os.sep), target, rom_paths)
+                and not (parent and complete(swl_name, set_name))):
             add('swl', rel, target)
     if machine:
         add_machine_sets(machine, emurun.source)

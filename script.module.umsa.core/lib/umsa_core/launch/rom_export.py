@@ -17,6 +17,7 @@ from ..logging import log
 from ..mame_xml import required_disks, required_rom_zips
 from .rom_cache import copy_to_cache, find_in_rompath, is_cached
 from .rom_list import MARK_COPY, MARK_DECIDE, ReviewEntry
+from .set_builder import plan_set
 
 SWL_NAME = 'mame'
 # Batocera system folder of every driver source the mapping does not know.
@@ -78,6 +79,8 @@ class ExportReport:
         current: Number of files that already had a current copy.
         planned: Destination paths a dry run would write.
         missing: ``(rel path, set that needs it)`` of files not in the rompath.
+        merged: Number of clones without a zip of their own whose files are
+            in the parent's zip.
         error: Why the run stopped early (``<destination>: <OSError>``), ``''``
             when it went through.
     """
@@ -86,6 +89,7 @@ class ExportReport:
     current: int = 0
     planned: list[str] = field(default_factory=list)
     missing: list[tuple] = field(default_factory=list)
+    merged: int = 0
     error: str = ''
 
 
@@ -174,16 +178,40 @@ def _plan_set(plan, seen_jobs, index, set_name, source) -> None:
             plan.jobs.append(job)
 
 
+def merged_check(index, rom_paths: Sequence[str],
+                 read_roms: Callable) -> Callable[[str], bool]:
+    """Return ``check(set)``: whether a clone without a zip is in the zips of its parents (merged sets).
+
+    ``read_roms(set)`` returns the ``SetRom`` files of a set
+    (:func:`umsa_core.mame_xml.read_set_roms`), ``None`` when unknown.
+    """
+
+    def check(set_name):
+        machine = index.get_mame_machine(set_name)
+        if machine is None or not machine['cloneof']:
+            return False
+        parents = [path for path in (
+            find_in_rompath(f'{name}.zip', rom_paths)
+            for name in required_rom_zips(index, set_name)[1:]) if path is not None]
+        roms = read_roms(set_name) if parents else None
+        return bool(roms) and plan_set(roms, None, parents).startable
+
+    return check
+
+
 def run_export(plan: ExportPlan, layout: ExportLayout, rom_paths: Sequence[str],
                wait: Wait | None = None,
                progress: Callable[[int, int, str], None] | None = None,
-               dry_run: bool = False) -> ExportReport:
+               dry_run: bool = False,
+               in_parent: Callable[[str], bool] = lambda _set: False) -> ExportReport:
     """Copy the files of ``plan`` from ``rom_paths`` to ``layout``.
 
     A destination is written once however many jobs name it; a current copy
     (:func:`umsa_core.launch.rom_cache.is_cached`) is skipped, so a second run only
     adds what is missing. A file not found in ``rom_paths`` goes to
-    ``missing`` and the run goes on. ``dry_run`` copies nothing. ``wait``
+    ``missing`` and the run goes on, except the zip of a set whose files
+    are in its parent's zip (``in_parent(set)``, :func:`merged_check`).
+    ``dry_run`` copies nothing. ``wait``
     (:data:`umsa_core.abort.Wait`) stops a running copy with
     :class:`umsa_core.abort.ShutdownRequested`, which removes the partial
     file. ``progress(done, total, rel)`` is called before each file.
@@ -204,7 +232,9 @@ def run_export(plan: ExportPlan, layout: ExportLayout, rom_paths: Sequence[str],
         if progress is not None:
             progress(position, total, job.rel)
         original = find_in_rompath(job.rel, rom_paths)
-        if original is None:
+        if original is None and job.kind == 'zip' and in_parent(job.file_set):
+            report.merged += 1
+        elif original is None:
             report.missing.append((job.rel, job.set_name))
         elif is_cached(original, destination):
             report.current += 1

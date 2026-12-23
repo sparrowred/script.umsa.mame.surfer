@@ -6,19 +6,26 @@ import ntpath
 import os
 import stat
 import subprocess
+import threading
 from collections.abc import Callable
+from contextlib import contextmanager
+from dataclasses import replace
 from pathlib import Path
 
 from umsa_core import log
 from umsa_core import process as process_module
+from umsa_core.background_call import CallCancelled, run_in_background
+from umsa_core.launch import supermodel
 from umsa_core.launch.chd_extractor import extract_chd
 from umsa_core.launch.cmdline import get_cmd_line_options
 from umsa_core.launch.emurun import EmuRun
 from umsa_core.launch.rom_cache import (
+    CacheCopyCancelled,
     CacheLayout,
     cache_archives,
     cache_mame_roms,
     downloaded_mame_roots,
+    find_in_rompath,
 )
 from umsa_core.launch.rom_extractor import existing_files, extract_rom, set_needs_build
 from umsa_core.launch.rom_finder import (
@@ -30,10 +37,20 @@ from umsa_core.launch.rom_finder import (
 )
 from umsa_core.launch.rom_links import download_plan
 from umsa_core.launch.savestates import state_subdir
-from umsa_core.mame_xml import open_index
+from umsa_core.launch.set_builder import build_set, plan_set, software_roms
+from umsa_core.mame_xml import (
+    ROM_MERGED,
+    ROM_OPTIONAL,
+    open_index,
+    read_set_roms,
+    required_devices,
+    required_zips,
+)
 from umsa_core.support import marp_download
+from umsa_core.swl_xml import find_hash_file, load_software
 
 DEMUL_LISTROMS_TIMEOUT = 30  # seconds
+ROM_LIST_POLL_MS = 50
 
 # EmulatorSetupError.reason: why the emulator cannot be set up (machine-readable).
 UNSUPPORTED = 'unsupported'
@@ -328,6 +345,114 @@ class LaunchPreparer:
         if roots:
             self._with_rompath(emurun, roots, self.mame_ini.get('rompath', []))
 
+    @contextmanager
+    def _machine_index(self, wanted=True):
+        """Yield the machine index, ``None`` without one or when it is not ``wanted``."""
+
+        index = open_index(self.dat_db) if wanted and self.dat_db else None
+        try:
+            yield index
+        finally:
+            if index is not None:
+                index.connection.close()
+
+    def _set_archives(self, emurun, index):
+        """Return the set's own zip (``None`` without one) and the zips of its parent, BIOS and device sets.
+
+        Looks beside the own zip, in the rompath and in the ROM cache. The
+        ``index`` names the sets of a ``mame`` set; without it, and for a
+        software list, only the parent is known.
+        """
+
+        swl_name, layout = emurun.swl_name, self.cache_layout
+        subfolder = '' if swl_name == 'mame' else swl_name
+        folders = [os.path.join(path, subfolder) for path in self.mame_ini.get('rompath', [])]
+
+        def cached(name, source=None):
+            return os.path.dirname(layout.archive_path(swl_name, name, f'{name}.zip', source))
+
+        name = emurun.set_name
+        own = emurun.zips[0] if emurun.zips else find_in_rompath(
+            f'{name}.zip', [*folders, cached(name, emurun.source)])
+        if swl_name == 'mame' and index is not None:
+            names = required_zips(index, name)[1:]
+        else:
+            names = [emurun.set_clone] if emurun.set_clone and emurun.set_clone != name else []
+        beside = [os.path.dirname(own)] if own else []
+        found = (find_in_rompath(f'{other}.zip', [*beside, *folders, cached(other)])
+                 for other in names)
+        return own, [path for path in found if path is not None]
+
+    def _read_roms(self, emurun, index, dialog=None, wait=None):
+        """Return the files of the complete set of ``emurun`` from the MAME XML, ``None`` without a list.
+
+        With ``wait`` the read runs in a worker thread, so a slow
+        ``mame.xml`` can be cancelled.
+        """
+
+        hash_paths = self.mame_ini.get('hashpath', [])
+        name = emurun.set_name
+        if emurun.swl_name != 'mame':
+            hash_file = find_hash_file(hash_paths, emurun.swl_name)
+            software = load_software(hash_file, name) if hash_file else None
+            return software_roms(software) if software is not None else None
+        devices = required_devices(index, name) if index is not None else ()
+        stop = threading.Event()
+
+        def read():
+            return read_set_roms(
+                name, hash_paths, self.mame_exe, self.mame_dir, devices, stop.is_set)
+
+        if wait is None:
+            return read()
+        try:
+            return run_in_background(
+                read, wait, dialog.iscanceled if dialog else None, ROM_LIST_POLL_MS)
+        except CallCancelled as error:
+            raise CacheCopyCancelled(f'reading the files of {name} cancelled') from error
+        finally:
+            stop.set()
+
+    def _plan_set(self, emurun, index, own, others, dialog=None, wait=None, game_roms=None):
+        """Return the :class:`umsa_core.launch.set_builder.SetPlan` of ``emurun``, ``None`` without a file list.
+
+        ``game_roms`` are the files the emulator itself lists for the set
+        (Supermodel): those have to be there, the files MAME lists on top are
+        taken when they are found, and nothing else may be in the zip.
+        """
+
+        roms = self._read_roms(emurun, index, dialog, wait)
+        if game_roms is not None:
+            roms = [*game_roms, *(replace(rom, role=ROM_OPTIONAL) for rom in roms or ())]
+        if not roms:
+            return None
+        return plan_set(roms, own, others, exact=game_roms is not None)
+
+    def _build_set(self, emurun, plan, dialog, wait):
+        name = emurun.set_name
+        return build_set(plan, self.cache_layout.archive_path(
+            emurun.swl_name, name, f'{name}.zip', emurun.source), dialog, wait)
+
+    def find_set(self, emurun, dialog=None, wait=None, game_roms=None):
+        """Fill ``emurun.zips``/``chds`` of a set for another emulator (rompath, else ROM cache).
+
+        A clone without a zip of its own (merged sets) is built from its
+        parent's zip into the ROM cache, also while the setting ``rom_cache``
+        is off: no emulator could start it otherwise. ``game_roms`` as in
+        :meth:`_plan_set`. Raises like :func:`umsa_core.launch.set_builder.build_set`.
+        """
+
+        (self._find_roms or find_roms)(emurun, self.mame_ini.get('rompath', []))
+        clone = emurun.set_clone
+        if not emurun.zips and clone and clone != emurun.set_name:
+            with self._machine_index(emurun.swl_name == 'mame') as index:
+                own, others = self._set_archives(emurun, index)
+                if any(os.path.basename(path) == f'{clone}.zip' for path in others):
+                    plan = self._plan_set(emurun, index, own, others, dialog, wait, game_roms)
+                    if plan is not None and plan.startable:
+                        emurun.zips = [self._build_set(emurun, plan, dialog, wait)]
+        use_cached_archive(emurun, self.cache_layout)
+
     def download_plan(self, emurun, links, machine=None):
         """Return the downloads that fill the missing files of ``emurun``.
 
@@ -338,36 +463,49 @@ class LaunchPreparer:
         """
 
         swl_name = emurun.swl_name or ''
-        needs_index = swl_name == 'mame' or (machine and swl_name not in NONMAME)
-        index = open_index(self.dat_db) if needs_index and self.dat_db else None
-        try:
+        with self._machine_index(
+                swl_name == 'mame' or (machine and swl_name not in NONMAME)) as index:
+
+            def is_complete(swl, name):
+                run = emurun
+                if (swl, name) != (emurun.swl_name, emurun.set_name):
+                    run = EmuRun(swl_name=swl, set_name=name)
+                own, others = self._set_archives(run, index)
+                if own is None and not others:
+                    return False
+                plan = self._plan_set(run, index, own, others)
+                return plan is not None and plan.complete
+
             return download_plan(
                 emurun, links, self.cache_layout, self.mame_ini.get('rompath', []),
-                index=index, machine=machine)
-        finally:
-            if index is not None:
-                index.connection.close()
+                index=index, machine=machine, is_complete=is_complete)
 
-    def cache_archives(self, emurun, dialog=None, wait=None):
-        """Copy the archives of ``emurun`` into the ROM cache (:func:`umsa_core.launch.rom_cache.cache_archives`).
+    def cache_archives(self, emurun, dialog=None, wait=None, game_roms=None):
+        """Put the archives of ``emurun`` into the ROM cache (:func:`umsa_core.launch.rom_cache.cache_archives`).
 
-        A ``mame`` set also gets the sets it needs from the machine index;
-        without an index (no DAT scan) only its own zip is copied. Raises
-        like :func:`umsa_core.launch.rom_cache.copy_to_cache`.
+        The zip gets every file of the set, taken from its own, parent, BIOS
+        and device zips; a zip that has them all is copied. When MAME's file
+        list or a file of the set is missing, the zips are copied as they
+        are: with the machine index the set and the sets it needs, without
+        one (no DAT scan) only its own. ``game_roms`` as in :meth:`_plan_set`.
+        Raises like :func:`umsa_core.launch.set_builder.build_set`.
         """
 
-        index = None
-        if emurun.swl_name == 'mame':
-            index = open_index(self.dat_db) if self.dat_db else None
-            if index is None:
+        mame = emurun.swl_name == 'mame'
+        with self._machine_index(mame) as index:
+            complete_zip = ''
+            if emurun.zips and emurun.swl_name not in NONMAME:
+                own, others = self._set_archives(emurun, index)
+                plan = None
+                if others or game_roms is not None:
+                    plan = self._plan_set(emurun, index, own, others, dialog, wait, game_roms)
+                if plan is not None and plan.startable and not plan.misses(ROM_MERGED):
+                    complete_zip = self._build_set(emurun, plan, dialog, wait)
+            if mame and index is None and not complete_zip:
                 log('UMSA Emu: no machine index (DAT scan), the ROM cache copies only '
                     f'{emurun.set_name}.zip', level='info')
-        try:
-            cache_archives(emurun, self.cache_layout, dialog, wait,
-                           index=index, rom_paths=self.mame_ini.get('rompath', []))
-        finally:
-            if index is not None:
-                index.connection.close()
+            cache_archives(emurun, self.cache_layout, dialog, wait, index=index,
+                           rom_paths=self.mame_ini.get('rompath', []), complete_zip=complete_zip)
 
     def _cache_mame_roms(self, emurun, actset, index, dialog, wait):
         """Copy the sets of the machine index into the cache and add ``-rompath`` to the arguments."""
@@ -418,6 +556,24 @@ class LaunchPreparer:
                 f'-rom={emurun.set_name}'
             ])
         emurun.args = params
+
+    @staticmethod
+    def _supermodel_roms(emurun):
+        """Return the files ``Games.xml`` lists for the set, ``None`` without a readable ``Games.xml``.
+
+        Raises:
+            EmulatorSetupError: The installed Supermodel does not know the set.
+        """
+
+        path = supermodel.find_games_xml(emurun.emu_exe, emurun.working_dir)
+        games = supermodel.load_games(path) if path else None
+        if games is None:
+            log('UMSA Emu: no Games.xml of Supermodel found, using the files MAME lists',
+                level='info')
+            return None
+        if emurun.set_name not in games:
+            raise EmulatorSetupError(f'{emurun.set_name!r} is not in {path}', UNSUPPORTED)
+        return games[emurun.set_name]
 
     def fsuae(self, emurun):
         """Set the FS-UAE arguments.
@@ -520,6 +676,14 @@ class LaunchPreparer:
             )
             return None
 
+        if (link_path / chd_file.name).is_file() and not link_path.is_symlink():
+            log(
+                f"UMSA Emu: launch={launch_id} CHD symlink not needed: "
+                f"{link_path} has a copy of {chd_file.name}",
+                level="debug",
+            )
+            return None
+
         if os.path.lexists(link_path):
             if (_is_directory_link(os.lstat(link_path))
                     and os.path.realpath(link_path) == str(source_dir)):
@@ -595,15 +759,14 @@ class LaunchPreparer:
         find_nonmame = self._find_nonmame_roms
         if find_nonmame is None:
             find_nonmame = find_nonmame_roms
-        find_roms_func = self._find_roms
-        if find_roms_func is None:
-            find_roms_func = find_roms
-        uses_mame_rompath = emurun.swl_name not in NONMAME
-        if not uses_mame_rompath:
+        exe_lower = emu_infos['exe'].lower()
+        supermodel_set = emurun.swl_name == 'mame' and supermodel.is_supermodel(exe_lower)
+        game_roms = self._supermodel_roms(emurun) if supermodel_set else None
+        if emurun.swl_name in NONMAME:
             find_nonmame(emurun, self.nonmame)
+            use_cached_archive(emurun, self.cache_layout)
         else:
-            find_roms_func(emurun, self.mame_ini.get('rompath', []))
-        use_cached_archive(emurun, self.cache_layout)
+            self.find_set(emurun, dialog, wait, game_roms)
 
         zips = emurun.zips or []
         chds = emurun.chds or []
@@ -616,8 +779,8 @@ class LaunchPreparer:
             raise RomNotFoundError(
                 f'no ROM/CHD of {emurun.swl_name!r}/{emurun.set_name!r}')
         emurun.hash_paths = self.mame_ini.get('hashpath', [])
-        start_archive = emu_infos.get('zip', False)
-        exe_lower = emu_infos['exe'].lower()
+        # Supermodel only reads zips.
+        start_archive = emu_infos.get('zip', False) or supermodel_set
         # WHDLoad games are .lha archives that only fs-uae-launcher starts, as
         # they are; FS-UAE itself gets every disk of the extracted set as an option.
         whdload = 'whdload' in emurun.swl_name
@@ -659,7 +822,7 @@ class LaunchPreparer:
         else:
             if self.rom_cache:
                 update_dialog(dialog, 20, 'caching roms/chds...')
-                self.cache_archives(emurun, dialog, wait)
+                self.cache_archives(emurun, dialog, wait, game_roms)
                 zips = emurun.zips or []
                 chds = emurun.chds or []
             if zips and zips[0]:

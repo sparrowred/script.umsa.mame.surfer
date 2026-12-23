@@ -306,18 +306,18 @@ class Emulation:
         find_nonmame_roms(self.emurun, self.nonmame, exodos_shell)
         use_cached_archive(self.emurun, self.launch_preparer.cache_layout)
 
-    def find_roms(self, swl_name=None, set_name=None):
+    def find_roms(self, swl_name=None, set_name=None, dialog=None, wait=None):
         """Find the ROM zip and CHD files in the MAME rompath.
 
         With ``swl_name`` and ``set_name`` (VGM) the result is returned and
-        ``emurun`` is not touched; otherwise ``emurun`` is filled (a
-        downloaded archive in the ROM cache counts too) and ``None`` returned.
+        ``emurun`` is not touched; otherwise ``emurun`` is filled
+        (:meth:`LaunchPreparer.find_set`: also from the ROM cache or out of
+        the parent's zip, with ``dialog`` and ``wait``) and ``None`` returned.
         """
         if swl_name and set_name:
             return find_roms(EmuRun(swl_name=swl_name, set_name=set_name), self.rom_paths)
         else:
-            find_roms(self.emurun, self.rom_paths)
-            use_cached_archive(self.emurun, self.launch_preparer.cache_layout)
+            self.launch_preparer.find_set(self.emurun, dialog, wait)
             return None
 
     def download_plan(self, links, machine=None):
@@ -325,7 +325,7 @@ class Emulation:
         return self.launch_preparer.download_plan(self.emurun, links, machine)
 
     def cache_archives(self, dialog=None, wait=None):
-        """Copy the found archives into the ROM cache (:meth:`LaunchPreparer.cache_archives`)."""
+        """Put the found archives into the ROM cache (:meth:`LaunchPreparer.cache_archives`)."""
         self.launch_preparer.cache_archives(self.emurun, dialog, wait)
 
     def extract_rom(self, dialog=None, wait=None):

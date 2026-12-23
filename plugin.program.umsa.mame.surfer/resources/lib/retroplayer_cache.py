@@ -181,7 +181,7 @@ def prepare_playfile(ctx):
     if swl_name in NONMAME:
         ctx.emulation.find_nonmame_roms()
     else:
-        ctx.emulation.find_roms()
+        ctx.emulation.find_roms(dialog=ctx.emu_dialog, wait=ctx.wait)
     zips = emurun.zips or []
     chds = emurun.chds or []
     xbmc.log(f"UMSA gui: retroplayer: zips={zips!r} chds={chds!r}", xbmc.LOGDEBUG)
@@ -204,7 +204,7 @@ def prepare_playfile(ctx):
         return os.path.join(emurun.folder, files[0])
 
     if ctx.rom_cache:
-        # a MAME set also gets its parent and BIOS: the core looks beside the file
+        # a MAME set also gets its parent and BIOS files
         ctx.emulation.cache_archives(ctx.emu_dialog, ctx.wait)
         zips = emurun.zips or []
         chds = emurun.chds or []
