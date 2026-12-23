@@ -7,6 +7,8 @@ value (a new ``ggdb``, the history pointer) is seen by every module.
 
 from dataclasses import dataclass, field
 
+from umsa_core.launch.rom_cache import CacheLayout
+from umsa_core.music.controller import MusicSettings
 from umsa_core.software_details import FAVORITE_DEFAULT
 
 from .constants import KIND_SOFTWARE, SOFTWARE_BUTTON
@@ -46,6 +48,36 @@ class Services:
     abort_wait: object = None
     manual_viewer: object = None
     archive_cache: object = None
+
+
+@dataclass
+class Settings:
+    """The Core settings and the values that follow from them.
+
+    The window keeps this one object and fills it again (:meth:`apply`) after
+    the settings dialog, so the workflow contexts see the new values.
+
+    Attributes:
+        core: ``SharedSettings``: the values as stored.
+        paths: ``EmulationPaths``: the MAME and chdman paths that are used.
+            The ones in ``core`` may be empty or wrong.
+        music: What the music code of Core reads; refilled, never replaced.
+        cache_layout: One layout for extracted sets and copies of all starts.
+    """
+
+    core: object = None
+    paths: object = None
+    music: MusicSettings = field(default_factory=MusicSettings)
+    cache_layout: object = None
+
+    def apply(self, core, paths, data_dir):
+        """Take over new Core settings and the paths resolved from them."""
+
+        self.core = core
+        self.paths = paths
+        self.music.apply(core, data_dir, paths.mame_exe)
+        self.cache_layout = CacheLayout(
+            core.rom_temp_dir, core.batocera_layout, paths.batomame)
 
 
 @dataclass

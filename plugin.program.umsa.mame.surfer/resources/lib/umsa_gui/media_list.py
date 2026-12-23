@@ -190,7 +190,7 @@ def sid_local_path(settings, cache, art, set_info):
         LookupError: The file of the row cannot be located.
     """
 
-    roots = settings.artwork_source_roots()
+    roots = settings.core.artwork_roots()
     if copies_media(cache, art):
         path = local_media_path(art, set_info, roots, cache)
     else:
@@ -295,7 +295,7 @@ def _add_media_files(ctx, video, manual, music, extras):
     """
 
     groups = {'video': video, 'manual': manual, 'audio': music, 'extra': extras}
-    sidplay = optional_plugins.music_players(ctx.settings).sid_playable()
+    sidplay = optional_plugins.music_players(ctx.settings.music).sid_playable()
     sids = {id(art) for art, _set_info in _sid_rows(ctx.software)}
     for machine in ctx.software.info:
         for set_info in machine:
@@ -392,7 +392,7 @@ def choose_media(ctx):
         # show the title, keep the short set name as id for playback
         for title, vgmitem in _sorted_titles(ctx.software.vgms, ctx.software.vgm_titles):
             music.append({'name': title, 'id': "vgm::" + vgmitem, 'year': '', 'maker': ''})
-    if ctx.software.spcs and optional_plugins.music_players(ctx.settings).spc_playable():
+    if ctx.software.spcs and optional_plugins.music_players(ctx.settings.music).spc_playable():
         for title, spcitem in _sorted_titles(ctx.software.spcs, ctx.software.spc_titles):
             music.append({'name': tr(S.SPC_ENTRY, title), 'id': f"{ENTRY_SPC}::{spcitem}",
                         'year': '', 'maker': ''})
@@ -567,10 +567,10 @@ def music_sets(ctx):
     if software.vgms:
         for title, name in _sorted_titles(software.vgms, software.vgm_titles):
             sets.append(MusicSet(KIND_VGM, name, title))
-    if software.spcs and optional_plugins.music_players(ctx.settings).spc_playable():
+    if software.spcs and optional_plugins.music_players(ctx.settings.music).spc_playable():
         for title, name in _sorted_titles(software.spcs, software.spc_titles):
             sets.append(MusicSet(KIND_SPC, name, title))
-    if optional_plugins.music_players(ctx.settings).sid_playable():
+    if optional_plugins.music_players(ctx.settings.music).sid_playable():
         for art, set_info in _sid_rows(software):
             stem = os.path.splitext(os.path.basename(sid_playback.relative_sid_path(art)))[0]
             sets.append(MusicSet(KIND_SID, str(art['art_id']), stem, art, set_info))
@@ -591,7 +591,7 @@ def _read_music_files(ctx, music_set):
         return vgm_track_lengths(vgm_archive(ctx.services.emulation, music_set.key))
     if music_set.kind == KIND_SPC:
         return spc_playback.read_spc_set(
-            ctx.services, ctx.settings, ctx.software, music_set.key)
+            ctx.services, ctx.settings.music, ctx.software, music_set.key)
     return sid_local_path(
         ctx.settings, ctx.services.archive_cache, music_set.art, music_set.set_info)
 

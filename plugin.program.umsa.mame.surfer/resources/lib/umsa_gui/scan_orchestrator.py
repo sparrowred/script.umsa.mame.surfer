@@ -11,8 +11,8 @@ import xbmc
 import xbmcgui
 from umsa_core import ShutdownRequested
 from umsa_core.cabinet_pack import update_cabinet_pack
-from umsa_core.database import DBMod
 from umsa_core.default_filter import new_filter_entries
+from umsa_core.library import open_library
 from umsa_core.scan.progress import run_scan_with_progress
 from umsa_core.umsa_db_download import download_and_update_umsa_db
 
@@ -68,7 +68,6 @@ class ScanCtx:
     view: object = None
     services: object = None
     settings: object = None
-    filters: object = None
     listing: object = None
     start_scan: object = None
     refuse_while_scanning: object = None
@@ -252,13 +251,8 @@ def update(ctx, what, core_data_paths):
                 progress_dialog.update(100, tr(S.DB_REOPENING))
                 ctx.services.ggdb.open_db(settings_folder)
             else:
-                ctx.services.ggdb = DBMod(
-                    settings_folder,
-                    ctx.settings.nonmame,
-                    ctx.filters.filter_lists,
-                    ctx.settings.region_preferences,
-                )
-                ctx.services.ggdb.art_queries.set_archive_cache(ctx.services.archive_cache)
+                ctx.services.ggdb = open_library(
+                    core_data_paths, ctx.settings.core, ctx.services.archive_cache)
         except Exception as error:  # noqa: BLE001 - reported to the user
             _db_open_failed(ctx, progress_dialog, error)
             return False
@@ -282,11 +276,11 @@ def update(ctx, what, core_data_paths):
 
         scans = ctx.services.scans
         runs = {
-            'dat': ('dats', lambda: scans.dats(ctx.settings.datdir)),
+            'dat': ('dats', lambda: scans.dats(ctx.settings.core.support_files_dir)),
             'exo': ('exodos', scans.exodos),
             'gb64': ('gb64', scans.gb64),
             'art': ('artwork', lambda: scans.artwork(
-                [ctx.settings.progettosnaps, ctx.settings.own_artwork])),
+                [ctx.settings.core.progettosnaps_dir, ctx.settings.core.own_artwork_dir])),
         }
         scan_name, scan = runs[what]
 

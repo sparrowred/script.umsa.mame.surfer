@@ -34,31 +34,37 @@ def _core_data_paths(db_path):
 
 
 class DBMod:
-    """Persistent connections to umsa.db and status.db and their accessors."""
+    """Persistent connections to umsa.db and status.db and their accessors.
 
-    def __init__(self, db_path, nonmame=None, filter_lists=None, region_preferences=()):
+    Programs open it with :func:`umsa_core.library.open_library`, which also
+    applies the settings.
 
-        self.nonmame = nonmame
-        self.region_preferences = tuple(region_preferences)
+    Attributes:
+        nonmame: Folders of the non-MAME collections (``SharedSettings.nonmame``).
+        region_preferences: Preferred regions, the most important first.
+    """
+
+    def __init__(self, db_path):
+
+        self.nonmame = None
+        self.region_preferences = ()
         # filter, order and selector state of the game lists; asks for the
         # connection on every call because open_db() replaces it
         self.gamelist = Gamelist(lambda: self.gdb)
         # artwork joined with the game tables; nonmame can change later
         self.art_queries = ArtworkQueries(
             lambda: self.gdb, self.gamelist, lambda: self.nonmame)
-        if not filter_lists:
-            filter_lists = {}
 
         # Clean up whatever was opened if setup fails partway through. The
         # connection attributes may not all exist yet at that point, so the
         # cleanup helpers look them up defensively.
         try:
-            self._open_persistent_databases(db_path, filter_lists)
+            self._open_persistent_databases(db_path)
         except Exception:
             self.close()
             raise
 
-    def _open_persistent_databases(self, db_path, filter_lists):
+    def _open_persistent_databases(self, db_path):
         """Open the persistent umsa.db/status.db connections and prepare them."""
 
         self.db_paths = _core_data_paths(db_path)
@@ -75,7 +81,9 @@ class DBMod:
         self.sdb.row_factory = sqlite3.Row
         self.sdbc = self.sdb.cursor()
 
-        self.gamelist.define_filter(filter_lists)
+        # The count reads the game tables: a umsa.db without them fails here,
+        # not at the first list.
+        self.gamelist.define_filter({})
 
         # One transaction; a failure propagates.
         apply_migrations(self.sdb)

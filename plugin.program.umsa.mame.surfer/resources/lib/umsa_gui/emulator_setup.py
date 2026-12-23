@@ -260,7 +260,7 @@ def configure_emulator(ctx, emu_info=None, reconfigure=False):
             'exe': exe,
             'dir': os.path.dirname(exe),
             'zip': 0,
-            'mode': ctx.settings.emulation_start,
+            'mode': ctx.settings.core.emulation_start,
         }
     else:
         emu_info = dict(emu_info)
@@ -338,7 +338,7 @@ def _marp_select_items(ctx, marps):
     """Return the list items of the MARP select dialog, the snap of each set as icon."""
 
     snaps = ctx.services.ggdb.art_queries.get_mame_snaps(
-        [marp['set_name'] for marp in marps], ctx.settings.artwork_source_roots())
+        [marp['set_name'] for marp in marps], ctx.settings.core.artwork_roots())
     items = []
     for marp in marps:
         item = xbmcgui.ListItem(

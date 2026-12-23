@@ -51,7 +51,7 @@ def youtube_mode():
 
 
 def music_players(settings):
-    """Return the music player rules (``KodiMusicPlayers``) for ``settings``.
+    """Return the music player rules (``KodiMusicPlayers``) for the ``MusicSettings``.
 
     The instance is kept for the same settings object, so the adapter logs a
     missing GME add-on once and not at every call.

@@ -32,7 +32,7 @@ from . import optional_plugins
 
 
 def any_kind_playable(settings):
-    """Return whether a player for any format exists, without a database query."""
+    """Return whether the ``MusicSettings`` give a player for any format, without a database query."""
 
     return core_any_kind_playable(settings, optional_plugins.music_players(settings))
 

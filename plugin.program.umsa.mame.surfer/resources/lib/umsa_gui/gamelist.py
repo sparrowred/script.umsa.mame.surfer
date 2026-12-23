@@ -518,7 +518,7 @@ def _machine_move(ctx, pos, force):
             gamelist_item.setArt({'icon': snap})
         return
     cabinet = ctx.services.ggdb.art_queries.get_set_artwork(
-        int(gamelist_id), 'cabinets', ctx.settings.artwork_source_roots(), family=False)
+        int(gamelist_id), 'cabinets', ctx.settings.core.artwork_roots(), family=False)
     xbmc.log(f"UMSA gui: gamelist_move: pos {pos}: cabinet of machine {gamelist_id}: {cabinet!r}",
              xbmc.LOGDEBUG)
     if cabinet:
@@ -534,7 +534,7 @@ def _fit_preview(ctx, gamelist_item):
     if ratio:
         snap_aspect.fit_control(
             ctx.view.getControl(GAME_LIST_IMAGE_FIXED), float(ratio),
-            GAME_LIST_IMAGE_BOX, ctx.settings.aratio, centered=True)
+            GAME_LIST_IMAGE_BOX, ctx.settings.core.aspect_ratio, centered=True)
 
 
 def gamelist_move(ctx, pos=None, force=False):
@@ -579,7 +579,7 @@ def gamelist_move(ctx, pos=None, force=False):
     panel_snap = ctx.software.panel_snap
     in_panel = bool(panel_snap) and str(panel_snap[0]) == gamelist_id
     snap, machines, display = ctx.services.ggdb.art_queries.get_artwork_by_software_id(
-        gamelist_id, 'snap', ctx.settings.artwork_source_roots(), not in_panel)
+        gamelist_id, 'snap', ctx.settings.core.artwork_roots(), not in_panel)
     if in_panel:
         _software_id, snap, display = panel_snap
     if snap:

@@ -27,7 +27,7 @@ class DefaultEmulatorCtx:
     Attributes:
         services: ``ggdb`` and ``dialog``.
         software: ``actset`` and ``oldset``.
-        settings: ``mame_exe``.
+        settings: The MAME executable.
         show_artwork: Refreshes the text list (``show_artwork``); set after
             the artwork context exists.
     """
@@ -46,7 +46,7 @@ def current_default(ctx):
     """
 
     actset = ctx.software.actset
-    mame_available = bool(ctx.settings.mame_exe)
+    mame_available = bool(ctx.settings.paths.mame_exe)
     try:
         emulators = ctx.services.ggdb.emulators
         defaults = emulators.get_default_emulators(

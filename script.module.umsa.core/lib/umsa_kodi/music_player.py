@@ -69,8 +69,7 @@ def run_music_player(settings, wait: Callable[[int], bool], *, dialog=None, play
     Never raises: a failure is logged and shown as one notification.
 
     Args:
-        settings: ``MusicSettings`` or the frontend settings (players,
-            ``settings_folder`` for the SID check).
+        settings: ``MusicSettings`` (players, ``settings_folder`` for the SID check).
         wait: Abort-aware ``wait(ms) -> bool`` (``make_abort_wait``).
         dialog: ``xbmcgui.Dialog``; a new one without.
         player: ``xbmc.Player`` that stops a video first; a new one without.

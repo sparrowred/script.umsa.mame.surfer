@@ -42,7 +42,8 @@ def read_spc_set(services, settings, software, set_name):
     """Unpack the SPC set ``set_name`` into the cache and return its ``SpcSet``.
 
     No dialog and no notification: the caller runs it behind the progress
-    dialog (worker thread) and reports the failure.
+    dialog (worker thread) and reports the failure. ``settings`` are the
+    ``MusicSettings``.
 
     Raises:
         LookupError: No way to unpack the archive worked, or it holds no track.
@@ -66,7 +67,7 @@ def load_spc(ctx, set_name):
     try:
         return progress_call.call_with_progress(
             ctx.services, S.CHOOSE_MEDIA, S.LOADING,
-            lambda: read_spc_set(ctx.services, ctx.settings, ctx.software, set_name))
+            lambda: read_spc_set(ctx.services, ctx.settings.music, ctx.software, set_name))
     except CallCancelled:
         log('UMSA gui: SPC unpacking cancelled', level='debug')
     except ShutdownRequested:

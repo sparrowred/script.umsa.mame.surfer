@@ -259,7 +259,7 @@ def show_snap_compare(ctx):
     pictures = snap_pictures(ctx.software)
     if not pictures:
         return False
-    if ctx.settings.aratio != DEFAULT_ASPECT_RATIO:
+    if ctx.settings.core.aspect_ratio != DEFAULT_ASPECT_RATIO:
         # Python cannot size the pictures of a list: the boxes of the skin
         # have the right shape on a 16:9 screen only.
         pictures = [replace(picture, aspect='') for picture in pictures]

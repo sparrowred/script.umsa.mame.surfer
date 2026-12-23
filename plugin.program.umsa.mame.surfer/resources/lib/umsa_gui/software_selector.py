@@ -191,7 +191,7 @@ def select_software(ctx, software_id, set_id=None):
     ctx.software.oldset = ()
 
     info, pos_machine, pos_set = _visible_machines(
-        all_info, pos_machine, pos_set, ctx.settings.vgm_show_machine_list)
+        all_info, pos_machine, pos_set, ctx.settings.core.vgm_show_machine_list)
     ctx.software.info = info
     ctx.software.software_id = software_id
     ctx.software.actset = info[pos_machine][pos_set]
@@ -225,7 +225,7 @@ def _stop_previous_media(ctx):
     """
 
     video_playing = forget_ended_video(ctx.software, ctx.services.player)
-    if ctx.settings.playvideo and video_playing and not ctx.software.already_playing:
+    if ctx.settings.core.auto_play_videos and video_playing and not ctx.software.already_playing:
         ctx.services.player.stop()
     elif time.monotonic() < ctx.software.intro_vgm_until:
         # the service has no "stop the intro" command; the window only ends music it started itself
@@ -387,11 +387,11 @@ def _start_intro_media(ctx, software_id):
 
     if _music_plays(ctx):
         return
-    if (ctx.settings.playvideo and not ctx.software.already_playing
+    if (ctx.settings.core.auto_play_videos and not ctx.software.already_playing
             and _auto_video(ctx, software_id)):
         return
 
-    intro_duration = ctx.settings.vgm_intro_duration
+    intro_duration = ctx.settings.core.vgm_intro_duration
     if (intro_duration > 0 and ctx.software.vgms
             and not ctx.services.player.isPlayingVideo()):
         play_vgm = choice(tuple(ctx.software.vgms))
@@ -429,7 +429,7 @@ def _auto_video(ctx, software_id):
             return True
     else:
         video_file = resolve_artwork_path(
-            video['art'], set_info, ctx.settings.artwork_source_roots(),
+            video['art'], set_info, ctx.settings.core.artwork_roots(),
             archive_cache=ctx.services.archive_cache)
         if not video_file:
             xbmc.log(f"UMSA gui: video of set {set_info['id']} cannot be resolved",
@@ -459,7 +459,7 @@ def _video_is_copied(cache, art):
 def _cached_video(ctx, art, set_info):
     """Return the cached local copy of a video row, ``''`` if there is none."""
 
-    roots = ctx.settings.artwork_source_roots()
+    roots = ctx.settings.core.artwork_roots()
     cache = ctx.services.archive_cache
     location = archive_location(art, roots)
     if location is not None:
@@ -475,7 +475,7 @@ def _copy_video_later(ctx, software_id, video):
     """
 
     args = (ctx, ctx.software.video_generation, software_id, video,
-            ctx.settings.artwork_source_roots(), ctx.services.archive_cache)
+            ctx.settings.core.artwork_roots(), ctx.services.archive_cache)
     threading.Thread(
         target=_copy_video, args=args, name="umsa-video-copy", daemon=True).start()
 
@@ -515,7 +515,7 @@ def play_requested_video(ctx, request):
     software_id, set_id, path, label = request
     player = ctx.services.player
     if (ctx.software.software_id != software_id
-            or not ctx.settings.playvideo
+            or not ctx.settings.core.auto_play_videos
             or ctx.software.already_playing
             or player.isPlayingVideo() or player.isPlayingAudio()
             or music_client.active()

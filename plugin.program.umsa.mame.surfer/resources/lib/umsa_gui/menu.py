@@ -279,7 +279,7 @@ def _music_is_playing(ctx):
 
 
 def _music_available(ctx):
-    return music_client.any_kind_playable(ctx.settings)
+    return music_client.any_kind_playable(ctx.settings.music)
 
 
 def _close(ctx):
@@ -338,8 +338,8 @@ def _play_music(ctx):
 
     ggdb = ctx.services.ggdb
     run_music_player(
-        ctx.settings, ctx.services.abort_wait, dialog=ctx.services.dialog,
-        player=ctx.services.player, players=optional_plugins.music_players(ctx.settings),
+        ctx.settings.music, ctx.services.abort_wait, dialog=ctx.services.dialog,
+        player=ctx.services.player, players=optional_plugins.music_players(ctx.settings.music),
         music_filter=music_client.filter_of(ggdb.gamelist if ggdb is not None else None),
         on_video_stopped=lambda: _video_stopped(ctx), background=True)
 

@@ -153,7 +153,7 @@ def apply_music_info_setting(ctx):
     """
 
     try:
-        shown = bool(ctx.settings.musicinfo)
+        shown = bool(ctx.settings.core.show_music_info)
         ctx.view.getControl(MUSIC_INFO).setVisibleCondition(
             _KODI_MUSIC_CONDITION if shown else 'False')
         ctx.view.getControl(MUSIC_INFO_UMSA).setVisibleCondition(

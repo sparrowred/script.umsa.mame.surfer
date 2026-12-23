@@ -169,15 +169,15 @@ def set_machine_pic(ctx, tile, use_set):
     """Show the machine artwork of ``use_set`` on the machine tile ``tile``.
 
     Scanned cabinets (``ctx.software.machine_cabinets``) win; without a
-    cabinet scan the fixed progettosnaps path (``ctx.settings.cab_path``) is
+    cabinet scan the fixed progettosnaps path (``ctx.settings.paths.cab_path``) is
     used, after one a machine without a cabinet gets ``''`` (empty tile). A
     cabinet of another set (parent, clone or stand-in machine) sets the
     ``cabinet`` property, the skin shows a badge.
     """
 
-    roots = ctx.settings.artwork_source_roots()
+    roots = ctx.settings.core.artwork_roots()
     tile.setArt({'icon': get_machine_artwork_path(
-        use_set, ctx.settings.cab_path, SKIN_MEDIA_FOLDER,
+        use_set, ctx.settings.paths.cab_path, SKIN_MEDIA_FOLDER,
         cabinets=ctx.software.machine_cabinets, source_roots=roots,
         guess_cabinet=not ctx.services.ggdb.art_queries.has_cabinet_scan())})
     stands_in = machine_cabinet_stands_in(use_set, ctx.software.machine_cabinets, roots)
@@ -198,7 +198,7 @@ def create_artworklist(ctx):
     """Fill the left and right artwork lists; also sum up play count and time played."""
 
     has_media = False
-    sidplay = optional_plugins.music_players(ctx.settings).sid_playable()
+    sidplay = optional_plugins.music_players(ctx.settings.music).sid_playable()
     ctx.software.panel_snap = None
     snap_of_actset = False
     actset_id = (ctx.software.actset or {}).get('id')
@@ -225,7 +225,7 @@ def create_artworklist(ctx):
                 # cache extract or copy it, which the media menu does on demand
                 if art_category in ('right', 'left'):
                     filename = resolve_artwork_path(
-                        art, set_info, ctx.settings.artwork_source_roots(),
+                        art, set_info, ctx.settings.core.artwork_roots(),
                         archive_cache=ctx.services.archive_cache)
                 # the game list previews this very URL, which Kodi has cached by now
                 if (art['type'] == 'snap' and filename and not snap_of_actset
@@ -328,7 +328,7 @@ def _size_fixed_image(ctx, items):
     if ratio:
         snap_aspect.fit_control(
             ctx.view.getControl(LEFT_IMAGE_FIXED), float(ratio), LEFT_IMAGE_FIXED_BOX,
-            ctx.settings.aratio)
+            ctx.settings.core.aspect_ratio)
 
 
 def show_artwork(ctx, howmuch='all'):

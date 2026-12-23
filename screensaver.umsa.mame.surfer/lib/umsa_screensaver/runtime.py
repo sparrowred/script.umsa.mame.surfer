@@ -5,8 +5,7 @@ import traceback
 import xbmc
 import xbmcgui
 from umsa_core import set_log
-from umsa_core.database import DBMod
-from umsa_core.default_filter import DEFAULT_FILTER_NAME
+from umsa_core.library import activate_last_filter, open_library
 from umsa_core.screensaver_request import REQUEST_MODE_ROTATION, decode_request
 from umsa_core.window_properties import FRONTEND_ADDON_ID
 from umsa_core_kodi import (
@@ -38,29 +37,8 @@ class ScreensaverRuntime:
     def __init__(self):
         self.ggdb = None
         self.monitor = None
-        self.settings_folder = None
-        self.nonmame = {}
-        self.core_settings = None
         self.artwork_roots = {}
         self.archive_cache = None
-
-    def _nonmame_roots(self):
-        """Return the configured non-MAME roots for artwork path resolution."""
-
-        settings = get_core_settings()
-        self.core_settings = settings
-        nonmame = settings.nonmame
-        self.nonmame = nonmame
-        return nonmame
-
-    def _artwork_roots(self):
-        """Store and return the configured folder of every artwork source.
-
-        Read after ``_nonmame_roots()``, from the same Core settings.
-        """
-
-        self.artwork_roots = self.core_settings.artwork_roots()
-        return self.artwork_roots
 
     def open_software(self, software_id):
         """Open the currently displayed software in the Games frontend."""
@@ -111,14 +89,11 @@ class ScreensaverRuntime:
     def _open_library(self):
         """Open the databases and the archive cache with the last used filter."""
 
-        self.ggdb = DBMod(self.settings_folder, self._nonmame_roots())
-        # Rows of a moved folder cannot be resolved until the next artwork scan.
-        self.ggdb.art_queries.set_source_roots(self._artwork_roots())
-        self.archive_cache = get_archive_cache(self.core_settings)
-        self.ggdb.art_queries.set_archive_cache(self.archive_cache)
-        self.ggdb.ensure_default_filter()
-        start_filter = self.ggdb.history.last_used_filter() or DEFAULT_FILTER_NAME
-        self.ggdb.gamelist.define_filter(self.ggdb.history.load_filter_selections(start_filter))
+        core_settings = get_core_settings()
+        self.artwork_roots = core_settings.artwork_roots()
+        self.archive_cache = get_archive_cache(core_settings)
+        self.ggdb = open_library(self.core_data_paths, core_settings, self.archive_cache)
+        activate_last_filter(self.ggdb)
         self.ggdb.gamelist.set_filter_enabled(True)
 
     def _run(self, request=None):
@@ -152,7 +127,6 @@ class ScreensaverRuntime:
                 }.get(level, xbmc.LOGDEBUG),
             ))
             self.core_data_paths = get_core_data_paths(create=True)
-            self.settings_folder = self.core_data_paths.data_dir
             if not self.core_data_paths.umsa_db.is_file():
                 xbmc.log(
                     "UMSA Screensaver: UMSA database is missing from the Core data directory",

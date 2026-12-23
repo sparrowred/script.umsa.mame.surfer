@@ -416,7 +416,7 @@ def _play_vgm_track(ctx, set_name, track, album=False):
         FileNotFoundError: The zip of the set is missing.
     """
 
-    if optional_plugins.music_players(ctx.settings).vgm_addon():
+    if optional_plugins.music_players(ctx.settings.music).vgm_addon():
         vgm_addon_playback.play_vgm_track_addon(ctx.vgm_addon, set_name, track, album=album)
         return
     if album:
@@ -426,7 +426,7 @@ def _play_vgm_track(ctx, set_name, track, album=False):
     xbmc.log(f"UMSA gui: get vgmfile - {vgm_zipfile}")
     member = track_member(vgm_zipfile, track)
     header = parse_vgm_header(vgm_zipfile, member, logger=log)
-    plan = calculate_playback_plan(header, max_seconds=ctx.settings.vgm_max_duration)
+    plan = calculate_playback_plan(header, max_seconds=ctx.settings.core.vgm_max_duration)
     # Core turns the title into "<title> -MM:ss (<dB> dB)"
     title = format_vgm_title(member, ctx.software.actset['gamename'])
     music_client.play_vgm(f'{set_name}:{track:03d}', info=title, plan=plan)
@@ -469,7 +469,7 @@ def _local_file(ctx, location, archive_member):
 def _show_media_text(ctx, art, set_info, label):
     """Show a text or HTML file or member in the Kodi text viewer."""
 
-    roots = ctx.settings.artwork_source_roots()
+    roots = ctx.settings.core.artwork_roots()
     location = archive_location(art, roots) if art.get('archive_member') else None
     fallback = text_fallback(art.get('source'))
     if location is not None:
@@ -493,7 +493,7 @@ def _open_media(ctx, art, set_info, label, fullscreen=False):
     if kind == 'text':
         _show_media_text(ctx, art, set_info, label)
         return
-    roots = ctx.settings.artwork_source_roots()
+    roots = ctx.settings.core.artwork_roots()
     cache = ctx.services.archive_cache
     if copies_media(cache, art):
         path = progress_call.call_with_progress(
@@ -560,7 +560,7 @@ def _sid_file(ctx, art, set_info):
         CallCancelled: The user cancelled the copy.
     """
 
-    roots = ctx.settings.artwork_source_roots()
+    roots = ctx.settings.core.artwork_roots()
     cache = ctx.services.archive_cache
     if copies_media(cache, art):
         path = progress_call.call_with_progress(
@@ -601,8 +601,8 @@ def open_manual(ctx, path):
     extraction stays silent.
     """
 
-    viewer = ctx.settings.pdfviewer
-    if viewer and ctx.settings.pdf_prefer_external:
+    viewer = ctx.settings.core.pdf_viewer
+    if viewer and ctx.settings.core.pdf_prefer_external:
         _open_external_manual(ctx, viewer, path)
         return
     pages_dir = xbmcvfs.translatePath(MANUAL_PAGES_DIR)
@@ -986,7 +986,7 @@ def _external_file(settings, cache, art, set_info):
         OSError, KeyError, zipfile.BadZipFile: The copy or extraction fails.
     """
 
-    roots = settings.artwork_source_roots()
+    roots = settings.core.artwork_roots()
     if art.get('archive_member'):
         location = archive_location(art, roots)
         if location is None:
@@ -1006,7 +1006,7 @@ def _open_external_file(ctx, art, set_info):
     the user is told so.
     """
 
-    viewer = ctx.settings.pdfviewer if media_kind(art_file_name(art)) == 'pdf' else ''
+    viewer = ctx.settings.core.pdf_viewer if media_kind(art_file_name(art)) == 'pdf' else ''
     if not viewer and not desktop.desktop_session():
         error_notify.notify_error(
             ctx.services.dialog, S.MEDIA_FILE_FAILED, reason_id=S.REASON_NO_EXTERNAL_PROGRAM)

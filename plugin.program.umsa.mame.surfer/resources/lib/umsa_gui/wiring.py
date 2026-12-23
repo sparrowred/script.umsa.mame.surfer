@@ -8,7 +8,7 @@ contexts of the modules it calls. ``build_contexts`` creates them once.
 import functools
 from dataclasses import dataclass
 
-from umsa_core.database import DBMod
+from umsa_core.library import open_library
 from umsa_core_kodi import publish_through_kodi
 
 from . import artwork_presenter, default_emulator, software_selector
@@ -114,9 +114,8 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     filter_ctx = FilterCtx(
         view=view, services=services, filters=filters, listing=listing)
     scan = ScanCtx(
-        view=view, services=services, settings=settings, filters=filters,
-        listing=listing, start_scan=start_scan,
-        refuse_while_scanning=refuse_while_scanning,
+        view=view, services=services, settings=settings, listing=listing,
+        start_scan=start_scan, refuse_while_scanning=refuse_while_scanning,
         core_data_paths=core_data_paths)
     # the menu opens the lists and dialogs of the other modules
     menu.filter_ui = filter_ctx
@@ -126,7 +125,7 @@ def build_contexts(*, view, services, history, software, filters, listing,  # no
     menu.media = media
     status_overview = StatusOverviewCtx(
         services=services, core_data_paths=core_data_paths,
-        open_db=lambda: DBMod(str(core_data_paths.data_dir)))
+        open_db=lambda: open_library(core_data_paths, settings.core))
     menu.status_overview = status_overview
 
     return Contexts(

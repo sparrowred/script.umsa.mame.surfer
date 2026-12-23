@@ -15,13 +15,12 @@ import xbmc
 import xbmcgui
 from emulator_launcher import PLAYTIME_MIN_SECONDS, LaunchCtx, launch_emulator
 from retroplayer_cache import RetroplayerCtx, RetroplayerWatch, run_retroplayer
-from settings_adapter import FrontendSettings
 from umsa_core import ShutdownRequested, set_log
 from umsa_core.artwork import HORIZONTAL_RATIO, VERTICAL_RATIO
 from umsa_core.browser import browser_available
-from umsa_core.database import DBMod
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.launch.emulation import Emulation
+from umsa_core.library import activate_last_filter, apply_settings, open_library
 from umsa_core.scan.scans import Scans
 from umsa_core.settings import EmulationPaths
 from umsa_core.window_properties import SCREENSAVER_IMAGE_MODES, SCREENSAVER_MODE_NONE
@@ -126,6 +125,7 @@ from umsa_gui.state import (
     History,
     ListState,
     Services,
+    Settings,
     SoftwareState,
     View,
 )
@@ -300,7 +300,7 @@ class UMSA(xbmcgui.WindowXML):
         self.software = SoftwareState()
         self.filters = FilterState()
         self.listing = ListState()
-        self.settings = FrontendSettings(settings_folder=SETTINGS_FOLDER)
+        self.settings = Settings()
 
         self.ctx = build_contexts(
             view=self.view, services=self.services, history=self.history,
@@ -405,7 +405,7 @@ class UMSA(xbmcgui.WindowXML):
             self._left_image_widths = (
                 self.getControl(LEFT_IMAGE_HORI).getWidth(),
                 self.getControl(LEFT_IMAGE_VERT).getWidth())
-        aspect = _LEFT_IMAGE_ASPECTS.get(self.settings.aratio)
+        aspect = _LEFT_IMAGE_ASPECTS.get(self.settings.core.aspect_ratio)
         if aspect is not None:
             _4to3, _3to4 = self._left_image_widths
             self.getControl(LEFT_IMAGE_HORI).setWidth(int(_4to3 / aspect * 1.77)) # 4:3
@@ -413,7 +413,7 @@ class UMSA(xbmcgui.WindowXML):
         for control_id, ratio in (
                 (GAME_LIST_IMAGE_HORI, HORIZONTAL_RATIO), (GAME_LIST_IMAGE_VERT, VERTICAL_RATIO)):
             fit_control(self.getControl(control_id), ratio, GAME_LIST_IMAGE_BOX,
-                        self.settings.aratio, centered=True)
+                        self.settings.core.aspect_ratio, centered=True)
 
         # the saved filters come from status.db: the first onInit fills the
         # list in _init_once, a later one here
@@ -449,10 +449,10 @@ class UMSA(xbmcgui.WindowXML):
         if self.services.player.isPlayingVideo():
             self.software.already_playing = True
 
+        core, paths = self.settings.core, self.settings.paths
         self.services.emulation = Emulation(
-            self.settings.temp_dir, self.settings.mameini, self.settings.mame_dir,
-            self.settings.mame_exe, self.settings.chdman_exe, nonmame=self.settings.nonmame,
-            terminal=self.settings.terminal, rom_cache=self.settings.rom_cache,
+            core.rom_temp_dir, paths.mame_ini, paths.mame_working_dir, paths.mame_exe,
+            paths.chdman_exe, nonmame=core.nonmame, terminal=core.terminal, rom_cache=core.rom_cache,
             cache_layout=self.settings.cache_layout, dat_db=str(CORE_DATA_PATHS.dat_db))
 
         # receive commands of the screensaver add-on and events of the music service
@@ -461,7 +461,7 @@ class UMSA(xbmcgui.WindowXML):
         self.services.abort_wait = make_abort_wait(self.vgm_monitor)
 
         # filters are loaded from status.db after the database is open and the
-        # one-time legacy import has run (the migration runs at DBMod open)
+        # one-time legacy import has run (the migration runs when it opens)
         # no filter until the stored one is loaded: an empty list would hide everything
         self.filters.filter_lists = {}
         self.filters.act_filter = DEFAULT_FILTER_NAME
@@ -469,15 +469,13 @@ class UMSA(xbmcgui.WindowXML):
         # scans write through their own connections; created before the
         # first start's DAT scan and kept when update('db') replaces ggdb
         self.services.scans = Scans(
-            CORE_DATA_PATHS, lambda: self.settings.nonmame,
+            CORE_DATA_PATHS, lambda: self.settings.core.nonmame,
             lambda: (self.services.emulation.mame_ini.get('hashpath', []),
-                     self.settings.mame_exe, self.settings.mame_dir))
+                     self.settings.paths.mame_exe, self.settings.paths.mame_working_dir))
 
         if CORE_DATA_PATHS.umsa_db.is_file():
-            self.services.ggdb = DBMod(
-                SETTINGS_FOLDER, self.settings.nonmame,
-                self.filters.filter_lists, self.settings.region_preferences)
-            self.services.ggdb.art_queries.set_archive_cache(self.services.archive_cache)
+            self.services.ggdb = open_library(
+                CORE_DATA_PATHS, core, self.services.archive_cache)
             # a umsa.db without software (broken download) is fetched again,
             # once, before the default filter is created from it
             if not self.services.ggdb.games.has_software():
@@ -499,29 +497,23 @@ class UMSA(xbmcgui.WindowXML):
         else:
             # DB download in foreground, DAT scan in background, only on a
             # profile without dat.db and with a support files folder
-            # dat.db is created by DBMod right after the download: look before
+            # opening the library after the download creates dat.db: look before
             had_dat_db = CORE_DATA_PATHS.dat_db.is_file()
             if not scan_orchestrator.update(self.ctx.scan_orchestrator, 'db', CORE_DATA_PATHS):
                 xbmc.log("UMSA gui: onInit: no umsa.db after download, closing",
                          xbmc.LOGERROR)
                 self.close()
                 return False
-            if had_dat_db or not self.settings.datdir:
+            if had_dat_db or not core.support_files_dir:
                 xbmc.log("UMSA gui: onInit: no automatic DAT scan (dat.db exists "
                          "or no support files folder is set)")
             else:
                 self._start_scan('dat')
 
         startup_import.run_startup_import(self.ctx.startup_import)
-        # status.db has no default filter on the first start
-        self.services.ggdb.ensure_default_filter()
-        # the start filter is the one used last
-        self.filters.act_filter = (
-            self.services.ggdb.history.last_used_filter() or DEFAULT_FILTER_NAME)
-        self.filters.filter_lists = self.services.ggdb.history.load_filter_selections(
-            self.filters.act_filter)
+        self.filters.act_filter, self.filters.filter_lists = activate_last_filter(
+            self.services.ggdb)
         filter_ui.remember_saved(self.ctx.filter_ui)
-        self.services.ggdb.gamelist.define_filter(self.filters.filter_lists)
         filter_ui.refresh_category_list(self.ctx.filter_ui)
 
         self.history.last = self.services.ggdb.history.load_lastgames()
@@ -710,10 +702,10 @@ class UMSA(xbmcgui.WindowXML):
             core_settings, PLATFORM, home=os.path.expanduser('~')
         )
 
-        self.settings.apply(core_settings, emu_settings)
-        self._apply_settings_to_services(core_settings)
+        self.settings.apply(core_settings, emu_settings, CORE_DATA_PATHS.data_dir)
+        self._apply_settings_to_services()
 
-    def _apply_settings_to_services(self, core_settings):
+    def _apply_settings_to_services(self):
         """Hand re-read settings to the objects that copied them in onInit.
 
         On the first call (from onInit) neither object exists yet; after the
@@ -723,23 +715,21 @@ class UMSA(xbmcgui.WindowXML):
         a changed size applies as well.
         """
 
-        settings = self.settings
+        core, paths = self.settings.core, self.settings.paths
         old_cache = self.services.archive_cache
-        self.services.archive_cache = get_archive_cache(core_settings)
+        self.services.archive_cache = get_archive_cache(core)
         if old_cache is not None:
             old_cache.close()
         emulation = self.services.emulation
         if emulation is not None:
             emulation.apply_settings(
-                settings.temp_dir, settings.mameini, settings.mame_dir, settings.mame_exe,
-                settings.chdman_exe, settings.nonmame, settings.terminal,
-                rom_cache=settings.rom_cache, cache_layout=settings.cache_layout)
+                core.rom_temp_dir, paths.mame_ini, paths.mame_working_dir, paths.mame_exe,
+                paths.chdman_exe, core.nonmame, core.terminal,
+                rom_cache=core.rom_cache, cache_layout=self.settings.cache_layout)
             screensaver_vgm.apply_music_info_setting(self.ctx.screensaver_vgm)
         ggdb = self.services.ggdb
         if ggdb is not None:
-            ggdb.nonmame = settings.nonmame
-            ggdb.region_preferences = settings.region_preferences
-            ggdb.art_queries.set_archive_cache(self.services.archive_cache)
+            apply_settings(ggdb, core, self.services.archive_cache)
 
     # --- emulators ------------------------------------------------------
 
@@ -755,7 +745,7 @@ class UMSA(xbmcgui.WindowXML):
                 emu_dialog=self.services.emu_dialog,
                 dialog=self.services.dialog,
                 player=self.services.player,
-                rom_cache=self.settings.rom_cache,
+                rom_cache=self.settings.core.rom_cache,
                 cache_layout=self.settings.cache_layout,
                 wait=self.services.abort_wait,
                 game_client=emu_infos.get('game_client', ''),
@@ -776,8 +766,8 @@ class UMSA(xbmcgui.WindowXML):
             emu_dialog=self.services.emu_dialog,
             dialog=self.services.dialog,
             player=self.services.player,
-            mame_dir=self.settings.mame_dir,
-            emulation_start=self.settings.emulation_start,
+            mame_dir=self.settings.paths.mame_working_dir,
+            emulation_start=self.settings.core.emulation_start,
             keep_video=bool(self.software.already_playing),
             stop_screensaver=screensaver_vgm.stop_screensaver,
             stop_music=music_client.stop_all,

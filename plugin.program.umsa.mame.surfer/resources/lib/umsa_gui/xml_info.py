@@ -32,7 +32,7 @@ class XmlInfoCtx:
     Attributes:
         services: ``dialog``, ``emulation`` (``mame_ini``) and ``abort_wait``.
         software: ``actset``.
-        settings: ``mame_exe`` and ``mame_dir``.
+        settings: The MAME executable and its working directory.
     """
 
     services: object = None
@@ -87,7 +87,7 @@ def _read(ctx, swl, name, is_cancelled):
     hash_paths = ctx.services.emulation.mame_ini.get('hashpath', [])
     if swl == 'mame':
         return read_machine_element(
-            name, hash_paths, ctx.settings.mame_exe, ctx.settings.mame_dir, is_cancelled)
+            name, hash_paths, ctx.settings.paths.mame_exe, ctx.settings.paths.mame_working_dir, is_cancelled)
     hash_file = swl_xml.find_hash_file(hash_paths, swl)
     return swl_xml.load_software(hash_file, name) if hash_file else None
 
