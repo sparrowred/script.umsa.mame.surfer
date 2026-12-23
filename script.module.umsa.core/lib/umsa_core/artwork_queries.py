@@ -173,16 +173,9 @@ class ArtworkQueries:
         machine_row = games.get_machine_name(end_result['swl_system_id'])
         end_result.update({'machine_name': machine_row[0] if machine_row else ''})
 
-        if 'snap' in art_types or 'titles' in art_types:
-            machine = rand_art['id'] if end_result['swl_name'] == 'mame' else end_result['swl_system_id']
-            art_displayinfo = self._execute(
-                "SELECT display_rotation, display_type \
-                FROM sets WHERE id = ?", (machine,)
-            ).fetchone()
-            # A list without a system has no machine to read the display from.
-            end_result.update(art_displayinfo or {'display_rotation': 0, 'display_type': ''})
-        else:
-            end_result.update({'display_rotation': 0, 'display_type': ''})
+        # Needed for every type: a cover row gets the snap as its left picture.
+        end_result.update(games.get_display_info(
+            rand_art['id'] if end_result['swl_name'] == 'mame' else end_result['swl_system_id']))
 
         if (end_result['swl_name'] == 'exodos') or (end_result['swl_name'].startswith('gb64_')):
             lefttype = 'covers' if end_result['type'] in ('snap', 'titles', 'videosnaps') else 'snap'

@@ -23,20 +23,19 @@ from .media_files import art_file_name, media_kind
 def check_image_aspect(set_info: dict) -> str:
     """Return the skin orientation ``'Vertical'``, ``'Horizontal'`` or ``'NotScaled'``.
 
-    ``set_info`` needs ``display_rotation``, ``display_type``, ``category``
-    and ``swl_name``.
+    ``set_info`` needs the display columns of the machine: ``display_rotation``,
+    ``display_type`` and ``display_aspect``. The latter is ``''`` for a 4:3
+    screen, ``'native'`` when the image file has the right proportions and
+    ``None`` on a umsa.db without the column. A fixed ``'W:H'`` counts as 4:3.
     """
 
-    aspect_ratio = 'Vertical' if set_info['display_rotation'] in [90, 270] else 'Horizontal'
-    if (
-        set_info['display_type'] == 'lcd'
-        or set_info['category'] in (
-            'Electromechanical / Pinball', 'Handheld Game')
-        or set_info['swl_name'] in (
-            'gameboy', 'lynx', 'gamegear', 'vboy', 'vectrex')
-    ):
-        aspect_ratio = 'NotScaled'
-    return aspect_ratio
+    if set_info['display_aspect'] is None:
+        native = set_info['display_type'] in ('lcd', 'svg')
+    else:
+        native = set_info['display_aspect'] == 'native'
+    if native:
+        return 'NotScaled'
+    return 'Vertical' if set_info['display_rotation'] in (90, 270) else 'Horizontal'
 
 
 LEFT_IMAGELIST = (

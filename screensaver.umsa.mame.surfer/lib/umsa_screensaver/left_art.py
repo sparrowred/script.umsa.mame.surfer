@@ -49,8 +49,8 @@ def target_aspect(kind, display=None, image_size=None):
     file_aspect = image_aspect(image_size)
     if kind == SCREEN:
         if display == 'Horizontal' and file_aspect is not None and file_aspect < 1:
-            # The orientation is only known for snap/title rows: a portrait
-            # snap file belongs to a vertical game.
+            # Some games turn the picture of an unrotated screen: a portrait
+            # snap file is shown upright.
             return SCREEN_ASPECTS['Vertical']
         if display in SCREEN_ASPECTS:
             return SCREEN_ASPECTS[display]

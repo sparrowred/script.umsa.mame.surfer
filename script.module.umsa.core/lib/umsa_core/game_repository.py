@@ -17,6 +17,9 @@ from .sqlite import require_row_connection
 # Ids per ``IN (...)`` statement, below the 999-variable limit of older SQLite.
 _IN_BLOCK = 500
 
+# Display columns of ``sets``; softwarelist sets take them from their system.
+_DISPLAY_COLUMNS = ("display_type", "display_rotation", "display_aspect")
+
 # Shared by the series list and its count, so both always agree.
 _SERIES_FROM_WHERE = (
     "FROM series_seq "
@@ -68,18 +71,29 @@ class GameRepository:
         """
         require_row_connection(connection, "GameRepository")
         self._conn = connection
-        self._has_emulation_status: bool | None = None
+        self._set_columns: set | None = None
 
     @property
     def connection(self) -> sqlite3.Connection:
         return self._conn
 
-    def _emulation_status_column(self, table_alias: str) -> str:
-        """Return ``<alias>.emulation_status``, or ``NULL`` on a umsa.db without the column."""
-        if self._has_emulation_status is None:
-            columns = {row[1] for row in self._conn.execute('PRAGMA table_info("sets")')}
-            self._has_emulation_status = 'emulation_status' in columns
-        return f"{table_alias}.emulation_status" if self._has_emulation_status else "NULL"
+    def _set_column(self, table_alias: str, column: str) -> str:
+        """Return ``<alias>.<column>`` of ``sets``, or ``NULL`` on a umsa.db without the column."""
+        if self._set_columns is None:
+            self._set_columns = {
+                row[1] for row in self._conn.execute('PRAGMA table_info("sets")')}
+        return f"{table_alias}.{column}" if column in self._set_columns else "NULL"
+
+    def _machine_display_columns(self) -> str:
+        """Return the select list of the display columns of the machine of a set.
+
+        That is the set itself in the list ``mame``, else the system of its
+        list. Needs the tables ``sets``, ``swl`` and ``system_set``.
+        """
+        return ", ".join(
+            f"CASE WHEN swl.name = 'mame' THEN {self._set_column('sets', column)} "
+            f"ELSE {self._set_column('system_set', column)} END as {column}"
+            for column in _DISPLAY_COLUMNS)
 
     @staticmethod
     def _as_dicts(rows) -> list:
@@ -624,6 +638,9 @@ class GameRepository:
         gamename. ``emulation_status`` is the set's own status,
         ``system_emulation_status`` the one of the software list's system
         (``swl.system_id``); both ``None`` on a umsa.db without the column.
+        ``display_type``, ``display_rotation`` and ``display_aspect`` are
+        those of the machine: the set itself in ``mame``, else the system
+        (``None`` without one).
         """
         cursor = self._conn.cursor()
         try:
@@ -632,11 +649,11 @@ class GameRepository:
                 "   sets.id, sets.name, sets.gamename, sets.source, "
                 "   year.name as year, maker.name as maker, swl.name as swl, swl.system_abbr, swl.system_id, "
                 "   swl.description as swl_description, "
-                "   sets.display_type, sets.display_rotation, "
+                f"   {self._machine_display_columns()}, "
                 "   category.name as category, category.flag as category_flag, "
                 "   nplayers.name as nplayers, sets.cloneof_id, "
-                f"   {self._emulation_status_column('sets')} as emulation_status, "
-                f"   {self._emulation_status_column('system_set')} as system_emulation_status "
+                f"   {self._set_column('sets', 'emulation_status')} as emulation_status, "
+                f"   {self._set_column('system_set', 'emulation_status')} as system_emulation_status "
                 "FROM sets "
                 "JOIN year ON sets.year_id = year.id "
                 "JOIN maker ON sets.publisher_id = maker.id "
@@ -651,6 +668,23 @@ class GameRepository:
                 (software_id,)
             )
             return cursor.fetchall()
+        finally:
+            cursor.close()
+
+    def get_display_info(self, machine_id) -> dict:
+        """Return ``display_type``, ``display_rotation`` and ``display_aspect`` of a machine.
+
+        An unknown id or ``None`` (a list without a system) gives the values
+        of a 4:3 screen. ``display_aspect`` is ``None`` on a umsa.db without
+        the column.
+        """
+        columns = ", ".join(
+            f"{self._set_column('sets', column)} as {column}" for column in _DISPLAY_COLUMNS)
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(f"SELECT {columns} FROM sets WHERE id = ?", (machine_id,))
+            return _dict_or_none(cursor.fetchone()) or {
+                'display_type': '', 'display_rotation': 0, 'display_aspect': ''}
         finally:
             cursor.close()
 

@@ -637,6 +637,7 @@ class SoftwareDetails:
                     'machine_alternatives': alternatives,
                     'display_type': machine['display_type'],
                     'display_rotation': machine['display_rotation'],
+                    'display_aspect': machine['display_aspect'],
                     'category': machine['category'],
                     'nplayers': machine['nplayers'],
                     'clone': machine['cloneof_id'],
