@@ -178,7 +178,15 @@ msgid "Position variance (%)"
 msgstr ""
 
 msgctxt "#30106"
-msgid "How far a picture may lie away from its place, in percent of its size, so that the pictures do not form straight lines. 0 keeps the lines straight. Over a paused video it is always 20, so that the video shows through."
+msgid "How far the pictures lie away from straight lines. They get smaller by this percentage and move at random in the room they gain, so they never overlap. 0 keeps the lines straight. Over a paused video it is always 10."
+msgstr ""
+
+msgctxt "#30107"
+msgid "Free corner for the artwork"
+msgstr ""
+
+msgctxt "#30108"
+msgid "The tile in the bottom left corner stays empty, so that the artwork of the game info does not cover a picture. The bottom line gets about the height of that artwork. Needs the game info of the main settings."
 msgstr ""
 
 msgctxt "#30064"
@@ -194,7 +202,7 @@ msgid "Snaps per line: minimum"
 msgstr ""
 
 msgctxt "#30091"
-msgid "Fewest pictures per line when the wall shows snaps (or both). The number is chosen at random between minimum and maximum for every wall; it is an average, the lines hold a few more or less."
+msgid "Fewest pictures per line when the wall shows snaps (or both). The number is chosen at random between minimum and maximum for every wall; some lines hold one more."
 msgstr ""
 
 msgctxt "#30075"
@@ -202,7 +210,7 @@ msgid "Snaps per line: maximum"
 msgstr ""
 
 msgctxt "#30092"
-msgid "Most pictures per line when the wall shows snaps (or both). The number is chosen at random between minimum and maximum for every wall; it is an average, the lines hold a few more or less."
+msgid "Most pictures per line when the wall shows snaps (or both). The number is chosen at random between minimum and maximum for every wall; some lines hold one more."
 msgstr ""
 
 msgctxt "#30054"
@@ -210,7 +218,7 @@ msgid "Titles per line: minimum"
 msgstr ""
 
 msgctxt "#30093"
-msgid "Fewest pictures per line when the wall shows titles. The number is chosen at random between minimum and maximum for every wall; it is an average, the lines hold a few more or less."
+msgid "Fewest pictures per line when the wall shows titles. The number is chosen at random between minimum and maximum for every wall; some lines hold one more."
 msgstr ""
 
 msgctxt "#30055"
@@ -218,7 +226,7 @@ msgid "Titles per line: maximum"
 msgstr ""
 
 msgctxt "#30094"
-msgid "Most pictures per line when the wall shows titles. The number is chosen at random between minimum and maximum for every wall; it is an average, the lines hold a few more or less."
+msgid "Most pictures per line when the wall shows titles. The number is chosen at random between minimum and maximum for every wall; some lines hold one more."
 msgstr ""
 
 msgctxt "#30095"

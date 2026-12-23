@@ -21,7 +21,7 @@
             <visible>!String.IsEqual(Window(10000).Property(UMSA.Screensaver.Mode),cross) + ![String.IsEqual(Window(10000).Property(UMSA.Screensaver.Mode),wall) + Player.HasVideo + Player.Paused]</visible>
         </control>
         <control type="videowindow" id="2004">
-            <description>video window of the video mode, unused while Kodi plays fullscreen: 16:9, the screen divided by the golden ratio, at the margins of umsa_overlay.xml; a paused video of the user shows through the cross and the wall mode</description>
+            <description>video window of the video mode, unused while Kodi plays fullscreen: 16:9, the screen divided by the golden ratio, in the upper right corner; a paused video of the user shows through the cross and the wall mode</description>
             <posx>626</posx>
             <posy>60</posy>
             <width>1187</width>

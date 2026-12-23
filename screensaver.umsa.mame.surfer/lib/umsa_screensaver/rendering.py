@@ -176,8 +176,8 @@ def render_slide(ctx, filename, aspect):
 def render_wall(ctx, filename, aspect):
     """Show one picture in the next slot of the wall (wall mode).
 
-    It lies on top of its neighbours. The picture it replaces leaves
-    afterwards, so the slot is never empty in between.
+    The picture it replaces leaves afterwards, so the slot is never empty in
+    between.
     """
 
     saver = ctx.saver
@@ -209,24 +209,26 @@ def render_left_picture(ctx, art, roots):
 
     A snap/title/video row gets the flyer or cover of the set, every other
     row the snap. eXoDOS/GB64 rows bring ``left_pic`` along; the others use
-    the clone/parent fallback of ``ArtworkQueries.get_set_artwork``.
+    the clone/parent fallback of ``ArtworkQueries.get_set_artwork``. A wall
+    with a free corner sets the size of the picture.
     """
 
     saver = ctx.saver
+    box = ctx.wall.left_box if ctx.wall else None
     if art['type'] in SCREEN_ROW_TYPES:
         if 'left_pic' in art:  # noqa: SIM108 - readability
             snapshot = art['left_pic']
         else:
             snapshot = saver.get_set_artwork(art, left_picture_type(art), roots)
-        saver.show_left_art(snapshot, left_art.ARTWORK, use_cache=False)
+        saver.show_left_art(snapshot, left_art.ARTWORK, use_cache=False, box=box)
     elif 'left_pic' in art:
         saver.show_left_art(
-            art['left_pic'], left_art.SCREEN, display_for(art), use_cache=False)
+            art['left_pic'], left_art.SCREEN, display_for(art), use_cache=False, box=box)
     else:
         snapshot = saver.get_set_artwork(art, 'snap', roots)
         if snapshot and saver.check_snapshot(snapshot):
             saver.show_left_art(
-                snapshot, left_art.SCREEN, display_for(art), use_cache=False)
+                snapshot, left_art.SCREEN, display_for(art), use_cache=False, box=box)
         else:
             saver.show_left_art('')
 

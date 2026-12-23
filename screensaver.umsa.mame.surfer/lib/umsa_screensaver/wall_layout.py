@@ -2,10 +2,10 @@
 
 Kodi-free: picks the lines of a wall, places its slots, tells which slot gets
 the next picture and where the picture lies in it. Every line fills the screen
-width, but the lines hold different numbers of pictures.
+width; some lines hold one picture more than the others. The first slot of the
+bottom line can stay free for the left picture of the game info.
 """
 
-from itertools import combinations_with_replacement
 from random import choice, randint, sample, shuffle
 from typing import NamedTuple
 
@@ -16,22 +16,21 @@ from . import left_art
 from .constants import SCREEN_HEIGHT, SCREEN_WIDTH
 
 # The smallest gap between two slots and to the edge of the screen.
-GAP = 14
+GAP = 20
 
-# A line holds up to this many pictures more or less than the wall on average.
-LINE_SPREAD = 2
 MIN_PER_LINE = 2
 
-# How far the heights of the lines may miss the screen height.
-FIT_TOLERANCE = 0.03
+# How much less of the screen than the best mix of lines a mix may cover.
+COVER_TOLERANCE = 0.04
 
-# From this many pictures per line the left picture of the game info hides
-# whole slots; those it covers by more than this share stay empty.
-FREE_CORNER_FROM = 6
-FREE_CORNER_SHARE = 1 / 3
+# How far the line beside the left picture may differ from the other lines.
+CORNER_FEWER = 2
+CORNER_MORE = 1
 
-# Largest shift of a picture in percent of its slot; always used over a paused video.
+# Largest variance of the setting, in percent of the slot.
 MAX_VARIANCE = 20
+# Used over a paused video instead of the setting.
+PAUSED_VARIANCE = 10
 
 # Kodi sets the aspect mode only in the control constructor, so a picture
 # needs a stretching control (known aspect ratio) or one that keeps the
@@ -60,7 +59,7 @@ def resolve_wall(wall, available_types=WALL_ART_TYPES, picker=randint):
     The ``titles`` mode of ``wall`` decides what is shown: ``Snaps``, ``Titles``,
     ``Both`` (with the number of snaps per line) or ``Random`` (one of those
     three, once per wall; only among the choices whose artwork types are
-    available). ``per_line`` is the average number of pictures per line.
+    available). A line of the wall holds ``per_line`` pictures or one more.
 
     A type of ``available_types`` without artwork is never chosen: the other
     type is shown and ``per_line`` follows it. With no available type the
@@ -121,43 +120,64 @@ def _line_height(count, ratio):
     return (SCREEN_WIDTH - (count + 1) * GAP) / count / ratio
 
 
-def _height_scale(mix, ratio):
-    """Return the factor that makes the lines of ``mix`` fill the screen height."""
+def _line_sizes(mix, ratio):
+    """Return the ``(width, height)`` of the slots of every line of ``mix``.
 
-    return ((SCREEN_HEIGHT - (len(mix) + 1) * GAP)
-            / sum(_line_height(count, ratio) for count in mix))
+    Lines that are too high together shrink.
+    """
+
+    heights = [_line_height(count, ratio) for count in mix]
+    scale = min(1, (SCREEN_HEIGHT - (len(mix) + 1) * GAP) / sum(heights))
+    return [(int(height * scale * ratio), int(height * scale)) for height in heights]
 
 
-def line_mixes(per_line, ratio):
-    """Return the mixes of lines that fill the screen.
+def _covered(mix, ratio):
+    """Return the share of the screen the slots of ``mix`` cover."""
 
-    A mix is a tuple with the number of pictures of every line, ``per_line``
-    on average (rounded). Without a mix inside ``FIT_TOLERANCE`` only the
-    closest one is returned.
+    area = sum(count * width * height
+               for count, (width, height) in zip(mix, _line_sizes(mix, ratio)))
+    return area / (SCREEN_WIDTH * SCREEN_HEIGHT)
+
+
+def corner_line(per_line, ratio):
+    """Return the number of slots of the line beside the left picture.
+
+    Its height comes as close to the usual height of that picture as the
+    other lines with ``per_line`` pictures allow.
+    """
+
+    counts = range(max(MIN_PER_LINE, per_line - CORNER_FEWER), per_line + CORNER_MORE + 1)
+    wanted = left_art.BOX_HEIGHT + 2 * left_art.FRAME
+    return min(counts, key=lambda count: abs(_line_height(count, ratio) - wanted))
+
+
+def line_mixes(per_line, ratio, corner=False):
+    """Return the mixes of lines that cover most of the screen.
+
+    A mix is a tuple with the number of slots of every line: ``per_line`` or
+    one more. With ``corner`` the last line is the one beside the left
+    picture (:func:`corner_line`).
     """
 
     per_line = max(MIN_PER_LINE, per_line)
-    counts = range(max(MIN_PER_LINE, per_line - LINE_SPREAD), per_line + LINE_SPREAD + 1)
-    most_lines = int(SCREEN_HEIGHT / _line_height(counts[-1], ratio)) + 1
+    bottom = (corner_line(per_line, ratio),) if corner else ()
+    most_lines = int(SCREEN_HEIGHT / _line_height(per_line + 1, ratio)) + 1
     rated = []
     for lines in range(1, most_lines + 1):
-        for mix in combinations_with_replacement(counts, lines):
-            if abs(sum(mix) - per_line * lines) <= lines / 2:
-                rated.append((abs(_height_scale(mix, ratio) - 1), mix))
-    fitting = [mix for miss, mix in rated if miss <= FIT_TOLERANCE]
-    return fitting or [min(rated)[1]]
+        for longer in range(lines):
+            mix = (per_line,) * (lines - longer) + (per_line + 1,) * longer + bottom
+            rated.append((_covered(mix, ratio), mix))
+    best, _mix = max(rated)
+    return [mix for share, mix in rated if share >= best - COVER_TOLERANCE]
 
 
 def line_slots(mix, ratio):
     """Return the slots of the lines ``mix`` from top to bottom.
 
-    Lines that are too high together shrink; what is left of the width and
-    the height goes evenly into the gaps.
+    What the slots leave of the width and the height goes evenly into the gaps.
     """
 
-    scale = min(1, _height_scale(mix, ratio))
-    sizes = [(int(_line_height(count, ratio) * scale * ratio),
-              int(_line_height(count, ratio) * scale)) for count in mix]
+    sizes = _line_sizes(mix, ratio)
     gap_y = (SCREEN_HEIGHT - sum(height for _width, height in sizes)) / (len(mix) + 1)
     slots = []
     top = gap_y
@@ -170,46 +190,28 @@ def line_slots(mix, ratio):
     return slots
 
 
-def left_picture_share(slot):
-    """Return the share of a slot the left picture of the game info can cover."""
-
-    width = (min(slot.x + slot.width, left_art.BOX_X + left_art.BOX_WIDTH)
-             - max(slot.x, left_art.BOX_X))
-    height = (min(slot.y + slot.height, left_art.BOX_BOTTOM)
-              - max(slot.y, left_art.BOX_BOTTOM - left_art.BOX_HEIGHT))
-    if width <= 0 or height <= 0:
-        return 0
-    return width * height / (slot.width * slot.height)
-
-
-def _shift(position, size, slot_size, limit, variance, picker):
-    """Return ``position`` moved by up to ``variance`` percent, inside ``limit``."""
-
-    reach = slot_size * variance // 100
-    return position + picker(max(-reach, min(0, -position)),
-                             min(reach, max(0, limit - size - position)))
-
-
 def picture_geometry(slot, aspect, variance=0, picker=randint):
     """Return ``(variant, x, y, width, height)`` of a picture in a slot.
 
     ``aspect`` is width / height of the picture; ``None`` (the proportions of
-    the file) uses the ``KEEP`` control, every ratio ``STRETCH``. A 4:3
-    picture fills the slot, every other one is fitted and centered. Then it
-    moves at random by up to ``variance`` percent of the slot, but never off
-    the screen.
+    the file) uses the ``KEEP`` control, every ratio ``STRETCH``. The picture
+    is fitted into the slot, ``variance`` percent smaller than it, and moves
+    at random by up to half of that in every direction. It never leaves the
+    slot, so the pictures of a wall do not overlap.
     """
 
-    variant, width, height = KEEP, slot.width, slot.height
+    variant = KEEP
+    width = slot.width * (100 - variance) // 100
+    height = slot.height * (100 - variance) // 100
     if aspect is not None:
         variant = STRETCH
         # The slot itself is 4:3 on screen, whatever its size in skin coordinates.
         width, height = fit_box(
-            aspect / HORIZONTAL_RATIO * slot.width / slot.height, slot.width, slot.height)
-    pos_x = _shift(slot.x + (slot.width - width) // 2, width, slot.width,
-                   SCREEN_WIDTH, variance, picker)
-    pos_y = _shift(slot.y + (slot.height - height) // 2, height, slot.height,
-                   SCREEN_HEIGHT, variance, picker)
+            aspect / HORIZONTAL_RATIO * slot.width / slot.height, width, height)
+    reach_x = slot.width * variance // 200
+    reach_y = slot.height * variance // 200
+    pos_x = slot.x + (slot.width - width) // 2 + picker(-reach_x, reach_x)
+    pos_y = slot.y + (slot.height - height) // 2 + picker(-reach_y, reach_y)
     return variant, pos_x, pos_y, width, height
 
 
@@ -218,14 +220,17 @@ class Wall:
 
     Attributes:
         art_types: Artwork types the wall shows.
-        variance: Largest shift of a picture in percent of its slot.
+        variance: How much smaller than its slot a picture is, in percent.
         slots: Every :class:`Slot` that gets pictures.
+        left_box: ``(width, height)`` of the left picture of the game info in
+            its free slot, or ``None`` for its usual size.
         tiles: Number of slots that hold a picture at the same time.
     """
 
-    def __init__(self, slots, art_types=(), free_percent=0, variance=0):
+    def __init__(self, slots, art_types=(), free_percent=0, variance=0, left_box=None):
         self.art_types = list(art_types)
         self.variance = variance
+        self.left_box = left_box
         self.slots = slots
         self.tiles = max(1, round(len(slots) * (1 - free_percent / 100)))
         self._queue = []
@@ -262,17 +267,21 @@ class Wall:
         return index, freed
 
 
-def build_wall(per_line, ratio, free_corner=False, **options):
-    """Return a new random :class:`Wall` with ``per_line`` pictures per line on average.
+def build_wall(per_line, ratio, corner=False, **options):
+    """Return a new random :class:`Wall` with ``per_line`` pictures per line, or one more.
 
-    ``ratio`` is the :func:`slot_ratio` of the screen. ``free_corner`` keeps
-    the slots under the left picture of the game info empty when the pictures
-    are small. ``options`` go to :class:`Wall`.
+    ``ratio`` is the :func:`slot_ratio` of the screen. ``corner`` keeps the
+    first slot of the bottom line free for the left picture of the game info,
+    which gets the height of that line. ``options`` go to :class:`Wall`.
     """
 
-    mix = list(choice(line_mixes(per_line, ratio)))
-    shuffle(mix)
-    slots = line_slots(mix, ratio)
-    if free_corner and per_line >= FREE_CORNER_FROM:
-        slots = [slot for slot in slots if left_picture_share(slot) <= FREE_CORNER_SHARE]
-    return Wall(slots, **options)
+    mix = choice(line_mixes(per_line, ratio, corner))
+    bottom = mix[-1:] if corner else ()
+    lines = list(mix[:len(mix) - len(bottom)])
+    shuffle(lines)
+    slots = line_slots((*lines, *bottom), ratio)
+    left_box = None
+    if corner:
+        free = slots.pop(-bottom[0])
+        left_box = free.width - 2 * left_art.FRAME, free.height - 2 * left_art.FRAME
+    return Wall(slots, left_box=left_box, **options)

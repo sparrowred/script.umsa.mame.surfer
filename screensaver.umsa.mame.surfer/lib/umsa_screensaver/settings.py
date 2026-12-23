@@ -28,6 +28,7 @@ SETTING_WALL = 'ssaver_wall'
 SETTING_WALL_TIME = 'ssaver_wall_time'
 SETTING_WALL_PREFILL = 'ssaver_wall_prefill'
 SETTING_WALL_VARIANCE = 'ssaver_wall_variance'
+SETTING_WALL_CORNER = 'ssaver_wall_corner'
 SETTING_CROSS = 'ssaver_cross'
 SETTING_CROSS_TIME = 'ssaver_cross_time'
 SETTING_CROSS_PREFILL = 'ssaver_cross_prefill'
@@ -59,6 +60,7 @@ SETTING_DEFAULTS = {
     SETTING_WALL_TIME: 0,
     SETTING_WALL_PREFILL: False,
     SETTING_WALL_VARIANCE: 10,
+    SETTING_WALL_CORNER: True,
     SETTING_CROSS: True,
     SETTING_CROSS_TIME: 0,
     SETTING_CROSS_PREFILL: False,
@@ -121,6 +123,7 @@ class WallSettings:
     free: int = 0
     titles: str = ''
     variance: int = 0
+    corner: bool = False
 
     def as_dict(self):
         """Return the layout options as a plain dict."""
@@ -133,6 +136,7 @@ class WallSettings:
             'free': self.free,
             'titles': self.titles,
             'variance': self.variance,
+            'corner': self.corner,
         }
 
 
@@ -195,6 +199,7 @@ class ScreensaverSettings:
             free=_read(values, SETTING_FREE),
             titles=_read(values, SETTING_TITLES),
             variance=min(MAX_VARIANCE, max(0, _read(values, SETTING_WALL_VARIANCE))),
+            corner=_read(values, SETTING_WALL_CORNER),
         )
 
         time = effective_seconds(_read(values, SETTING_TIME), MIN_SECONDS)

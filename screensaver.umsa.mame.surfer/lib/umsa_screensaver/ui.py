@@ -341,12 +341,14 @@ class Saver(xbmcgui.WindowXMLDialog):
 
         return self._overlay.getControl(control_id)
 
-    def show_left_art(self, filename, kind=left_art.ARTWORK, display=None, use_cache=True):
+    def show_left_art(
+            self, filename, kind=left_art.ARTWORK, display=None, use_cache=True, box=None):
         """Show the small artwork in the bottom left corner of the overlay.
 
         A game screen (``left_art.SCREEN``) gets the ratio ``display``
         (``None``: the one of its file), other artwork keeps its file proportions.
-        An empty ``filename`` clears the picture.
+        An empty ``filename`` clears the picture. ``box`` is the largest
+        ``(width, height)``, ``None`` for the usual one.
         """
 
         control = self.overlay_control(LEFT_ART)
@@ -356,7 +358,7 @@ class Saver(xbmcgui.WindowXMLDialog):
         aspect = left_art.target_aspect(
             kind, display, image_validator.image_size(filename))
         pos_x, pos_y, width, height = left_art.fit_rect(
-            aspect, self.settings['ar_norm'], self.settings['ar_x'])
+            aspect, self.settings['ar_norm'], self.settings['ar_x'], box)
         control.setPosition(pos_x, pos_y)
         control.setWidth(width)
         control.setHeight(height)
@@ -978,7 +980,8 @@ class Saver(xbmcgui.WindowXMLDialog):
         """Return a new random wall (``wall_layout.Wall``) of the wall settings.
 
         ``over_video`` tells that a paused video of the user lies behind it:
-        the pictures then always get the largest variance.
+        the variance is then fixed, so that enough of it shows through. The
+        corner stays free only while the game info with its picture is on.
         """
 
         options = self.settings['wall']
@@ -992,10 +995,10 @@ class Saver(xbmcgui.WindowXMLDialog):
         return wall_layout.build_wall(
             per_line,
             wall_layout.slot_ratio(self.settings['ar_norm'], self.settings['ar_x']),
-            free_corner=self.settings.get('info', True),
+            corner=options['corner'] and self.settings.get('info', True),
             art_types=art_types,
             free_percent=options['free'],
-            variance=wall_layout.MAX_VARIANCE if over_video else options['variance'])
+            variance=wall_layout.PAUSED_VARIANCE if over_video else options['variance'])
 
 
 class Player(xbmc.Player):

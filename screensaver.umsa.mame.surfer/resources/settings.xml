@@ -227,6 +227,19 @@
             <popup>false</popup>
           </control>
         </setting>
+        <setting id="ssaver_wall_corner" type="boolean" label="30107" help="30108">
+          <level>0</level>
+          <default>true</default>
+          <dependencies>
+            <dependency type="enable">
+              <and>
+                <condition setting="ssaver_wall" operator="is">true</condition>
+                <condition setting="ssaver_info" operator="is">true</condition>
+              </and>
+            </dependency>
+          </dependencies>
+          <control type="toggle"/>
+        </setting>
         <setting id="ssaver_free" type="integer" label="30064" help="30090">
           <level>0</level>
           <default>0</default>

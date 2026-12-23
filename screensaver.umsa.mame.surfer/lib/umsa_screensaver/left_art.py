@@ -9,10 +9,17 @@ proportions of its file.
 from umsa_core import fit_box
 from umsa_core.artwork import HORIZONTAL_RATIO
 
+from .constants import SCREEN_HEIGHT
+
+# Distance of the overlay parts to the edges of the screen (umsa_overlay.xml).
+MARGIN = 24
+# Width of the frame the skin draws around the picture (bordersize).
+FRAME = 8
+
 # Bounding box in 1080i coordinates, anchored at the bottom left corner; 4:3
 # and 3:4 snaps come out as 280x210 and 210x280.
-BOX_X = 107
-BOX_BOTTOM = 1020
+BOX_X = MARGIN + FRAME
+BOX_BOTTOM = SCREEN_HEIGHT - MARGIN - FRAME
 BOX_WIDTH = 280
 BOX_HEIGHT = 280
 
@@ -50,14 +57,15 @@ def target_aspect(kind, display=None, image_size=None):
     return image_aspect(image_size) or FALLBACK_ASPECTS.get(kind, FALLBACK_ASPECTS[ARTWORK])
 
 
-def fit_rect(aspect, ar_norm, ar_x):
+def fit_rect(aspect, ar_norm, ar_x, box=None):
     """Return ``(x, y, width, height)`` of the left artwork control.
 
     The largest rectangle with the on-screen ``aspect`` inside the bounding
     box, aligned to its bottom left corner. ``ar_norm`` (16:9 of the skin
     coordinates) and ``ar_x`` (aspect ratio of the real screen) correct the
-    width for screens that are not 16:9.
+    width for screens that are not 16:9. ``box`` is another
+    ``(width, height)`` of the bounding box, at the same corner.
     """
 
-    width, height = fit_box(aspect * ar_norm / ar_x, BOX_WIDTH, BOX_HEIGHT)
+    width, height = fit_box(aspect * ar_norm / ar_x, *(box or (BOX_WIDTH, BOX_HEIGHT)))
     return BOX_X, BOX_BOTTOM - height, width, height
