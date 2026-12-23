@@ -211,7 +211,8 @@ def _load_filter(ctx, name, autosave=True):
     """Load the saved filter ``name`` and make it the active one.
 
     A changed active filter is saved first (``autosave``), otherwise its
-    changes would be lost.
+    changes would be lost. A failed read or write is notified and leaves the
+    active filter and its selections unchanged.
     """
 
     if autosave:
@@ -220,11 +221,12 @@ def _load_filter(ctx, name, autosave=True):
             return
     history = ctx.services.ggdb.history
     try:
-        ctx.filters.filter_lists = history.load_filter_selections(name)
+        selections = history.load_filter_selections(name)
         history.mark_filter_used(name)
     except sqlite3.Error as error:
         _notify_failed(ctx, error)
         return
+    ctx.filters.filter_lists = selections
     remember_saved(ctx)
     _activate(ctx, name)
     update_filter_status(ctx)
