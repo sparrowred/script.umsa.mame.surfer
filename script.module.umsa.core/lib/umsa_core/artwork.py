@@ -18,11 +18,15 @@ from .archive_cache import (
     ArchiveCache,
 )
 from .logging import log
+from .machine_type import PINBALL, SLOT_MACHINE
 from .media_files import art_file_name, media_kind
 
 # Width / height of a 4:3 screen and of one turned by 90 degrees.
 HORIZONTAL_RATIO = 4 / 3
 VERTICAL_RATIO = 3 / 4
+
+# Generic machine pictures; every other type without an own picture is "arcade.png".
+_TYPE_PICTURES = {PINBALL: "pinball.png", SLOT_MACHINE: "reels.png"}
 
 _FIXED_ASPECT = re.compile(r'([1-9][0-9]*):([1-9][0-9]*)')
 
@@ -447,7 +451,8 @@ def cabinet_dir(roots: dict) -> str:
 def machine_set_name(set_info: dict) -> str | None:
     """Return the MAME set name whose cabinet shows the machine of ``set_info``.
 
-    Software list sets use their machine (``machine_name``), MAME machine sets
+    Software list sets use their machine (``machine_name``), MAME sets with
+    an own picture (``is_machine``: hardware, handhelds, TV games, …)
     themselves; other MAME sets (arcade games) have none (``None``).
     """
 
@@ -519,7 +524,7 @@ def get_machine_artwork_path(
 
     Args:
         set_info: Dict with ``machine_name``, ``name``, ``is_machine`` and
-            ``category``, optionally ``machine_alternatives``.
+            ``machine_type``, optionally ``machine_alternatives``.
         cab_path: Cabinet folder (e.g. ``/progettosnaps/cabinets/cabinets``),
             used when the artwork database has no cabinet for the machine.
         fallback_media_dir: Folder with ``pinball.png``, ``reels.png`` and
@@ -542,8 +547,5 @@ def get_machine_artwork_path(
         if not guess_cabinet:
             return ''
         return os.path.join(cab_path, machine + ".png")
-    if set_info["category"] == "Electromechanical / Pinball":
-        return os.path.join(fallback_media_dir, "pinball.png")
-    if "Reels" in set_info["category"]:
-        return os.path.join(fallback_media_dir, "reels.png")
-    return os.path.join(fallback_media_dir, "arcade.png")
+    picture = _TYPE_PICTURES.get(set_info["machine_type"], "arcade.png")
+    return os.path.join(fallback_media_dir, picture)

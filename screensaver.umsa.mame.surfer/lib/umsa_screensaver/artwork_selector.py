@@ -45,8 +45,8 @@ def machine_picture(use_set, ggdb, roots, media_folder):
 
     The scanned cabinet (own artwork before progettosnaps) wins; without a
     cabinet scan the fixed progettosnaps cabinet path is used, after one a
-    machine without a cabinet gets ``''``. Pinballs, reels and arcade games
-    get the internal pictures.
+    machine without a cabinet gets ``''``. Pinballs, slot machines and arcade
+    games get the internal pictures.
     """
 
     machine = machine_set_name(use_set)

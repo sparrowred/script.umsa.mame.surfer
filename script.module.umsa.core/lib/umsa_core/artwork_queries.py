@@ -11,8 +11,9 @@ from array import array
 
 from .artwork import resolve_artwork_path, root_key_for_path
 from .artwork_repository import ArtworkRepository
-from .game_repository import GameRepository
+from .game_repository import MACHINE_TYPE_COLUMNS, PARENT_CATEGORY_JOINS, GameRepository
 from .logging import log
+from .machine_type import machine_type_fields, machine_type_of_row
 
 # Kept candidate lists of get_random_art (artwork types x filter).
 _RANDOM_ART_CACHE_SIZE = 8
@@ -159,16 +160,22 @@ class ArtworkQueries:
         end_result.update(rand_art)
 
         art_info = self._execute(
-            "SELECT sets.name, swl.name as swl_name, gamename, \
-                    year.name as year, maker.name as maker, softwarelink_id as s_id, \
-                    swl.system_id as swl_system_id, swl.system_abbr, cat.name as category, cat.flag as is_machine \
-             FROM sets, swl, year, maker, category cat \
-             WHERE sets.id = ? \
-             AND sets.year_id = year.id AND sets.publisher_id = maker.id \
-             AND sets.swllink_id = swl.id AND sets.classification_id = cat.id",
+            "SELECT sets.name, swl.name as swl_name, sets.gamename, \
+                    year.name as year, maker.name as maker, sets.softwarelink_id as s_id, \
+                    swl.system_id as swl_system_id, swl.system_abbr, "
+            f"{MACHINE_TYPE_COLUMNS} "
+            "FROM sets \
+             JOIN year ON sets.year_id = year.id \
+             JOIN maker ON sets.publisher_id = maker.id \
+             JOIN swl ON sets.swllink_id = swl.id \
+             JOIN category ON sets.classification_id = category.id "
+            f"{PARENT_CATEGORY_JOINS}"
+            "WHERE sets.id = ?",
             (rand_art['id'],)
         ).fetchone()
         end_result.update(art_info)
+        end_result.update(machine_type_fields(
+            art_info, art_info['swl_name'], art_info['system_abbr']))
         games = GameRepository(self._get_connection())
         machine_row = games.get_machine_name(end_result['swl_system_id'])
         end_result.update({'machine_name': machine_row[0] if machine_row else ''})
@@ -299,19 +306,26 @@ class ArtworkQueries:
 
         ``art_path`` is the resolved path of the first artwork of type
         ``artwork`` (single files before archive members; ``''`` if none),
-        ``machines`` a comma-separated list of machine abbreviations and
+        ``machines`` a comma-separated list of machine abbreviations (the
+        machine types for MAME sets) and
         ``display`` the display columns of the machine of the artwork
         (``None`` without one). The choice is stable, so Kodi's texture cache
         serves it again. With ``resolve_snap=False`` the artwork is neither
         queried nor resolved: ``art_path`` is ``''``, ``display`` ``None``.
         """
 
-        all_machines = [
-            row[0] for row in self._execute(
-                "SELECT DISTINCT system_abbr FROM swl, sets \
-                   WHERE sets.softwarelink_id = ? AND sets.swllink_id = swl.id",
+        # A dict keeps the row order; MAME sets of one type share an entry.
+        all_machines = dict.fromkeys(
+            machine_type_of_row(row).label if row['swl_name'] == 'mame' else row['system_abbr']
+            for row in self._execute(
+                f"SELECT DISTINCT swl.name AS swl_name, swl.system_abbr, {MACHINE_TYPE_COLUMNS} "
+                "FROM sets \
+                 JOIN swl ON sets.swllink_id = swl.id \
+                 LEFT JOIN category ON sets.classification_id = category.id "
+                f"{PARENT_CATEGORY_JOINS}"
+                "WHERE sets.softwarelink_id = ?",
                 (software_id,)
-            ).fetchall()]
+            ).fetchall())
 
         snap_info = None
         if resolve_snap:

@@ -479,7 +479,7 @@ def _bold_line(label, value):
 def _played_set_label(set_info):
     """Return the label of a played set: ``C64 (Floppy, original)``, ``Arcade (<set detail>)``.
 
-    An arcade set without a detail in its name shows its set name.
+    A MAME set shows its machine type; without a detail in its name its set name.
     """
 
     if set_info['swl_name'] == MAME_LIST:

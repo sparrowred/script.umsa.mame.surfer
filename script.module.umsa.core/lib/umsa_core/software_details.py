@@ -14,6 +14,7 @@ from typing import Any
 from .dat_parser import DRIVER_WIP, driver_lookup_keys
 from .game_labels import make_time_nice, split_gamename
 from .logging import log
+from .machine_type import machine_type_fields
 from .music_lists import MUSIC_LISTS
 from .set_ranking import (
     REGIONS,
@@ -496,7 +497,10 @@ class SoftwareDetails:
         ordered by the first release of its clean sets, older system first on
         a tie; the sets of a machine ranked by :func:`umsa_core.set_ranking.set_rank`)
         of set dicts with play status, favourite flag, software id, the
-        machine to start on, ``emulation_status`` (the set's own status) and
+        machine to start on, ``machine_type`` (label of
+        :mod:`umsa_core.machine_type`, for MAME sets also ``machine_label``
+        and ``system_abbr``; ``None`` for the other lists), ``is_machine``
+        (a MAME set shown with its own cabinet), ``emulation_status`` (the set's own status) and
         ``system_emulation_status`` (the status of its software list's system,
         ``None`` for MAME sets; see :mod:`umsa_core.emulation_status`); ``all_dat`` and ``all_art``
         map set ids to DAT texts and artwork. ``pos_machine``/``pos_set``
@@ -563,6 +567,8 @@ class SoftwareDetails:
                 detail = split_gamename(machine['gamename'])[1]
                 resulting_machine = ''
                 last_played = status_dict(status_rows.get(machine['id']))
+                type_fields = machine_type_fields(
+                    machine, machine['swl'], machine['system_abbr'] or machine['swl'])
 
                 if machine['swl'] == 'mame':
                     # Arcade sets are grouped by their parent.
@@ -571,7 +577,7 @@ class SoftwareDetails:
                     best_machine = None
                     machine_name = 'mame'
                     alternatives = ()
-                    machine_label = machine['category'] if machine['category_flag'] else 'Arcade'  # ismachine
+                    machine_label = type_fields['machine_type']
                     set_drivers[machine['id']] = machine['source']
                 else: # swl
                     resulting_machine = str(machine['system_id'])
@@ -627,7 +633,7 @@ class SoftwareDetails:
                     'year': machine['year'],
                     'publisher': machine['maker'],
                     'swl_name': machine['swl'],
-                    'system_abbr': machine['system_abbr'] or machine['swl'],
+                    **type_fields,
                     'swl_description': machine['swl_description'],
                     'swl_medium': medium_of(machine['swl'], machine['swl_description']),
                     'swl_variant': variant_of(machine['swl']),
@@ -641,7 +647,6 @@ class SoftwareDetails:
                     'category': machine['category'],
                     'nplayers': machine['nplayers'],
                     'clone': machine['cloneof_id'],
-                    'is_machine': machine['category_flag'],
                     'last_played': last_played,
                     'emulation_status': machine['emulation_status'],
                     'system_emulation_status': (

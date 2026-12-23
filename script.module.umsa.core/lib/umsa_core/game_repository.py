@@ -20,6 +20,17 @@ _IN_BLOCK = 500
 # Display columns of ``sets``; softwarelist sets take them from their system.
 _DISPLAY_COLUMNS = ("display_type", "display_rotation", "display_aspect")
 
+# Columns and joins read by ``machine_type.machine_type_of_row``; the query names the
+# tables ``sets`` and ``category`` and appends the joins to its FROM clause.
+MACHINE_TYPE_COLUMNS = (
+    "category.name AS category, category.flag AS category_flag, "
+    "parent_category.name AS parent_category, parent_category.flag AS parent_category_flag"
+)
+PARENT_CATEGORY_JOINS = (
+    "LEFT JOIN sets AS parent_set ON parent_set.id = sets.cloneof_id "
+    "LEFT JOIN category AS parent_category ON parent_category.id = parent_set.classification_id "
+)
+
 # Shared by the series list and its count, so both always agree.
 _SERIES_FROM_WHERE = (
     "FROM series_seq "
@@ -640,7 +651,8 @@ class GameRepository:
         (``swl.system_id``); both ``None`` on a umsa.db without the column.
         ``display_type``, ``display_rotation`` and ``display_aspect`` are
         those of the machine: the set itself in ``mame``, else the system
-        (``None`` without one).
+        (``None`` without one). ``parent_category`` and
+        ``parent_category_flag`` are ``None`` without a parent.
         """
         cursor = self._conn.cursor()
         try:
@@ -650,7 +662,7 @@ class GameRepository:
                 "   year.name as year, maker.name as maker, swl.name as swl, swl.system_abbr, swl.system_id, "
                 "   swl.description as swl_description, "
                 f"   {self._machine_display_columns()}, "
-                "   category.name as category, category.flag as category_flag, "
+                f"   {MACHINE_TYPE_COLUMNS}, "
                 "   nplayers.name as nplayers, sets.cloneof_id, "
                 f"   {self._set_column('sets', 'emulation_status')} as emulation_status, "
                 f"   {self._set_column('system_set', 'emulation_status')} as system_emulation_status "
@@ -661,6 +673,7 @@ class GameRepository:
                 "JOIN category ON sets.classification_id = category.id "
                 "JOIN nplayers ON sets.nplayers_id = nplayers.id "
                 "LEFT JOIN sets AS system_set ON system_set.id = swl.system_id "
+                f"{PARENT_CATEGORY_JOINS}"
                 "WHERE "
                 "   sets.softwarelink_id = ? "
                 "ORDER BY "

@@ -72,7 +72,7 @@ def swl_label(set_info, with_system=False) -> str:
 
     ``Floppy, original``, with ``with_system`` ``C64 · Floppy, original``.
     A list without a recognised medium shows its description (the short name
-    when that is empty); the arcade list shows the system abbreviation.
+    when that is empty); a MAME set shows its machine type (``Arcade``, ``Handheld``).
     """
     return _label(
         set_info['swl_name'], set_info.get('system_abbr'),
