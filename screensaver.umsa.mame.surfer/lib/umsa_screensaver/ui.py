@@ -185,13 +185,11 @@ class Saver(xbmcgui.WindowXMLDialog):
         self.playlist = xbmc.PlayList(xbmc.PLAYLIST_VIDEO)
         self.running = MODE_NONE
         self.art_types: list | None = []
-        self.wall = {}
         self.settings = {}
         self.current_software_id = None
         # Guards against dispatching one ContextMenu twice.
         self.opening = False
         self._dynamic_controls = []
-        self._wall_created = False
         self._video_playlist_urls = []
         self.video_teardown = False
         self._playback_owned = False
@@ -730,8 +728,6 @@ class Saver(xbmcgui.WindowXMLDialog):
         """Drop the artwork and the controls of the previous mode."""
 
         self.remove_dynamic_controls()
-        self.wall = {}
-        self._wall_created = False
         self.art_types = None
         self.current_software_id = None
         self._unfiltered_artwork = False
@@ -1009,52 +1005,28 @@ class Saver(xbmcgui.WindowXMLDialog):
                 xbmc.LOGWARNING)
             return list(wall_layout.WALL_ART_TYPES)
 
-    def create_wall(self):
-        """Create the wall controls once per wall session; a second call does nothing."""
+    def create_wall(self, over_video=False):
+        """Return a new random wall (``wall_layout.Wall``) of the wall settings.
 
-        if self._wall_created:
-            xbmc.log("UMSA SSaver: wall already created", xbmc.LOGDEBUG)
-            return
-        rows, art_types, known = wall_layout.resolve_wall(
-            self.settings['wall'], self._available_wall_art_types())
+        ``over_video`` tells that a paused video of the user lies behind it:
+        the pictures then always get the largest variance.
+        """
+
+        options = self.settings['wall']
+        per_line, art_types, known = wall_layout.resolve_wall(
+            options, self._available_wall_art_types())
         if not known:
             xbmc.log(
                 "UMSA SSaver: unknown wall titles mode "
-                f"{self.settings['wall']['titles']!r}, showing snaps",
+                f"{options['titles']!r}, showing snaps",
                 xbmc.LOGWARNING)
-        self.wall['art_types'] = art_types
-        grid = wall_layout.compute_grid(
-            rows, self.settings['ar_norm'], self.settings['ar_x'])
-        self.wall['width'] = grid['width']
-        self.wall['height'] = grid['height']
-        self.wall['vert_width'] = grid['vert_width']
-        self.wall['vert_x'] = grid['vert_x']
-        self.wall['pics'] = grid['pics']
-        self.wall['pos'] = list(range(self.wall['pics']))
-        # One stretch and one keep control per cell, reused for every picture.
-        self.wall['cells'] = wall_layout.cell_positions(
-            rows, grid['cols'], grid['width'], grid['height'], grid['evspace'])
-        self.wall['slots'] = []
-        for pos_x, pos_y in self.wall['cells']:
-            slot = {
-                wall_layout.STRETCH: xbmcgui.ControlImage(
-                    pos_x, pos_y, self.wall['width'], self.wall['height'], ''),
-                wall_layout.KEEP: xbmcgui.ControlImage(
-                    pos_x, pos_y, self.wall['width'], self.wall['height'], '', 2),
-            }
-            for control in slot.values():
-                self.addControl(control)
-            self.wall['slots'].append(slot)
-
-        wall_layout.shuffle_positions(self.wall['pos'])
-        if self.settings['wall']['free'] == 0:
-            self.wall['free'] = 0
-        else:
-            self.wall['free'] = wall_layout.free_slot_count(
-                self.wall['pics'], self.settings['wall']['free'])
-            self.wall['freelist'] = []
-
-        self._wall_created = True
+        return wall_layout.build_wall(
+            per_line,
+            wall_layout.slot_ratio(self.settings['ar_norm'], self.settings['ar_x']),
+            free_corner=self.settings.get('info', True),
+            art_types=art_types,
+            free_percent=options['free'],
+            variance=wall_layout.MAX_VARIANCE if over_video else options['variance'])
 
 
 class Player(xbmc.Player):

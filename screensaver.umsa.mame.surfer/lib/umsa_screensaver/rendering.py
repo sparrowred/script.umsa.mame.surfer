@@ -5,7 +5,6 @@ Render loop of the cross, slide and wall modes (the video mode lives in
 the window stays the single owner of the Kodi controls.
 """
 
-from random import randint
 from time import monotonic
 
 from umsa_core import fit_box
@@ -35,7 +34,7 @@ from .constants import (
     SCREEN_WIDTH,
 )
 from .strings import tr
-from .wall_layout import KEEP, STRETCH, cell_geometry, next_position
+from .wall_layout import KEEP, STRETCH, picture_geometry
 
 # Rows that show a game screen; their left picture is the flyer/cover.
 SCREEN_ROW_TYPES = ('snap', 'titles', 'videosnaps')
@@ -79,7 +78,6 @@ class RenderContext:
         self.kodi = kodi
         # The two image/background controls are flipped on every iteration.
         self.order = [0, 1]
-        self.lastpos = None
         # Cross pictures as (variant, control, visible rectangle), oldest first.
         self.piclist = []
         # Percent of the background the cross pictures leave free.
@@ -92,8 +90,37 @@ class RenderContext:
         self.cross_filled = False
         # Controls that left the window and wait for reuse, per variant.
         self.spare = {STRETCH: [], KEEP: []}
-        # Wall pictures shown so far (for the wall prefill).
-        self.wall_pictures = 0
+        # The layout of the wall mode (wall_layout.Wall).
+        self.wall = None
+        # Wall pictures as (variant, control) by the index of their slot.
+        self.wall_pictures = {}
+
+
+def take_control(ctx, geometry, filename):
+    """Return an image control with a picture that is not in the window yet.
+
+    ``geometry`` is ``(variant, x, y, width, height)``. A control that left
+    the window before is reused; adding it puts it on top.
+    """
+
+    variant, pos_x, pos_y, width, height = geometry
+    if ctx.spare[variant]:
+        control = ctx.spare[variant].pop()
+        control.setImage(filename)
+        control.setPosition(pos_x, pos_y)
+        control.setWidth(width)
+        control.setHeight(height)
+        return control
+    if variant == KEEP:
+        return ctx.gui.ControlImage(pos_x, pos_y, width, height, filename, 2)
+    return ctx.gui.ControlImage(pos_x, pos_y, width, height, filename)
+
+
+def drop_control(ctx, variant, control):
+    """Take a control out of the window and keep it for :func:`take_control`."""
+
+    ctx.saver.removeControl(control)
+    ctx.spare[variant].append(control)
 
 
 def render_cross(ctx, filename, aspect):
@@ -106,29 +133,16 @@ def render_cross(ctx, filename, aspect):
     their state.
     """
 
-    saver = ctx.saver
     rects = [rect for _variant, _control, rect in ctx.piclist]
-    (variant, pos_x, pos_y, width, height), new_rect = cross_layout.place(
-        aspect, rects[::-1], ctx.middle)
+    geometry, new_rect = cross_layout.place(aspect, rects[::-1], ctx.middle)
     for _ in range(cross_layout.surplus(
             [*rects, new_rect], ctx.free_share, CROSS_MAX_PICTURES)):
         ctx.cross_filled = True
         old_variant, oldest, _rect = ctx.piclist.pop(0)
-        saver.removeControl(oldest)
-        ctx.spare[old_variant].append(oldest)
-    if ctx.spare[variant]:
-        # Re-adding puts the control on top of the window.
-        control = ctx.spare[variant].pop()
-        control.setImage(filename)
-        control.setPosition(pos_x, pos_y)
-        control.setWidth(width)
-        control.setHeight(height)
-    elif variant == KEEP:
-        control = ctx.gui.ControlImage(pos_x, pos_y, width, height, filename, 2)
-    else:
-        control = ctx.gui.ControlImage(pos_x, pos_y, width, height, filename)
-    ctx.piclist.append((variant, control, new_rect))
-    saver.addControl(control)
+        drop_control(ctx, old_variant, oldest)
+    control = take_control(ctx, geometry, filename)
+    ctx.piclist.append((geometry[0], control, new_rect))
+    ctx.saver.addControl(control)
 
 
 def render_slide(ctx, filename, aspect):
@@ -159,42 +173,32 @@ def render_slide(ctx, filename, aspect):
     saver.getControl(BACKG[order[0]]).setImage(filename)
 
 
-def render_wall(ctx, filename, aspect, background=True):
-    """Show one picture in the wall (wall mode).
+def render_wall(ctx, filename, aspect):
+    """Show one picture in the next slot of the wall (wall mode).
 
-    The controls of the cell are reused: only the picture, the position and
-    the size change, no control is created or removed. Without
-    ``background`` (wall prefill) the background picture stays as it is.
+    It lies on top of its neighbours. The picture it replaces leaves
+    afterwards, so the slot is never empty in between.
     """
 
     saver = ctx.saver
-    wall = saver.wall
-    order = ctx.order
-    lastpos = next_position(wall, ctx.lastpos)
-    ctx.lastpos = lastpos
-
-    if wall['free'] != 0:
-        wall['freelist'].append(lastpos)
-        if len(wall['freelist']) == wall['free']:
-            tofree = wall['freelist'].pop(
-                randint(0, round(len(wall['freelist'])/2)))
-            wall['pos'].insert(0, tofree)
-            for control in wall['slots'][tofree].values():
-                control.setImage('')
-
-    variant, pos_x, pos_y, width, height = cell_geometry(
-        wall['cells'][lastpos], aspect, wall)
-    slot = wall['slots'][lastpos]
-    for name, control in slot.items():
-        if name != variant:
-            control.setImage('')
-    control = slot[variant]
-    control.setPosition(pos_x, pos_y)
-    control.setWidth(width)
-    control.setHeight(height)
+    wall = ctx.wall
+    index, freed = wall.next_slot()
+    geometry = picture_geometry(wall.slots[index], aspect, wall.variance)
+    control = take_control(ctx, geometry, '')
+    saver.addControl(control)
+    # Only a control of the window can load a picture without Kodi's texture cache.
     control.setImage(filename, False)
-    if not background:
-        return
+    for slot in (index, freed):
+        if slot in ctx.wall_pictures:
+            drop_control(ctx, *ctx.wall_pictures.pop(slot))
+    ctx.wall_pictures[index] = geometry[0], control
+
+
+def render_wall_background(ctx, filename):
+    """Crossfade the background of the wall to a picture."""
+
+    saver = ctx.saver
+    order = ctx.order
     saver.getControl(BACKG[order[0]]).setImage(filename)
     saver.setProperty(f'SlideView.Fade1{order[0]+1}', '0')
     saver.setProperty(f'SlideView.Fade1{order[1]+1}', '1')
@@ -260,9 +264,8 @@ class RenderSession:
             for _variant, control, _rect in ctx.piclist:
                 saver.removeControl(control)
         elif self._mode == MODE_WALL:
-            for slot in saver.wall.get('slots', []):
-                for control in slot.values():
-                    saver.removeControl(control)
+            for _variant, control in ctx.wall_pictures.values():
+                saver.removeControl(control)
             saver.getControl(BACKG[0]).setImage('')
             saver.getControl(BACKG[1]).setImage('')
 
@@ -364,16 +367,13 @@ class RenderSession:
         """Return whether the wall prefill still fills the wall.
 
         The first pictures of a wall session follow each other without the
-        picture time pause until every tile that stays occupied has one.
+        picture time pause until every slot that stays occupied has one.
         """
 
         saver = self.saver
-        if saver.running != MODE_WALL or not saver.settings.get('wall_prefill'):
-            return False
-        wall = saver.wall
-        # With free tiles only ``free`` tiles are occupied at the same time.
-        target = wall['free'] or len(wall['cells'])
-        return ctx.wall_pictures < target
+        return (saver.running == MODE_WALL
+                and bool(saver.settings.get('wall_prefill'))
+                and not ctx.wall.filled)
 
     def _wait_before_retry(self):
         """Wait before the next artwork attempt; a stop ends the wait at once."""
@@ -443,11 +443,10 @@ class RenderSession:
 
         try:
             if saver.running == MODE_WALL:
-                saver.create_wall()
-                ctx.lastpos = None
+                ctx.wall = saver.create_wall(ctx.over_video)
                 # The artwork types of an explicit request win over the wall setting.
                 if not saver.art_types:
-                    saver.art_types = saver.wall.get('art_types')
+                    saver.art_types = ctx.wall.art_types
 
             if not saver.art_types:
                 saver.art_types = art_types_for_mode(saver.running)
@@ -508,9 +507,10 @@ class RenderSession:
                 elif saver.running == MODE_SLIDE:
                     render_slide(ctx, filename, aspect)
                 elif saver.running == MODE_WALL:
-                    ctx.wall_pictures += 1
-                    # the picture that completes the prefill keeps its time: it sets the background again
-                    render_wall(ctx, filename, aspect, background=not self._wall_prefill(ctx))
+                    render_wall(ctx, filename, aspect)
+                    # The picture that completes the prefill keeps its time: it sets the background again.
+                    if not self._wall_prefill(ctx):
+                        render_wall_background(ctx, filename)
 
                 # Kodi gives no image-load callback, so the completed render
                 # path is the display-success boundary; a partial render is
