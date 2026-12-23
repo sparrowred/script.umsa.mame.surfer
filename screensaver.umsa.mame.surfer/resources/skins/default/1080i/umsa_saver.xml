@@ -21,14 +21,14 @@
             <visible>!String.IsEqual(Window(10000).Property(UMSA.Screensaver.Mode),cross)</visible>
         </control>
         <control type="videowindow" id="2004">
-            <description>video window</description>
+            <description>video window of the video mode; a paused video of the user shows through the cross mode</description>
             <posx>900</posx>
             <posy>23</posy>
             <width>1013</width>
             <height>600</height>
             <aspectratio>stretch</aspectratio>
             <animation effect="fade" start="0" end="100" time="2000" condition="Player.HasVideo">Conditional</animation>
-            <visible>Player.HasVideo</visible>
+            <visible>Player.HasVideo + String.IsEqual(Window(10000).Property(UMSA.Screensaver.Mode),videos)</visible>
         </control>
         <control type="group">
             <description>wall/slide background: blurred artwork crossfade, dimmed</description>

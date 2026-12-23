@@ -158,6 +158,28 @@ def _handle_video_action(saver, action_id, kodi, music_active, send_music_comman
         saver.close()
 
 
+def _handle_image_action(saver, action_id, kodi, music_active, send_music_command,
+                         music_in_kodi_player, can_start_vgm):
+    """Dispatch a command of the image modes.
+
+    Returns ``False`` when the action is no command, so it may end the saver.
+    """
+
+    if action_id in ACTION_CONTEXT:
+        saver.open_software(saver.current_software_id)
+        _stop_saver(saver)
+        return True
+    if music_active():
+        return (_send_music_arrow(saver, action_id, kodi, send_music_command)
+                or _send_music_key(
+                    saver, action_id, kodi, send_music_command, music_in_kodi_player))
+    # Without music only next-item and Number1, not the right key, start the random playback.
+    if (action_id in ACTION_PLAY_NEXTITEM or action_id == ACTION_MUSIC_NEXT) and can_start_vgm():
+        _start_random_music(saver, kodi, send_music_command)
+        return True
+    return False
+
+
 def handle_action(saver, action, kodi, music_active, send_music_command,
                   can_start_vgm=lambda: False, music_in_kodi_player=lambda: False):
     """Dispatch an action of the screensaver window.
@@ -170,7 +192,8 @@ def handle_action(saver, action, kodi, music_active, send_music_command,
     only refills the playlist and the other transport keys belong to Kodi;
     in the image modes next-item, Right and Number1 send next title, fast
     forward and Number0 favourite. Without music next-item (image modes) and
-    Number1 (all modes) start the random playlist.
+    Number1 (all modes) start the random playlist. Any other key ends the
+    video mode; ``saver.leave_key`` decides whether it ends an image mode.
     """
 
     kodi.log(f"UMSA SSaver: onAction {saver.running}", kodi.LOGDEBUG)
@@ -185,26 +208,15 @@ def handle_action(saver, action, kodi, music_active, send_music_command,
         # Kodi raises it itself when the silent videos mute or unmute.
         kodi.log("UMSA SSaver: mute changed, saver stays active", kodi.LOGDEBUG)
         return
-    # The second key after Kodi's wake-up arrived; it decides alone.
-    saver.wake_deadline = None
+    saver.key_pressed()
     if saver.running == MODE_VIDEOS:
         _handle_video_action(
             saver, action.getId(), kodi, music_active, send_music_command, music_in_kodi_player,
             can_start_vgm)
     elif saver.running in IMAGE_MODES:
-        if action.getId() in ACTION_CONTEXT:
-            saver.open_software(saver.current_software_id)
-            saver.parent.reallyDeactivateScreensaver()
-            saver.running = MODE_NONE
-            saver.close()
-        elif music_active():
-            if not (_send_music_arrow(saver, action.getId(), kodi, send_music_command)
-                    or _send_music_key(
-                        saver, action.getId(), kodi, send_music_command, music_in_kodi_player)):
-                _stop_saver(saver)
-        # Without music only next-item and Number1, not the right key, start the random playback.
-        elif ((action.getId() in ACTION_PLAY_NEXTITEM or action.getId() == ACTION_MUSIC_NEXT)
-              and can_start_vgm()):
-            _start_random_music(saver, kodi, send_music_command)
-        else:
+        if _handle_image_action(
+                saver, action.getId(), kodi, music_active, send_music_command,
+                music_in_kodi_player, can_start_vgm):
+            saver.forget_leave_key()
+        elif saver.leave_key():
             _stop_saver(saver)

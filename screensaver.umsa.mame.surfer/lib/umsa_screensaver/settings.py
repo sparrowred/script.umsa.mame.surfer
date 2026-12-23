@@ -29,6 +29,9 @@ SETTING_WALL_PREFILL = 'ssaver_wall_prefill'
 SETTING_CROSS = 'ssaver_cross'
 SETTING_CROSS_TIME = 'ssaver_cross_time'
 SETTING_CROSS_PREFILL = 'ssaver_cross_prefill'
+SETTING_CROSS_FREE = 'ssaver_cross_free'
+SETTING_CROSS_FREE_PAUSED = 'ssaver_cross_free_paused'
+SETTING_CROSS_MIDDLE_FREE = 'ssaver_cross_middle_free'
 SETTING_TROWS = 'ssaver_trows'
 SETTING_TROWS_B = 'ssaver_trows_b'
 SETTING_SROWS = 'ssaver_srows'
@@ -56,6 +59,9 @@ SETTING_DEFAULTS = {
     SETTING_CROSS: True,
     SETTING_CROSS_TIME: 0,
     SETTING_CROSS_PREFILL: False,
+    SETTING_CROSS_FREE: 5,
+    SETTING_CROSS_FREE_PAUSED: 18,
+    SETTING_CROSS_MIDDLE_FREE: False,
     SETTING_TROWS: 5,
     SETTING_TROWS_B: 7,
     SETTING_SROWS: 3,
@@ -66,6 +72,9 @@ SETTING_DEFAULTS = {
 
 # Shortest time a picture stays on screen, in seconds.
 MIN_SECONDS = 4
+
+# Largest share of the background the cross pictures may leave free, in percent.
+MAX_CROSS_FREE = 50
 
 
 def effective_seconds(value, fallback):
@@ -122,6 +131,10 @@ class WallSettings:
         }
 
 
+def _read_cross_free(values, setting_id):
+    return min(MAX_CROSS_FREE, max(0, _read(values, setting_id)))
+
+
 @dataclass(frozen=True)
 class ScreensaverSettings:
     """All settings the screensaver needs."""
@@ -136,6 +149,9 @@ class ScreensaverSettings:
     info_delay: int = 0
     mode_times: dict = field(default_factory=dict)
     cross_prefill: bool = False
+    cross_free: int = 0
+    cross_free_paused: int = 0
+    cross_middle_free: bool = False
     wall_prefill: bool = False
     rotation: bool = False
     rotation_minutes: int = 1
@@ -195,6 +211,9 @@ class ScreensaverSettings:
             info_delay=max(0, _read(values, SETTING_INFO_DELAY)),
             mode_times=mode_times,
             cross_prefill=_read(values, SETTING_CROSS_PREFILL),
+            cross_free=_read_cross_free(values, SETTING_CROSS_FREE),
+            cross_free_paused=_read_cross_free(values, SETTING_CROSS_FREE_PAUSED),
+            cross_middle_free=_read(values, SETTING_CROSS_MIDDLE_FREE),
             wall_prefill=_read(values, SETTING_WALL_PREFILL),
             rotation=rotation,
             rotation_minutes=minutes,
@@ -222,6 +241,9 @@ class ScreensaverSettings:
             'info_delay': self.info_delay,
             'mode_times': dict(self.mode_times),
             'cross_prefill': self.cross_prefill,
+            'cross_free': self.cross_free,
+            'cross_free_paused': self.cross_free_paused,
+            'cross_middle_free': self.cross_middle_free,
             'wall_prefill': self.wall_prefill,
             'rotation': self.rotation,
             'rotation_minutes': self.rotation_minutes,

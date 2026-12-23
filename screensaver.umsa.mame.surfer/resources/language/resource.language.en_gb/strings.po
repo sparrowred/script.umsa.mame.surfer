@@ -74,11 +74,11 @@ msgid "Show title and system of the playing music (Kodi music and UMSA VGM) in t
 msgstr ""
 
 msgctxt "#30079"
-msgid "Close on second key press"
+msgid "Close with two key presses"
 msgstr ""
 
 msgctxt "#30179"
-msgid "When Kodi started the screensaver in a picture mode, the first key press only wakes it. The second key press within 10 seconds works like in a screensaver started from UMSA: the context menu opens the game, next starts random VGM, any other key closes the screensaver. Without a second key press it closes after 10 seconds."
+msgid "A single key press does not close a picture mode: the screensaver goes on and takes commands (the context menu opens the game, next starts random music). Two other keys within 3 seconds close it. When Kodi started the screensaver, the key that wakes it is the first one. It also closes when no key was pressed for the time after which Kodi switches the display off, and when a video plays again. When off, any key that is no command closes it."
 msgstr ""
 
 msgctxt "#30078"
@@ -134,7 +134,31 @@ msgid "Fill at once"
 msgstr ""
 
 msgctxt "#30072"
-msgid "The first pictures follow each other without the picture time pause (cross: 60 pictures). Afterwards every picture stays on screen for the configured time again. The game info stays hidden meanwhile."
+msgid "The first pictures follow each other without the picture time pause until the screen is full. Afterwards every picture stays on screen for the configured time again. The game info stays hidden meanwhile."
+msgstr ""
+
+msgctxt "#30099"
+msgid "Visible background (%)"
+msgstr ""
+
+msgctxt "#30102"
+msgid "Share of the background that stays visible between the pictures: the oldest pictures leave when less of it is free. 0 fills the screen (up to 60 pictures)."
+msgstr ""
+
+msgctxt "#30100"
+msgid "Visible background over a paused video (%)"
+msgstr ""
+
+msgctxt "#30103"
+msgid "The same share when the screensaver starts over a paused video, so that the video shows through. The first pictures then never follow each other without a pause."
+msgstr ""
+
+msgctxt "#30101"
+msgid "Keep the middle free over a paused video"
+msgstr ""
+
+msgctxt "#30104"
+msgid "The visible share of a paused video lies in one piece in the middle of the screen, with the pictures around it. When off, it is spread over the gaps between the pictures."
 msgstr ""
 
 msgctxt "#30088"
@@ -240,4 +264,8 @@ msgstr ""
 
 msgctxt "#32308"
 msgid "could not start - see kodi.log"
+msgstr ""
+
+msgctxt "#32309"
+msgid "press again to close"
 msgstr ""

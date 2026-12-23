@@ -7,10 +7,14 @@ never scans the filesystem, a missing file is left to the render loop.
 from random import choice
 
 from .artwork_selector import art_types_for_mode
-from .constants import IMAGE_MODES, MODE_VIDEOS
+from .constants import IMAGE_MODES, MODE_CROSS, MODE_SLIDE, MODE_VIDEOS, MODE_WALL
 
 # Order of the timed mode switch; the muted video mode joins at the end.
 ROTATION_ORDER = (*IMAGE_MODES, MODE_VIDEOS)
+
+# Order of the first mode over a paused video of the user. The caller leaves
+# the video mode out; it is listed for a video paused after that check.
+OVER_VIDEO_ORDER = (MODE_CROSS, MODE_WALL, MODE_SLIDE, MODE_VIDEOS)
 
 REASON_OK = 'ok'
 REASON_NO_MODES = 'no_modes'
@@ -127,6 +131,12 @@ def next_rotation_mode(current, candidates):
         if mode in others:
             return mode
     return None  # pragma: no cover - others is never empty here
+
+
+def choose_over_video(modes):
+    """Choose the mode over a paused video: cross shows it, the wall is next."""
+
+    return min(modes, key=OVER_VIDEO_ORDER.index)
 
 
 def plan_start(ggdb, candidates, configured=None, chooser=choice):

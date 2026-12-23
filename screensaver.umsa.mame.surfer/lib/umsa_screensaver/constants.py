@@ -62,9 +62,14 @@ RUNNING_PROPERTY = SCREENSAVER_RUNNING_PROPERTY
 # (SCRIPT_ALARM / SCRIPT_TIMEOUT in Kodi's ApplicationPowerHandling.cpp)
 KODI_SCREENSAVER_STOP_ALARM = "sssssscreensaver"
 
-# Seconds the woken saver waits for the second key (ssaver_wake_second_key);
-# meanwhile it inhibits Kodi's screensaver and with it DPMS.
-WAKE_WINDOW_SECONDS = 10
+# Seconds between two keys that end an image mode (ssaver_wake_second_key).
+LEAVE_WINDOW_SECONDS = 3
+# A second event so soon belongs to the same key press.
+SAME_KEY_SECONDS = 0.15
+
+# Kodi conditions, true for any video in Kodi's player, also one of the saver.
+VIDEO_PAUSED_CONDITION = "Player.HasVideo + Player.Paused"
+VIDEO_PLAYS_CONDITION = "Player.HasVideo + !Player.Paused"
 
 # Kodi condition, true while the display sleeps.
 DPMS_ACTIVE_CONDITION = "System.DPMSActive"

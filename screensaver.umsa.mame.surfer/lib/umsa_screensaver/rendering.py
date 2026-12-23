@@ -8,7 +8,7 @@ the window stays the single owner of the Kodi controls.
 from random import randint
 from time import monotonic
 
-from . import left_art
+from . import cross_layout, left_art
 from . import strings as S
 from .artwork_selector import (
     art_types_for_mode,
@@ -28,14 +28,9 @@ from .constants import (
     MODE_SLIDE,
     MODE_WALL,
     PIC_MACHINE,
-    SCREEN_HEIGHT,
-    SCREEN_WIDTH,
 )
 from .strings import tr
 from .wall_layout import KEEP, STRETCH, cell_geometry, next_position
-
-CROSS_MAX_X = SCREEN_WIDTH
-CROSS_MAX_Y = SCREEN_HEIGHT
 
 # Rows that show a game screen; their left picture is the flyer/cover.
 SCREEN_ROW_TYPES = ('snap', 'titles', 'videosnaps')
@@ -80,41 +75,40 @@ class RenderContext:
         # The two image/background controls are flipped on every iteration.
         self.order = [0, 1]
         self.lastpos = None
-        # Cross pictures as (variant, control), oldest first.
+        # Cross pictures as (variant, control, visible rectangle), oldest first.
         self.piclist = []
+        # Percent of the background the cross pictures leave free.
+        self.free_share = 0
+        # Part of the screen the cross pictures keep out of, or None.
+        self.middle = None
+        # A paused video of the user shows through the cross pictures.
+        self.over_video = False
+        # A cross picture had to leave: the screen is full.
+        self.cross_filled = False
         # Controls that left the window and wait for reuse, per variant.
         self.spare = {STRETCH: [], KEEP: []}
         # Wall pictures shown so far (for the wall prefill).
         self.wall_pictures = 0
 
 
-def cross_geometry(aspect, x_axis, y_axis):
-    """Return ``(variant, x, y, width, height)`` of a cross picture.
-
-    ``x_axis``/``y_axis`` is the random center of the picture. A
-    ``NotScaled`` picture needs the ``KEEP`` variant, every other one ``STRETCH``.
-    """
-
-    if aspect == 'Vertical':
-        return STRETCH, x_axis-180, y_axis-240, 360, 480
-    if aspect == 'NotScaled':
-        return KEEP, x_axis-270, y_axis-270, 540, 540
-    return STRETCH, x_axis-270, y_axis-202, 540, 405
-
-
 def render_cross(ctx, filename, aspect):
     """Show one picture at a random position (cross mode).
 
-    At most ``CROSS_MAX_PICTURES`` controls are in the window. When it is
-    full, the oldest control is reused: it gets the new picture and comes
-    back on top; the others keep their state.
+    The position spares the newest pictures. The oldest pictures leave
+    while less than ``ctx.free_share`` percent of the background is visible
+    or more than ``CROSS_MAX_PICTURES`` are shown. Their controls are
+    reused: one gets the new picture and comes back on top; the others keep
+    their state.
     """
 
     saver = ctx.saver
-    variant, pos_x, pos_y, width, height = cross_geometry(
-        aspect, randint(0, CROSS_MAX_X), randint(0, CROSS_MAX_Y))
-    if len(ctx.piclist) >= CROSS_MAX_PICTURES:
-        old_variant, oldest = ctx.piclist.pop(0)
+    rects = [rect for _variant, _control, rect in ctx.piclist]
+    (variant, pos_x, pos_y, width, height), new_rect = cross_layout.place(
+        aspect, rects[::-1], ctx.middle)
+    for _ in range(cross_layout.surplus(
+            [*rects, new_rect], ctx.free_share, CROSS_MAX_PICTURES)):
+        ctx.cross_filled = True
+        old_variant, oldest, _rect = ctx.piclist.pop(0)
         saver.removeControl(oldest)
         ctx.spare[old_variant].append(oldest)
     if ctx.spare[variant]:
@@ -128,7 +122,7 @@ def render_cross(ctx, filename, aspect):
         control = ctx.gui.ControlImage(pos_x, pos_y, width, height, filename, 2)
     else:
         control = ctx.gui.ControlImage(pos_x, pos_y, width, height, filename)
-    ctx.piclist.append((variant, control))
+    ctx.piclist.append((variant, control, new_rect))
     saver.addControl(control)
 
 
@@ -245,7 +239,7 @@ class RenderSession:
             saver.getControl(BACKG[1]).setImage('')
         elif self._mode == MODE_CROSS:
             ctx.piclist.reverse()
-            for _variant, control in ctx.piclist:
+            for _variant, control, _rect in ctx.piclist:
                 saver.removeControl(control)
         elif self._mode == MODE_WALL:
             for slot in saver.wall.get('slots', []):
@@ -266,24 +260,24 @@ class RenderSession:
         self._stop_saver()
         return True
 
-    def _wake_window_expired(self):
-        """Stop the screensaver when no second key followed Kodi's wake-up.
+    def _quiet_time_over(self):
+        """Stop a woken screensaver after the display time of Kodi without a key.
 
-        Returns ``True`` when the render loop has to end.
+        It inhibits Kodi's screensaver and with it the display timer, which
+        runs again afterwards. Returns ``True`` when the render loop has to end.
         """
 
-        deadline = getattr(self.saver, 'wake_deadline', None)
+        deadline = getattr(self.saver, 'quiet_deadline', None)
         if deadline is None or self._clock() < deadline:
             return False
-        self.saver.wake_deadline = None
-        self.kodi.log("UMSA SSaver: no second key after the wake-up, stopping", self.kodi.LOGINFO)
+        self.kodi.log("UMSA SSaver: no key for the display time, stopping", self.kodi.LOGINFO)
         self._stop_saver()
         return True
 
     def _must_end(self):
-        """Return whether Kodi's abort or the expired wake window ends the loop."""
+        """Return whether Kodi's abort or the end of the quiet time ends the loop."""
 
-        return self._abort_requested() or self._wake_window_expired()
+        return self._abort_requested() or self._quiet_time_over()
 
     def _stop_saver(self):
         parent = getattr(self.saver, 'parent', None)
@@ -323,16 +317,29 @@ class RenderSession:
         self.next_mode = next_mode
         return True
 
+    def _prepare_background(self, ctx):
+        """Set how much of the background the cross pictures leave free."""
+
+        settings = self.saver.settings
+        ctx.over_video = self.saver.user_video_paused()
+        ctx.free_share = settings.get(
+            'cross_free_paused' if ctx.over_video else 'cross_free', 0)
+        if ctx.over_video and settings.get('cross_middle_free'):
+            ctx.middle = cross_layout.middle_rect(ctx.free_share)
+
     def _cross_prefill(self, ctx):
         """Return whether the cross prefill still fills the screen.
 
         The first pictures of a cross session follow each other without
-        the ``ssaver_time`` pause until ``CROSS_MAX_PICTURES`` are shown.
+        the ``ssaver_time`` pause until the first one had to leave or
+        ``CROSS_MAX_PICTURES`` are shown; never over a paused video.
         """
 
         saver = self.saver
         return (saver.running == MODE_CROSS
                 and bool(saver.settings.get('cross_prefill'))
+                and not ctx.over_video
+                and not ctx.cross_filled
                 and len(ctx.piclist) < CROSS_MAX_PICTURES)
 
     def _wall_prefill(self, ctx):
@@ -413,6 +420,7 @@ class RenderSession:
         saver = self.saver
         kodi = self.kodi
         ctx = RenderContext(saver, self.gui, kodi)
+        self._prepare_background(ctx)
         self._failures = 0
 
         try:

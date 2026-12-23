@@ -10,6 +10,7 @@ import sqlite3
 import zipfile
 from collections import deque
 from os import path
+from random import choice
 from time import monotonic
 
 import xbmc
@@ -19,6 +20,7 @@ import xbmcvfs
 from umsa_core.artwork import archive_location
 from umsa_core.window_properties import VGM_ACTION_STOP
 from umsa_core_kodi import (
+    execute_jsonrpc,
     get_core_settings,
     is_emulator_running,
     music_active,
@@ -53,16 +55,19 @@ from .constants import (
     INFO_DETAIL,
     INFO_LABEL,
     KODI_SCREENSAVER_STOP_ALARM,
+    LEAVE_WINDOW_SECONDS,
     LEFT_ART,
     MODE_NONE,
     MODE_PROPERTY,
     MODE_VIDEOS,
     OVERLAY_XML,
     PIC_MACHINE,
+    SAME_KEY_SECONDS,
     SAVER_XML,
     SKIN_NAME,
     SKIN_RESOLUTION,
-    WAKE_WINDOW_SECONDS,
+    VIDEO_PAUSED_CONDITION,
+    VIDEO_PLAYS_CONDITION,
     WINDOW_ID,
 )
 from .image_validator import PIL
@@ -122,6 +127,15 @@ def _read_or(default, what, read, *args):
     except sqlite3.Error as error:
         xbmc.log(f"UMSA SSaver: could not read {what}: {error}", xbmc.LOGWARNING)
         return default
+
+
+def _display_off_seconds():
+    """Return the idle time after which Kodi switches the display off, 0 for never."""
+
+    result = execute_jsonrpc(
+        "Settings.GetSettingValue", {"setting": "powermanagement.displaysoff"}).get("result")
+    minutes = result.get("value") if isinstance(result, dict) else None
+    return minutes * 60 if isinstance(minutes, int) else 0
 
 
 def _kodi_music_plays(player):
@@ -191,8 +205,12 @@ class Saver(xbmcgui.WindowXMLDialog):
         self._unfiltered_artwork = False
         self._automatic_mode_candidates = []
         self._failed_modes = set()
-        # Monotonic end of the wait for the second key after Kodi woke the saver.
-        self.wake_deadline = None
+        # Monotonic time of the last key that was no command.
+        self._leave_key_at = None
+        # Seconds without a key after which a woken saver ends, and the
+        # monotonic end of them (None = never).
+        self._quiet_seconds = 0
+        self.quiet_deadline = None
         self._video_mute = video_mute.VideoMute(xbmc.executeJSONRPC, _log)
         self._video_volume = video_mute.VideoVolume(xbmc.executeJSONRPC, _log)
         self._overlay = Overlay(
@@ -206,8 +224,6 @@ class Saver(xbmcgui.WindowXMLDialog):
         """Kodi onInit."""
 
         xbmc.log("UMSA SSaver: onInit", xbmc.LOGDEBUG)
-        # Drops entries of earlier sessions.
-        self.playlist.clear()
         # The render loop runs inside onInit and fills the overlay controls.
         self.show_overlay()
         self.get_art_and_call_saver()
@@ -222,13 +238,61 @@ class Saver(xbmcgui.WindowXMLDialog):
             can_start_vgm=self.can_start_vgm,
             music_in_kodi_player=vgm_in_kodi_player)
 
+    def leave_key(self):
+        """Take a key that is no command of an image mode.
+
+        With ``ssaver_wake_second_key`` the first one only shows a hint and
+        the second one within ``LEAVE_WINDOW_SECONDS`` ends the screensaver.
+
+        Returns:
+            ``True`` when the screensaver has to end.
+        """
+
+        if not self.settings.get('wake_second_key'):
+            return True
+        now = monotonic()
+        last, self._leave_key_at = self._leave_key_at, now
+        if last is None or now - last > LEAVE_WINDOW_SECONDS:
+            self.notify_user(tr(S.PRESS_AGAIN))
+            return False
+        return now - last >= SAME_KEY_SECONDS
+
+    def forget_leave_key(self):
+        """Let the next key that is no command count as the first one."""
+
+        self._leave_key_at = None
+
+    def start_quiet_time(self):
+        """End the woken saver when no key follows for the display time of Kodi."""
+
+        self._quiet_seconds = _display_off_seconds()
+        self.key_pressed()
+
+    def key_pressed(self):
+        """Start the quiet time anew; without one the saver goes on for good."""
+
+        if self._quiet_seconds:
+            self.quiet_deadline = monotonic() + self._quiet_seconds
+
     def can_start_vgm(self):
         """Return whether the screensaver may ask the music service for random music.
 
-        Not while an emulator runs and not on top of Kodi's own music.
+        Not while an emulator runs, not on top of Kodi's own music and not
+        over a paused video, which a tune in Kodi's player would end.
         """
 
-        return not is_emulator_running() and not self.parent.player.isPlayingAudio()
+        return (not is_emulator_running() and not self.parent.player.isPlayingAudio()
+                and not self.user_video_paused())
+
+    def user_video_paused(self):
+        """Return whether a paused video waits that the screensaver did not start."""
+
+        return not self._playback_owned and bool(xbmc.getCondVisibility(VIDEO_PAUSED_CONDITION))
+
+    def user_video_plays(self):
+        """Return whether a video runs that the screensaver did not start."""
+
+        return not self._playback_owned and bool(xbmc.getCondVisibility(VIDEO_PLAYS_CONDITION))
 
     def show_overlay(self):
         """Show the foreground overlay once per window session."""
@@ -636,8 +700,8 @@ class Saver(xbmcgui.WindowXMLDialog):
     def shutdown_video_mode(self):
         """Stop the video playback and restore the sound.
 
-        The Kodi video playlist is not cleared: the user's entries stay.
-        Repeated calls are safe.
+        The entries of the video mode stay in the Kodi video playlist, which
+        the start of the mode had replaced. Repeated calls are safe.
         """
 
         if self.video_teardown:
@@ -763,7 +827,9 @@ class Saver(xbmcgui.WindowXMLDialog):
         self._unfiltered_artwork = False
         self._automatic_mode_candidates = []
         self._failed_modes = set()
-        self.wake_deadline = None
+        self._leave_key_at = None
+        self._quiet_seconds = 0
+        self.quiet_deadline = None
 
     def next_rotation_mode(self):
         """Return the image mode the timed mode switch continues with.
@@ -793,11 +859,12 @@ class Saver(xbmcgui.WindowXMLDialog):
     def _videos_may_rotate(self):
         """Return whether the video mode may join the timed mode switch.
 
-        Never while Kodi music plays: a starting video would stop it. A VGM
-        track plays on under muted videos; videos with sound would stop it.
+        Never while Kodi music plays or a video of the user is paused: a
+        starting video would stop it. A VGM track plays on under muted
+        videos; videos with sound would stop it.
         """
 
-        if _kodi_music_plays(self.parent.player):
+        if self.user_video_paused() or _kodi_music_plays(self.parent.player):
             return False
         return self.videos_muted() or not music_active()
 
@@ -1009,12 +1076,13 @@ class Player(xbmc.Player):
     def onAVStarted(self):
         """Record the displayed video once a stream is available.
 
-        Once per playback instance and only in video mode. Missing
-        ``umsa_set_id`` metadata and database failures are logged; no
-        exception escapes this callback.
+        Once per playback instance and only in video mode; a video of the
+        user ends an image mode. Missing ``umsa_set_id`` metadata and
+        database failures are logged; no exception escapes this callback.
         """
 
         try:
+            self._end_image_mode_for_video()
             history.record_video_playback(
                 self, self._history, kodi=xbmc,
                 read_set_id=read_set_id,
@@ -1025,6 +1093,18 @@ class Player(xbmc.Player):
             xbmc.log(
                 f"UMSA SSaver Player: onAVStarted history recording failed: {err}",
                 xbmc.LOGWARNING)
+
+    def onPlayBackResumed(self):
+        self._end_image_mode_for_video()
+
+    def _end_image_mode_for_video(self):
+        """Stop an image mode when a video of the user plays under it."""
+
+        # The monitor creates the player before the window.
+        saver = getattr(self.parent, 'saver', None)
+        if saver is not None and saver.running in IMAGE_MODES and saver.user_video_plays():
+            xbmc.log("UMSA SSaver Player: a video plays, stopping the screensaver", xbmc.LOGINFO)
+            self.parent.reallyDeactivateScreensaver()
 
     def onPlayBackStarted(self):
         """Queue a start event; history is written by ``onAVStarted``."""
@@ -1087,16 +1167,19 @@ class Monitor(xbmc.Monitor):
     def _mode_candidates(self, configured, rotating=False):
         """Return the modes that may be selected.
 
-        Kodi stops the music when a video starts, so the video mode is left
-        out while Kodi audio plays. A VGM track only excludes it when the
-        videos would have sound (``rotating`` tells whether the session
-        rotates). When it is the only configured mode, the image modes are
-        added temporarily; the settings stay.
+        A starting video ends the music in Kodi's player and a paused video
+        of the user, so the video mode is left out then. A VGM track only
+        excludes it when the videos would have sound (``rotating`` tells
+        whether the session rotates). When it is the only configured mode,
+        the image modes are added temporarily; the settings stay.
         """
 
         candidates = list(configured)
         if MODE_VIDEOS not in candidates:
             return candidates
+        if self.saver.user_video_paused():
+            xbmc.log("UMSA SSaver Monitor: a video is paused, no video mode", xbmc.LOGINFO)
+            return [mode for mode in candidates if mode != MODE_VIDEOS] or list(IMAGE_MODES)
         audio = _kodi_music_plays(self.player)
         if not (audio or music_active()):
             return candidates
@@ -1135,8 +1218,8 @@ class Monitor(xbmc.Monitor):
 
         The session rotates the image modes when ``ssaver_rotation`` is on;
         ``rotate`` forces the rotation (with the stored minutes) even when
-        the setting is off. Returns when the screensaver ended or could not
-        start.
+        the setting is off. Over a paused video the cross mode comes first.
+        Returns when the screensaver ended or could not start.
         """
 
         saver = self.saver
@@ -1150,9 +1233,10 @@ class Monitor(xbmc.Monitor):
                 1, saver.settings.get('rotation_minutes') or 1)
         rotating = (saver.settings.get('mode_switch_minutes') or 0) > 0
         candidates = self._mode_candidates(configured, rotating)
+        chooser = availability.choose_over_video if saver.user_video_paused() else choice
         try:
             plan = availability.plan_start(
-                self.umsa.ggdb, candidates, configured=configured)
+                self.umsa.ggdb, candidates, configured=configured, chooser=chooser)
         except availability.AvailabilityError as error:
             xbmc.log(
                 f"UMSA SSaver Monitor: artwork check failed: {error}",
@@ -1201,27 +1285,35 @@ class Monitor(xbmc.Monitor):
     def onScreensaverDeactivated(self):
         """Stop the screensaver, except for the video mode, VGM and the wake key.
 
+        Kodi also wakes its screensaver when a paused video plays again; an
+        image mode then always stops.
+
         Kodi swallows the key that wakes its screensaver. With
-        ``ssaver_wake_second_key`` an image mode waits
-        ``WAKE_WINDOW_SECONDS`` for a second key, which ``onAction``
-        dispatches; the render loop stops the saver when none comes.
+        ``ssaver_wake_second_key`` it is the first of the two keys that end
+        an image mode; the saver goes on and gets every further key in
+        ``onAction``.
         """
 
         xbmc.log("UMSA SSaver Monitor: screensaver deactivated", xbmc.LOGINFO)
         saver = self.saver
-        if saver.running == MODE_VIDEOS:
+        if saver.running in IMAGE_MODES and saver.user_video_plays():
+            xbmc.log("UMSA SSaver Monitor: a video plays, stopping screensaver", xbmc.LOGINFO)
+            self.vgmaction = False
+            self.reallyDeactivateScreensaver()
+        elif saver.running == MODE_VIDEOS:
             xbmc.log("UMSA SSaver Monitor: video screensaver stays active", xbmc.LOGINFO)
             self.keep_script_running()
         elif self.vgmaction:
             xbmc.log("UMSA SSaver Monitor: only vgm command send, screensaver stays active", xbmc.LOGDEBUG)
             self.vgmaction = False
             self.keep_script_running()
+        elif saver.running in IMAGE_MODES and saver.settings.get('wake_second_key'):
+            xbmc.log("UMSA SSaver Monitor: woken, a second key ends the screensaver", xbmc.LOGINFO)
+            self.keep_script_running()
+            saver.leave_key()
+            saver.start_quiet_time()
         elif music_active():
             xbmc.log("UMSA SSaver Monitor: dont stop as random vgm plays and it could be a command", xbmc.LOGDEBUG)
-            self.keep_script_running()
-        elif saver.running in IMAGE_MODES and saver.settings.get('wake_second_key'):
-            xbmc.log("UMSA SSaver Monitor: woken, waiting for a second key", xbmc.LOGINFO)
-            saver.wake_deadline = monotonic() + WAKE_WINDOW_SECONDS
             self.keep_script_running()
         else:
             xbmc.log("UMSA SSaver Monitor: no vgm playing, stopping screensaver", xbmc.LOGDEBUG)
