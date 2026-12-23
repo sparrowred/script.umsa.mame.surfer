@@ -20,10 +20,14 @@ import uuid
 import zipfile
 from collections import OrderedDict, deque
 
+from .abort import ShutdownRequested
 from .logging import log
 from .media_files import damaged_member_as_bad_zip
 
 PART_SUFFIX = ".part"
+
+# Bytes a copy with a ``wait`` moves between two questions to the host.
+COPY_BLOCK_SIZE = 1024 * 1024
 
 # Values of the setting ``media_cache_mode``. VIDEOS comes last so stored values
 # keep their meaning; the settings list shows it second.
@@ -160,22 +164,26 @@ class ArchiveCache:
             return False
         return _kodi_reads_zip_for(archive_path, key[1], key[2], self._kodi_reads_zip64)
 
-    def extract(self, archive_path, member) -> str:
+    def extract(self, archive_path, member, wait=None) -> str:
         """Return the path of ``member`` extracted from ``archive_path``.
 
         A cached file is reused and its modification time refreshed. The file
         name depends on the archive's path, size and modification time, so a
         changed archive never serves stale data.
 
+        ``wait`` (:data:`umsa_core.abort.Wait`) is asked after every block with
+        0 ms, so the host can stop a long extraction.
+
         Raises:
             OSError: The archive or the cache folder cannot be used.
             KeyError: The member is not in the archive.
             zipfile.BadZipFile: The archive or the member is damaged.
+            ShutdownRequested: ``wait`` reported a stop request; nothing is left.
         """
 
-        return self._extract(archive_path, member, background=False)
+        return self._extract(archive_path, member, background=False, wait=wait)
 
-    def _extract(self, archive_path, member, background) -> str:
+    def _extract(self, archive_path, member, background, wait=None) -> str:
         """Extract ``member``; the background worker uses archive handles of its own.
 
         So an extraction for the user never waits for a background copy.
@@ -200,28 +208,29 @@ class ArchiveCache:
             try:
                 # ZipFile reads several members at once: every open() seeks
                 # through its own view of the shared file
-                _copy_member(handle.zip, member, part)
+                _copy_member(handle.zip, member, part, wait)
             finally:
                 self._release(handle)
 
         self._fill(target, write)
         return target
 
-    def copy_file(self, path) -> str:
+    def copy_file(self, path, wait=None) -> str:
         """Return the path of the cached copy of the single file ``path``.
 
         Named like :meth:`extract` (path, size and modification time), so a
-        changed file is copied again.
+        changed file is copied again. ``wait`` works as in :meth:`extract`.
 
         Raises:
             OSError: The file or the cache folder cannot be used.
+            ShutdownRequested: ``wait`` reported a stop request; nothing is left.
         """
 
         key = _key_of(path, os.stat(path))
         target = self._target(key, "", path)
         if self._reuse(target):
             return target
-        self._fill(target, lambda part: shutil.copyfile(path, part))
+        self._fill(target, lambda part: _copy_single_file(path, part, wait))
         return target
 
     def cached(self, path, member=None) -> str | None:
@@ -573,16 +582,42 @@ def _open_archive(archives, archive_path, key):
     return archive
 
 
-def _copy_member(archive, member, part) -> None:
+def _copy_member(archive, member, part, wait=None) -> None:
     """Write ``member`` of the open ``archive`` to the file ``part``.
 
     Raises:
         zipfile.BadZipFile: The member is damaged.
+        ShutdownRequested: ``wait`` reported a stop request.
     """
 
     with damaged_member_as_bad_zip(member), archive.open(member) as source, \
             open(part, "wb") as destination:
-        shutil.copyfileobj(source, destination)
+        if wait is None:
+            shutil.copyfileobj(source, destination)
+        else:
+            _copy_blocks(source, destination, wait)
+
+
+def _copy_single_file(path, part, wait) -> None:
+    """Copy the file ``path`` to ``part``, with a ``wait`` in blocks."""
+
+    if wait is None:
+        shutil.copyfile(path, part)
+        return
+    with open(path, "rb") as source, open(part, "wb") as destination:
+        _copy_blocks(source, destination, wait)
+
+
+def _copy_blocks(source, destination, wait) -> None:
+    """Copy block by block; ``ShutdownRequested`` as soon as ``wait(0)`` is true."""
+
+    while True:
+        if wait(0):
+            raise ShutdownRequested("shutdown during a copy into the media cache")
+        block = source.read(COPY_BLOCK_SIZE)
+        if not block:
+            return
+        destination.write(block)
 
 
 def _close_all(archives) -> None:

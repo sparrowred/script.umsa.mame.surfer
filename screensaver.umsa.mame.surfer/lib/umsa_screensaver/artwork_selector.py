@@ -30,13 +30,14 @@ def resolve_art_path(art, roots, archive_cache=None):
     return resolve_artwork_path(art, art, roots, archive_cache)
 
 
-def local_video_path(art, roots, archive_cache):
+def local_video_path(art, roots, archive_cache, wait=None):
     """Return a local path of a video row, copied into the media cache if its mode asks for it.
 
     Blocks while the copy runs; ``''`` when the video cannot be resolved or copied.
+    ``wait`` (``umsa_core.abort.Wait``) stops the copy with ``ShutdownRequested``.
     """
 
-    return local_media_path(art, art, roots, archive_cache)
+    return local_media_path(art, art, roots, archive_cache, wait)
 
 
 def machine_picture(use_set, ggdb, roots, media_folder):

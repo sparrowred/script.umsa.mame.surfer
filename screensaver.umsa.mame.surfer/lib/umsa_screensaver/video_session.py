@@ -8,6 +8,8 @@ playlist, fades the labels and checks Kodi's abort request on every pass.
 
 from time import monotonic
 
+from umsa_core import ShutdownRequested
+
 from . import left_art
 from . import strings as S
 from .constants import INFO_DETAIL, INFO_LABEL, MODE_NONE, MODE_VIDEOS, PIC_MACHINE
@@ -267,6 +269,8 @@ class VideoSession:
                     break
                 self._labels.tick()
                 kodi.sleep(WAIT_POLL_INTERVAL)
+        except ShutdownRequested:
+            saver.abort_screensaver('video')
         except SystemExit as err:
             kodi.log(f"UMSA SSaver SystemExit in the video loop: {err}", kodi.LOGWARNING)
             saver.abort_screensaver('SystemExit')

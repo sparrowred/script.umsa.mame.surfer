@@ -126,10 +126,14 @@ def _handle_video_action(saver, action_id, kodi, music_active, send_music_comman
         # swallow the next real wake-up after a switch to an image mode.
         saver.parent.vgmaction = False
     elif action_id in ACTION_MOVEMENT_RIGHT or action_id == ACTION_PLAY_NEXTITEM[1]:
+        # Fetching a video may take long, so a waiting one starts before that.
+        queued = saver.next_video_queued()
+        if queued:
+            saver.parent.player.playnext()
         if not saver.add_video_to_playlist():
             saver.request_video_fallback()
-            return
-        saver.parent.player.playnext()
+        elif not queued:
+            saver.parent.player.playnext()
     elif action_id == ACTION_PLAY_NEXTITEM[0]:
         if not saver.add_video_to_playlist():
             saver.request_video_fallback()

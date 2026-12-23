@@ -17,6 +17,7 @@ import xbmc
 import xbmcaddon
 import xbmcgui
 import xbmcvfs
+from umsa_core import ShutdownRequested
 from umsa_core.artwork import archive_location
 from umsa_core.window_properties import VGM_ACTION_STOP
 from umsa_core_kodi import (
@@ -231,12 +232,15 @@ class Saver(xbmcgui.WindowXMLDialog):
     def onAction(self, action):
         """Kodi onAction."""
 
-        actions.handle_action(
-            self, action, kodi=xbmc,
-            music_active=music_active,
-            send_music_command=send_music_command,
-            can_start_vgm=self.can_start_vgm,
-            music_in_kodi_player=vgm_in_kodi_player)
+        try:
+            actions.handle_action(
+                self, action, kodi=xbmc,
+                music_active=music_active,
+                send_music_command=send_music_command,
+                can_start_vgm=self.can_start_vgm,
+                music_in_kodi_player=vgm_in_kodi_player)
+        except ShutdownRequested:
+            self.abort_screensaver('action')
 
     def leave_key(self):
         """Take a key that is no command of an image mode.
@@ -558,7 +562,7 @@ class Saver(xbmcgui.WindowXMLDialog):
         cache = self.parent.umsa.archive_cache
         if cache is None:
             return self.resolve_art_path(art, source_roots)
-        return artwork_selector.local_video_path(art, source_roots, cache)
+        return artwork_selector.local_video_path(art, source_roots, cache, self.abort_wait)
 
     def _extract_archive_video(self, art, source_roots):
         """Extract an eXoDOS videosnap from its ZIP archive into the archive cache.
@@ -577,7 +581,7 @@ class Saver(xbmcgui.WindowXMLDialog):
                 xbmc.LOGERROR)
             return None
         try:
-            return self.parent.umsa.archive_cache.extract(*location)
+            return self.parent.umsa.archive_cache.extract(*location, wait=self.abort_wait)
         except (OSError, KeyError, zipfile.BadZipFile) as error:
             xbmc.log(
                 f"UMSA SSaver: failed to extract {location[1]} from {location[0]}: {error}",
@@ -592,12 +596,17 @@ class Saver(xbmcgui.WindowXMLDialog):
 
         Returns:
             ``True`` when a video was queued, ``False`` when none was found.
+
+        Raises:
+            ShutdownRequested: Kodi asked the script to end; nothing was queued.
         """
 
         xbmc.log("UMSA SSaver: add video to playlist", xbmc.LOGDEBUG)
         source_roots = self.parent.umsa.artwork_roots
 
         for _attempt in range(10):
+            if self.abort_requested():
+                raise ShutdownRequested("shutdown during the search for a video")
             rand_vid = self.get_random_art(
                 ['videosnaps'], use_filter=not self._unfiltered_artwork)
             if not rand_vid:
@@ -638,6 +647,11 @@ class Saver(xbmcgui.WindowXMLDialog):
 
         xbmc.log("UMSA SSaver: exhausted candidate attempts, no playable video found", xbmc.LOGWARNING)
         return False
+
+    def next_video_queued(self):
+        """Return whether a video waits behind the playing one."""
+
+        return 0 <= self.playlist.getposition() < self.playlist.size() - 1
 
     def stop_video_playback(self):
         """Stop the video playback, but only when the screensaver started it."""
@@ -786,6 +800,15 @@ class Saver(xbmcgui.WindowXMLDialog):
         except AttributeError:
             # Test stand-ins of the monitor have no abort flag.
             return False
+
+    def abort_wait(self, _milliseconds):
+        """Tell a Core copy at once whether to stop (``umsa_core.abort.Wait``).
+
+        Never waits: Kodi delivers keys while a script waits, and one of them
+        could start a second search for a video inside the copy.
+        """
+
+        return self.abort_requested()
 
     def abort_screensaver(self, reason):
         """End the screensaver because Kodi asked the script to end.

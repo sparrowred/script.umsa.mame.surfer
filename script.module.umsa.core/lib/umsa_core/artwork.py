@@ -8,6 +8,7 @@ import zipfile
 from typing import Any
 from urllib.parse import quote
 
+from .abort import Wait
 from .archive_cache import (
     MEDIA_CACHE_ALWAYS,
     MEDIA_CACHE_ARCHIVES,
@@ -220,13 +221,14 @@ def archive_location(art: dict[str, Any],
     return os.path.join(root, relative_path), member
 
 
-def _extract_member(archive_cache: ArchiveCache, archive_full: str, member: str) -> str:
+def _extract_member(archive_cache: ArchiveCache, archive_full: str, member: str,
+                    wait: Wait | None = None) -> str:
     """Return the extracted file of an archive member, ``''`` when it fails."""
 
     if not _safe_relative(member):
         return ''
     try:
-        return archive_cache.extract(archive_full, member)
+        return archive_cache.extract(archive_full, member, wait)
     except (OSError, KeyError, zipfile.BadZipFile) as error:
         log(f"UMSA artwork: cannot extract {member} from {archive_full}: {error}",
             level='warning')
@@ -366,7 +368,8 @@ def copies_media(archive_cache: ArchiveCache | None, art: dict[str, Any]) -> boo
 
 
 def local_media_path(art: dict[str, Any], set_info: dict[str, Any],
-                     source_roots: dict[str, str], archive_cache: ArchiveCache) -> str:
+                     source_roots: dict[str, str], archive_cache: ArchiveCache,
+                     wait: Wait | None = None) -> str:
     """Return a local path of the artwork row, copying it into the cache first if the mode asks for it.
 
     Meant for what is opened or played (videos, manuals, extras). Mode
@@ -376,19 +379,22 @@ def local_media_path(art: dict[str, Any], set_info: dict[str, Any],
     ``MEDIA_CACHE_VIDEOS`` does what *always* does, but only for videos (see
     :func:`copies_media`). Returns ``''`` when the row cannot be resolved or
     the copy fails. The call may take long: run it in a worker or behind a
-    progress dialog.
+    progress dialog, or pass ``wait``, which is asked during the copy.
+
+    Raises:
+        ShutdownRequested: ``wait`` reported a stop request during the copy.
     """
 
     if not copies_media(archive_cache, art):
         return resolve_artwork_path(art, set_info, source_roots, archive_cache)
     location = archive_location(art, source_roots)
     if location is not None:
-        return _extract_member(archive_cache, location[0], location[1])
+        return _extract_member(archive_cache, location[0], location[1], wait)
     path = resolve_artwork_path(art, set_info, source_roots)
     if not path or archive_cache.mode == MEDIA_CACHE_ARCHIVES:
         return path
     try:
-        return archive_cache.copy_file(path)
+        return archive_cache.copy_file(path, wait)
     except OSError as error:
         log(f"UMSA artwork: cannot copy {path}: {error}", level='warning')
         return ''
