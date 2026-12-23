@@ -118,7 +118,7 @@ msgid "Active"
 msgstr ""
 
 msgctxt "#30081"
-msgid "Use the slide mode: one large picture fades into the next."
+msgid "Use the slide mode: one large picture after the other."
 msgstr ""
 
 msgctxt "#30082"

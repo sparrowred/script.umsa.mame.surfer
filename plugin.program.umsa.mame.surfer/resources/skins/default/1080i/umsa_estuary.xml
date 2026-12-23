@@ -672,7 +672,7 @@
         <texture>popup.png</texture>
         <colordiffuse>FFFFFFFF</colordiffuse>
         <visible>ControlGroup(407).HasFocus</visible>
-        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out">VisibleChange</animation>
+        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out" condition="!Skin.HasSetting(no_slide_animations)">VisibleChange</animation>
       </control>
       <control type="label" id="4117">
         <posx>908</posx>
@@ -684,7 +684,7 @@
         <textcolor>FF91C98A</textcolor>
         <scroll>Control.HasFocus(4007)</scroll>
         <visible>ControlGroup(407).HasFocus</visible>
-        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out">VisibleChange</animation>
+        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out" condition="!Skin.HasSetting(no_slide_animations)">VisibleChange</animation>
       </control>
       <control type="image">
         <description>Shared green underline: 4117 (list focus) / 4118 / 4119, moves with the focus</description>
@@ -695,9 +695,11 @@
         <texture>focus_h.png</texture>
         <colordiffuse>FF35F04E</colordiffuse>
         <visible>Control.HasFocus(4007) | Control.HasFocus(4118) | Control.HasFocus(4119)</visible>
-        <animation effect="zoom" end="1530,128,180,5" time="250" tween="cubic" easing="out" condition="Control.HasFocus(4118)">Conditional</animation>
-        <animation effect="zoom" end="1715,128,180,5" time="250" tween="cubic" easing="out" condition="Control.HasFocus(4119)">Conditional</animation>
-        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out">VisibleChange</animation>
+        <animation effect="zoom" end="1530,128,180,5" time="250" tween="cubic" easing="out" condition="Control.HasFocus(4118) + !Skin.HasSetting(no_slide_animations)">Conditional</animation>
+        <animation effect="zoom" end="1530,128,180,5" time="0" condition="Control.HasFocus(4118) + Skin.HasSetting(no_slide_animations)">Conditional</animation>
+        <animation effect="zoom" end="1715,128,180,5" time="250" tween="cubic" easing="out" condition="Control.HasFocus(4119) + !Skin.HasSetting(no_slide_animations)">Conditional</animation>
+        <animation effect="zoom" end="1715,128,180,5" time="0" condition="Control.HasFocus(4119) + Skin.HasSetting(no_slide_animations)">Conditional</animation>
+        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out" condition="!Skin.HasSetting(no_slide_animations)">VisibleChange</animation>
       </control>
       <control type="wraplist" id="4118">
         <description>Game list options</description>
@@ -732,7 +734,7 @@
             <info>ListItem.Label</info>
           </control>
         </focusedlayout>
-        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out">VisibleChange</animation>
+        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out" condition="!Skin.HasSetting(no_slide_animations)">VisibleChange</animation>
       </control>
       <control type="wraplist" id="4119">
         <description>Game list filter switch</description>
@@ -767,7 +769,7 @@
             <info>ListItem.Label</info>
           </control>
         </focusedlayout>
-        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out">VisibleChange</animation>
+        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out" condition="!Skin.HasSetting(no_slide_animations)">VisibleChange</animation>
       </control>
       <control type="fixedlist" id="4007">
         <description>Game results list</description>
@@ -853,7 +855,7 @@
             <info>ListItem.Studio</info>
           </control>
         </focusedlayout>
-        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out">VisibleChange</animation>
+        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out" condition="!Skin.HasSetting(no_slide_animations)">VisibleChange</animation>
       </control>
       <control type="textbox" id="4114">
         <description>Selected game description</description>
@@ -866,13 +868,13 @@
         <textcolor>FF83C97A</textcolor>
         <visible>ControlGroup(407).HasFocus</visible>
         <label>$INFO[Container(4007).ListItem.Property(text)]</label>
-        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out">VisibleChange</animation>
+        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out" condition="!Skin.HasSetting(no_slide_animations)">VisibleChange</animation>
       </control>
       <!-- one animation for all: a change of the control must not slide -->
       <control type="group">
         <description>Picture of the selected list entry; Python sizes 4112, 4113 and 4115 (snap_aspect.py)</description>
         <visible>ControlGroup(407).HasFocus</visible>
-        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out">VisibleChange</animation>
+        <animation effect="slide" start="1350,0" end="0,0" time="350" tween="cubic" easing="out" condition="!Skin.HasSetting(no_slide_animations)">VisibleChange</animation>
         <control type="image" id="4115">
           <description>Selected game snapshot, 4:3</description>
           <posx>1555</posx>
@@ -920,7 +922,7 @@
         <texture>popup.png</texture>
         <colordiffuse>FFFFFFFF</colordiffuse>
         <visible>Control.HasFocus(4902)</visible>
-        <animation effect="slide" start="0,570" end="0,0" time="300" tween="cubic" easing="out">VisibleChange</animation>
+        <animation effect="slide" start="0,570" end="0,0" time="300" tween="cubic" easing="out" condition="!Skin.HasSetting(no_slide_animations)">VisibleChange</animation>
       </control>
       <control type="list" id="4902">
         <description>Game list context menu</description>
@@ -955,7 +957,7 @@
             <info>ListItem.Label</info>
           </control>
         </focusedlayout>
-        <animation effect="slide" start="0,570" end="0,0" time="300" tween="cubic" easing="out">VisibleChange</animation>
+        <animation effect="slide" start="0,570" end="0,0" time="300" tween="cubic" easing="out" condition="!Skin.HasSetting(no_slide_animations)">VisibleChange</animation>
       </control>
     </control>
     <control type="image">
@@ -1228,7 +1230,7 @@
         <texture>popup.png</texture>
         <colordiffuse>FFFFFFFF</colordiffuse>
         <visible>ControlGroup(490).HasFocus</visible>
-        <animation effect="slide" start="-360,0" end="0,0" time="300" tween="quadratic" easing="out">VisibleChange</animation>
+        <animation effect="slide" start="-360,0" end="0,0" time="300" tween="quadratic" easing="out" condition="!Skin.HasSetting(no_slide_animations)">VisibleChange</animation>
       </control>
       <control type="list" id="4901">
         <description>Main menu</description>
@@ -1238,7 +1240,7 @@
         <height>540</height>
         <orientation>vertical</orientation>
         <visible allowhiddenfocus="true">ControlGroup(490).HasFocus</visible>
-        <animation effect="slide" start="-360,0" end="0,0" time="300" tween="quadratic" easing="out">VisibleChange</animation>
+        <animation effect="slide" start="-360,0" end="0,0" time="300" tween="quadratic" easing="out" condition="!Skin.HasSetting(no_slide_animations)">VisibleChange</animation>
         <itemlayout width="360" height="45">
           <control type="label">
             <posx>15</posx>
