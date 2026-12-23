@@ -60,7 +60,6 @@ from .constants import (
     M_YEAR,
     MAIN_MENU,
     SERIES_LABEL,
-    SUBMENU_ORDER,
 )
 from .strings import tr
 from .swl_labels import swl_label
@@ -118,13 +117,10 @@ def _menu_item(label, entry):
 
 
 def build_sublist_menu(ctx, select):
-    """Build the sublist menu for the listmode."""
+    """Build the list-mode submenu and mark the entry of the menu code ``select``.
 
-    if select in SUBMENU_ORDER:
-        position = SUBMENU_ORDER[select]
-    else:
-        position = 0
-        xbmc.log(f"UMSA gui: build_sublist_menu: select unknown: {select}")
+    A list without an entry here (search results, machine list) marks the first one.
+    """
 
     list_items = []
     list_items.append(_menu_item(tr(S.MENU_SHOW_ALL), str(M_ALL)))
@@ -136,16 +132,12 @@ def build_sublist_menu(ctx, select):
     xbmc.log(f"UMSA gui: build_sublist_menu: series={series}")
     if series:
         list_items.append(_menu_item(tr(S.MENU_SERIES, series), str(M_SERIES)))
-    else:
-        position = position - 1
 
     list_items.append(_menu_item(tr(S.MENU_MAKER), str(M_MAKER)))
     list_items.append(_menu_item(tr(S.MENU_CATEGORY), str(M_CAT)))
 
     if any(find_recommended(set_dats) for set_dats in ctx.software.all_dat.values()):
         list_items.append(_menu_item(tr(S.RECOMMENDED), str(M_REC)))
-    else:
-        position = position - 1
 
     list_items.append(_menu_item(tr(S.MENU_YEAR), str(M_YEAR)))
     list_items.append(_menu_item(tr(S.MENU_PLAYERS), str(M_PLAYERS)))
@@ -166,6 +158,8 @@ def build_sublist_menu(ctx, select):
     list_items.append(_menu_item(tr(S.MENU_SAVER_SESSION), str(M_LSSAVER)))
     list_items.append(_menu_item(tr(S.MENU_PLAY_STATUS), str(M_PLAYSTAT)))
 
+    position = next((index for index, item in enumerate(list_items)
+                     if item.getLabel2() == str(select)), 0)
     ctx.view.getControl(LISTMODE_MENU).reset()
     ctx.view.getControl(LISTMODE_MENU).addItems(list_items)
     ctx.view.getControl(LISTMODE_MENU).selectItem(position)
@@ -358,7 +352,8 @@ def _entry_shortcut(ctx, entry):
     """Run the context-key shortcut of a main menu entry."""
 
     if entry in SUBMENU_ENTRIES:
-        gamelist_workflows.update_gamelist(ctx.gamelist, entry)
+        gamelist_workflows.update_gamelist(ctx.gamelist, entry, focus=False)
+        build_sublist_menu(ctx, entry)
         ctx.view.setFocus(ctx.view.getControl(LISTMODE_MENU))
     elif entry == M_FILTER:
         toggle_filter(ctx)

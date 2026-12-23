@@ -76,7 +76,6 @@ from umsa_gui.constants import (
     FILTER_OPTION_NONE,
     FILTER_OPTIONS,
     GAME_LIST,
-    GAME_LIST_LABEL_ID,
     GAME_LIST_OPTIONS,
     GAME_LIST_SORT,
     LEFT_IMAGE_HORI,
@@ -599,8 +598,9 @@ class UMSA(xbmcgui.WindowXML):
 
             elif item in OPTIONS_ORDER:
                 self.services.ggdb.gamelist.set_order(item)
-                content = int(self.getControl(GAME_LIST_LABEL_ID).getLabel())
-                gamelist_workflows.update_gamelist(self.ctx.gamelist, content)
+                shown = self.listing.listmode_shown
+                if shown is not None:
+                    gamelist_workflows.update_gamelist(self.ctx.gamelist, shown)
 
             elif item in OPTIONS_YEAR_SPAN:
                 gamelist_workflows.update_gamelist(

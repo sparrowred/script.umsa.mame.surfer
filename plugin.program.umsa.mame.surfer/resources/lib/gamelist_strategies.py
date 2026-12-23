@@ -192,7 +192,8 @@ def machine(ctx):
             row['text'] = _machine_text(row, dats.get(row['id'], {}).get(DAT_HISTORY))
         results.extend(temp_results)
         results.append({'id': 0, 'name': "----------", 'year': '', 'maker': ''})
-        gl_label = tr(S.LIST_MACHINES_FOR, swl_label(ctx.actset, with_system=True), len(results))
+        gl_label = tr(S.LIST_MACHINES_FOR, swl_label(ctx.actset, with_system=True),
+                      len(temp_results))
     for i in emus:
         results.append({'id': f"emu_conn::{i['emu_conn_id']}",
                         'name': i['name'], 'year': '', 'maker': ''})
@@ -220,7 +221,7 @@ def source(ctx):
 
 
 def last_saver(ctx):
-    """Return the software the screensaver showed last."""
+    """Return the software the screensaver showed last, newest first."""
 
     results = []
     history = ctx.db.history.list_screensaver_history()
@@ -242,10 +243,7 @@ def last_saver(ctx):
              'maker': set_info['maker'],
             }
         )
-    gl_label = tr(S.LIST_SAVER_SESSION)
-    gl_options = OPTIONS_ORDER
-
-    return results, 0, gl_label, gl_options
+    return results, 0, tr(S.LIST_SAVER_SESSION), ()
 
 
 def favorite_rows(rows, order):

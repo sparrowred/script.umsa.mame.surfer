@@ -25,7 +25,6 @@ from .constants import (
     ACTION_MOVEMENT_RIGHT,
     GAME_LIST,
     GAME_LIST_LABEL,
-    GAME_LIST_LABEL_ID,
     GAME_LIST_OPTIONS,
     GAME_LIST_SORT,
     GAMELIST_PICTURE_CABINET,
@@ -37,13 +36,17 @@ from .constants import (
     LABEL_STATUS,
     LISTMODE_MENU,
     M_CAT,
+    M_FAVORITES,
+    M_LSSAVER,
     M_MACHINE,
     M_MAKER,
     M_MEDIA,
     M_PLAYERS,
     M_PLAYSTAT,
+    M_REC,
     M_SEARCH,
     M_SEARCH_NEW,
+    M_SERIES,
     M_SOURCE,
     M_SWL,
     M_YEAR,
@@ -54,7 +57,8 @@ from .constants import (
 from .strings import tr
 
 # lists the active filter never applies to: no filter switch in GAME_LIST_SORT
-UNFILTERED_LISTS = (M_SOURCE, M_MACHINE)
+UNFILTERED_LISTS = (
+    M_SOURCE, M_MACHINE, M_SERIES, M_REC, M_FAVORITES, M_LSSAVER, M_PLAYSTAT)
 
 # "Select ..." lists shown page by page, by menu code
 PAGED_SELECT_LISTS = (M_MAKER, M_SOURCE, M_SWL, M_CAT)
@@ -269,10 +273,10 @@ class GamelistSettle:
             xbmc.executebuiltin(f'Action(noop,{self.window_id})')
 
 
-def _open_list(ctx, item):
-    """Make the game list the list of the menu code ``item`` (still empty)."""
+def _empty_list(ctx):
+    """Empty the game list; it shows the list of no menu code until it is filled."""
 
-    ctx.view.getControl(GAME_LIST_LABEL_ID).setLabel(str(item))
+    ctx.listing.listmode_shown = None
     ctx.view.getControl(GAME_LIST).reset()
 
 
@@ -281,8 +285,11 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
 
     ``focus=False`` is the preview of the list-mode submenu: the list is
     filled while the focus stays in the submenu, a single hit is listed
-    instead of selected, an empty result shows an empty list without a
-    notification, and the submenu is not rebuilt.
+    instead of selected, an empty result gives no notification, and the
+    submenu is not rebuilt.
+
+    An empty result shows the empty list with its heading, options and filter
+    switch and leaves the focus alone.
 
     ``year_span`` sets the ± span of the year list; without it the span is
     kept only while the year list stays shown.
@@ -293,7 +300,7 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
     elif item != M_YEAR or ctx.listing.listmode_shown != M_YEAR:
         ctx.listing.year_span = 0
 
-    results, pos = [], 0
+    results, pos, gl_label, gl_options = [], 0, '', ()
 
     # a new search (or a repeated one without a term) asks first: a cancelled
     # keyboard leaves the shown list alone. The new term replaces the stored
@@ -308,7 +315,7 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
 
     xbmc.log(f"UMSA gui: update_gamelist: item = {item}")
     if new_term is None:
-        _open_list(ctx, item)
+        _empty_list(ctx)
 
     if item == M_MEDIA:
         media_list.choose_media(ctx.media)
@@ -345,24 +352,14 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
             return
         results, pos, gl_label, gl_options = outcome
 
-    # preview without results: empty list, no notification
-    if not focus and len(results) == 0:
-        ctx.view.getControl(LABEL_STATUS).setLabel('')
-        ctx.view.getControl(GAME_LIST_LABEL).setLabel(gl_label if strategy is not None else '')
-        ctx.view.getControl(GAME_LIST_OPTIONS).reset()
-        ctx.view.getControl(GAME_LIST_SORT).reset()
-        ctx.listing.gamelist_kind = LIST_KINDS.get(item, KIND_SOFTWARE)
-        ctx.listing.gamelist_select = None
-        ctx.listing.listmode_shown = item
-        return
-
-    # no results = close list (a new search term leaves the shown list and the
-    # stored term alone; a stored term is never forgotten)
-    if len(results) == 0:
-        ctx.view.getControl(LABEL_STATUS).setLabel('')
+    # a new search term without results leaves the shown list and the stored
+    # term alone; a stored term is never forgotten
+    if focus and not results:
         ctx.services.dialog.notification(tr(S.SEARCH), tr(S.SEARCH_NOTHING),
             xbmcgui.NOTIFICATION_ERROR, 3000, False)
-        return
+        if new_term is not None:
+            ctx.view.getControl(LABEL_STATUS).setLabel('')
+            return
 
     # one software result = select (a new search term with one hit leaves the
     # shown list and the stored term alone); a single series row
@@ -382,7 +379,7 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
     # the new term fills the list: it is the stored term now
     if new_term is not None:
         ctx.listing.searchold = new_term
-        _open_list(ctx, item)
+        _empty_list(ctx)
 
     if item in UNFILTERED_LISTS:
         use_filter = None
@@ -393,15 +390,15 @@ def update_gamelist(ctx, item, focus=True, year_span=None):
 
     time2 = time.time()
     ctx.view.getControl(LABEL_STATUS).setLabel(
-        tr(S.QUERY_TOOK, f'{(time2-time1)*1000:.0f}')
+        tr(S.QUERY_TOOK, f'{(time2-time1)*1000:.0f}') if results else ''
     )
 
     popup_gamelist(ctx,
         results, gl_label, pos=pos, sort=use_filter, options=gl_options,
-        kind=LIST_KINDS.get(item, KIND_SOFTWARE), focus=focus,
+        kind=LIST_KINDS.get(item, KIND_SOFTWARE), focus=focus and bool(results),
         paged=item == M_PLAYSTAT)
     ctx.listing.listmode_shown = item
-    if focus:
+    if focus and results:
         menu.build_sublist_menu(ctx.menu, item)
 
     time3 = time.time()
@@ -585,16 +582,19 @@ def gamelist_move(ctx, pos=None, force=False):
 
 
 def gamelist_switch_filter(ctx):
-    """Toggle the filter for the game list and reload it."""
+    """Toggle the filter for the game list and reload it.
 
-    if ctx.services.ggdb.gamelist.use_filter:
-        ctx.services.ggdb.gamelist.set_filter_enabled(False)
-    else:
-        ctx.services.ggdb.gamelist.set_filter_enabled(True)
+    Does nothing in a list without a filter switch: the lists of
+    ``UNFILTERED_LISTS``, the "Select ..." lists and the lists opened from them.
+    """
 
-    content = int(ctx.view.getControl(GAME_LIST_LABEL_ID).getLabel())
+    item = ctx.listing.listmode_shown
+    if item is None or item in UNFILTERED_LISTS:
+        return
+    gamelist = ctx.services.ggdb.gamelist
+    gamelist.set_filter_enabled(not gamelist.use_filter)
     ctx.view.setFocus(ctx.view.getControl(GAME_LIST_OPTIONS))
-    update_gamelist(ctx, content)
+    update_gamelist(ctx, item)
 
 
 def show_fulllist(ctx, what, label):
