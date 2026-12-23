@@ -73,7 +73,7 @@ class ScanCtx:
 
 
 # entries of the Update dialog after "UMSA database" -> scan of the scan thread
-UPDATE_SCANS = {1: 'dat', 2: 'art', 3: 'exo', 4: 'gb64'}
+UPDATE_SCANS = {1: 'dat', 2: 'art', 3: 'exo', 4: 'gb64', 5: 'rom'}
 
 
 def _filter_entries(ctx):
@@ -124,6 +124,7 @@ def choose_update(ctx):
             tr(S.UPDATE_SCAN_ARTWORK),
             tr(S.UPDATE_SCAN_EXODOS),
             tr(S.UPDATE_SCAN_GB64),
+            tr(S.UPDATE_SCAN_ROMS),
         ])
     if ret == 0:
         update(ctx, 'db', ctx.core_data_paths)
@@ -180,7 +181,7 @@ def _update_cabinets(ctx, data_dir, progress_dialog, progress):
 
 
 def update(ctx, what, core_data_paths):
-    """Update the UMSA database, the artwork or the support files.
+    """Update the UMSA database, the artwork, the support files or the found ROM sets.
 
     For ``what == 'db'`` it returns True when the new umsa.db is open and False
     when the download failed or was cancelled. In that case the previous
@@ -260,12 +261,13 @@ def update(ctx, what, core_data_paths):
         _show_new_filter_entries(ctx, before)
         return True
 
-    elif what in ('dat', 'exo', 'gb64', 'art'):
+    elif what in ('dat', 'exo', 'gb64', 'art', 'rom'):
         titles = {
             'dat': S.SCAN_TITLE_DATS,
             'exo': S.SCAN_TITLE_EXODOS,
             'gb64': S.SCAN_TITLE_GB64,
             'art': S.SCAN_TITLE_ARTWORK,
+            'rom': S.SCAN_TITLE_ROMS,
         }
         title = tr(titles[what])
         ctx.services.progress_dialog.create(title, tr(S.SCAN_WARM_UP))
@@ -275,6 +277,7 @@ def update(ctx, what, core_data_paths):
             'dat': ('dats', lambda: scans.dats(ctx.settings.core.support_files_dir)),
             'exo': ('exodos', scans.exodos),
             'gb64': ('gb64', scans.gb64),
+            'rom': ('roms', scans.roms),
             'art': ('artwork', lambda: scans.artwork(
                 [ctx.settings.core.progettosnaps_dir, ctx.settings.core.own_artwork_dir])),
         }

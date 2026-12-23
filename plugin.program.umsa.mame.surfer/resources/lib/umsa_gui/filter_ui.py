@@ -2,8 +2,9 @@
 
 The filter lists are partitioned by the Core helper ``build_filter_lists``;
 this module only drives the dialogs and the skin controls. The category list
-also holds the saved filters: OK loads one, the context key renames or
-deletes it, and a changed selection is saved when the dialog closes.
+also holds the "Scraped" switch (once a ROM scan is stored) and the saved
+filters: OK loads one, the context key renames or deletes it, and a changed
+selection is saved when the dialog closes.
 """
 
 import sqlite3
@@ -15,6 +16,7 @@ from umsa_core import FILTER_CATEGORIES
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.gamelist_filter import apply_filter_option as filter_option_ids
 from umsa_core.gamelist_filter import build_filter_lists
+from umsa_core.history_repository import FILTER_SCRAPED, SCRAPED_ON
 
 from . import strings as S
 from .constants import (
@@ -29,6 +31,7 @@ from .constants import (
     FILTER_ITEM_PREFIX,
     FILTER_KEY_MORE,
     FILTER_KEY_NEW,
+    FILTER_KEY_SCRAPED,
     FILTER_LABEL,
     FILTER_LABEL2,
     LABEL_STATUS,
@@ -83,19 +86,23 @@ def _filter_item(label, key):
     return xbmcgui.ListItem(label, key, offscreen=True)
 
 
-def category_list_items(filter_names=()):
+def category_list_items(filter_names=(), scraped=None):
     """Return the entries of the filter category list.
 
     label2 holds the key the handlers dispatch on: the category name as it
     is stored in status.db, ``FILTER_ITEM_PREFIX`` + name for a saved filter
     (the first ``FILTER_LIST_MAX_SAVED`` of ``filter_names``),
-    ``FILTER_KEY_NEW`` / ``FILTER_KEY_MORE`` for the two actions and nothing
-    for the separator.
+    ``FILTER_KEY_NEW`` / ``FILTER_KEY_MORE`` for the two actions,
+    ``FILTER_KEY_SCRAPED`` for the switch, which shows the state ``scraped``
+    (``None``: no entry), and nothing for the separator.
     """
 
     items = []
     for name in FILTER_CATEGORIES:
         key = name if name in FILTER_CATEGORY_KEYS else ''
+        if not key and scraped is not None:
+            items.append(_filter_item(
+                tr(S.FILTER_SCRAPED_ON if scraped else S.FILTER_SCRAPED_OFF), FILTER_KEY_SCRAPED))
         # the separator has no key and shows as it is
         items.append(_filter_item(category_label(key) if key else name, key))
     for name in filter_names[:FILTER_LIST_MAX_SAVED]:
@@ -114,7 +121,10 @@ def refresh_category_list(ctx, select_key=None):
 
     control = ctx.view.getControl(FILTER_CATEGORY_LIST)
     position = control.getSelectedPosition()
-    items = category_list_items(ctx.services.ggdb.history.list_filter_names())
+    ctx.filters.scraped_shown = ctx.services.ggdb.dats.has_rom_scan()
+    scraped = (bool(ctx.filters.filter_lists.get(FILTER_SCRAPED))
+               if ctx.filters.scraped_shown else None)
+    items = category_list_items(ctx.services.ggdb.history.list_filter_names(), scraped)
     control.reset()
     control.addItems(items)
     if select_key is not None:
@@ -123,6 +133,23 @@ def refresh_category_list(ctx, select_key=None):
                 position = index
                 break
     control.selectItem(max(0, min(position, len(items) - 1)))
+
+
+def update_scraped_entry(ctx):
+    """Rebuild the category list when the first ROM scan ended since; the selected entry stays."""
+
+    if ctx.services.ggdb.dats.has_rom_scan() != ctx.filters.scraped_shown:
+        item = ctx.view.getControl(FILTER_CATEGORY_LIST).getSelectedItem()
+        refresh_category_list(ctx, item.getLabel2() if item else None)
+
+
+def _toggle_scraped(ctx):
+    """Switch between all sets and only those the ROM scan found."""
+
+    lists = ctx.filters.filter_lists
+    lists[FILTER_SCRAPED] = [] if lists.get(FILTER_SCRAPED) else list(SCRAPED_ON)
+    refresh_category_list(ctx, FILTER_KEY_SCRAPED)
+    update_filter_status(ctx)
 
 
 def remember_saved(ctx):
@@ -291,6 +318,8 @@ def filter_category(ctx):
         _new_filter(ctx)
     elif cat == FILTER_KEY_MORE:
         _more_filters(ctx)
+    elif cat == FILTER_KEY_SCRAPED:
+        _toggle_scraped(ctx)
 
     # or load the content lists of the chosen category and move into them
     elif cat in FILTER_CATEGORY_KEYS:
@@ -523,7 +552,7 @@ def apply_filter_option(ctx, option):
 def on_filter_category_action(ctx, action_id):
     """Handle a key on the filter categories.
 
-    OK opens the category or loads the saved filter, the context key offers
+    OK opens the category, loads the saved filter or runs the action, the context key offers
     rename and delete, left closes the filter dialog, scrolling shows the
     category.
     """

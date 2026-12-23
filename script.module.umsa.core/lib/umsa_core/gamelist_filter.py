@@ -15,6 +15,8 @@ import time
 from array import array
 from dataclasses import dataclass, field
 
+from .dat_repository import DatRepository, found_condition
+from .history_repository import FILTER_SCRAPED
 from .logging import log
 from .software_search import SoftwareSearch
 
@@ -84,6 +86,7 @@ class GamelistFilter:
         filter_join: Joins built by :func:`define_filter`.
         filter_where: Conditions built by :func:`define_filter`;
             ``filter_where_params`` binds them.
+        only_found: Whether ``filter_where`` lets only sets with found ROMs pass.
     """
 
     join: str = ""
@@ -94,6 +97,7 @@ class GamelistFilter:
     filter_where: tuple = field(default_factory=tuple)
     where_params: tuple = field(default_factory=tuple)
     filter_where_params: tuple = field(default_factory=tuple)
+    only_found: bool = False
 
 
 def _fetch_scalar(cursor: sqlite3.Cursor) -> int:
@@ -143,7 +147,8 @@ def filter_conditions(connection: sqlite3.Connection, filter_lists: dict | None)
     sets whose entry is active pass, an empty list lets nothing of that
     category pass. A category missing from the dict (or ``None`` for the
     whole filter) is not filtered. No value of ``filter_lists`` becomes
-    statement text.
+    statement text. ``FILTER_SCRAPED`` is left to :func:`define_filter`: the
+    music lists use these conditions without dat.db.
     """
 
     filter_lists = filter_lists or {}
@@ -174,10 +179,15 @@ def define_filter(connection: sqlite3.Connection, filter_lists: dict | None):
     Returns ``(state, display_string)``: ``state`` carries the clauses of
     :func:`filter_conditions` as ``filter_where``/``filter_where_params``
     (``filter_join`` stays empty), ``display_string`` the
-    ``"count (percent%)"`` label.
+    ``"count (percent%)"`` label. ``FILTER_SCRAPED`` adds the condition for
+    sets with found ROMs once a ROM scan is stored in the attached dat.db.
     """
 
     filter_where, filter_where_params = filter_conditions(connection, filter_lists)
+    only_found = bool((filter_lists or {}).get(FILTER_SCRAPED)
+                      and DatRepository(connection, "dat").has_rom_scan())
+    if only_found:
+        filter_where.append(found_condition("sets.id", "dat"))
     cursor = connection.cursor()
     try:
         cursor.execute("SELECT COUNT (software.id) FROM software")
@@ -203,6 +213,7 @@ def define_filter(connection: sqlite3.Connection, filter_lists: dict | None):
     state = GamelistFilter(
         filter_where=tuple(filter_where),
         filter_where_params=tuple(filter_where_params),
+        only_found=only_found,
     )
     return state, f"{count} ({percent}%)"
 
@@ -691,6 +702,9 @@ class Gamelist:
         filter_lists: Selections of the active filter, see :meth:`define_filter`.
         filter_join: Its clauses (with ``filter_where`` and
             ``filter_where_params``), for queries inside Core only.
+        filter_version: Changes with every :meth:`define_filter`; part of the
+            key of what is remembered per filter, as another ROM scan leaves
+            the clauses unchanged.
         join: Selector of the last list (with ``where`` and
             ``where_params``), set by the ``get_by_*`` family and reused for
             its Prev/Next pages.
@@ -708,6 +722,9 @@ class Gamelist:
         self.filter_join = []
         self.filter_where = []
         self.filter_where_params = []
+        self.filter_version = 0
+        self._only_found = False
+        self._dat_version = None
         self._search = SoftwareSearch(get_connection)
         self._random_ids_token = None
         self._random_ids_cache = {}
@@ -719,6 +736,7 @@ class Gamelist:
         the last list (``join``/``where``) is left alone.
         """
 
+        self.follow_rom_scan()
         if self.use_filter:
             return self._search.search(
                 term, tuple(self.filter_join), tuple(self.filter_where),
@@ -727,6 +745,27 @@ class Gamelist:
 
     def set_filter_enabled(self, flag):
         self.use_filter = flag
+
+    @property
+    def only_found(self):
+        """Whether the lists show only sets with found ROMs (the filter is on and says so)."""
+        self.follow_rom_scan()
+        return bool(self.use_filter and self._only_found)
+
+    def follow_rom_scan(self):
+        """Define the filter again when it asks for found ROMs and dat.db changed since.
+
+        Every query of this class does so; a caller that reads the
+        ``filter_*`` clauses itself calls it first.
+        """
+
+        if (self.filter_lists.get(FILTER_SCRAPED)
+                and self._read_dat_version() != self._dat_version):
+            self.define_filter(self.filter_lists)
+
+    def _read_dat_version(self):
+        """Return a number that changes when another connection commits to dat.db."""
+        return self._get_connection().execute("PRAGMA dat.data_version").fetchone()[0]
 
     def set_order(self, order):
         """Set the list ordering for subsequent queries.
@@ -745,12 +784,18 @@ class Gamelist:
         the next call. After an error the previous filter stays active.
         """
 
+        dat_version = (
+            self._read_dat_version() if (filter_lists or {}).get(FILTER_SCRAPED) else None)
         state, display = define_filter(self._get_connection(), filter_lists)
         self.filter_lists = {
             category: list(ids or ()) for category, ids in (filter_lists or {}).items()}
         self.filter_join = list(state.filter_join)
         self.filter_where = list(state.filter_where)
         self.filter_where_params = list(state.filter_where_params)
+        self.filter_version += 1
+        self._only_found = state.only_found
+        self._dat_version = dat_version
+        self._random_ids_cache = {}
         return display
 
     def execute_statement(self, set_id=None, software_id=None, prevnext=None, use_filter=None):
@@ -759,6 +804,7 @@ class Gamelist:
         ``use_filter`` overrides :attr:`use_filter` for this call only.
         """
 
+        self.follow_rom_scan()
         state = GamelistFilter(
             join=self.join,
             where=self.where,
@@ -818,6 +864,7 @@ class Gamelist:
         sets.
         """
 
+        self.follow_rom_scan()
         if self.use_filter and self.filter_where:
             ids = self._random_candidates(True)
             if ids:
@@ -832,7 +879,8 @@ class Gamelist:
 
         The ids of one filter (or of the whole database) are read once and
         kept, so a pick does not sort all software by ``RANDOM()``. umsa.db is
-        read-only, so the lists are dropped only when the connection changes.
+        read-only, so the lists are dropped only when the connection or the
+        filter changes.
         """
 
         connection = self._get_connection()

@@ -256,7 +256,7 @@ class ArtworkQueries:
         signature = None
         if filtered:
             signature = (tuple(gamelist.filter_join), tuple(gamelist.filter_where),
-                         tuple(gamelist.filter_where_params))
+                         tuple(gamelist.filter_where_params), gamelist.filter_version)
         # The root restriction is part of the key: other roots, other ids.
         key = (types, signature, self._root_filter)
         if key in cache:
@@ -285,6 +285,7 @@ class ArtworkQueries:
         if not art_types:
             return None
 
+        self._gamelist.follow_rom_scan()
         # An empty filter would produce an invalid "AND" clause.
         filtered = bool(self._gamelist.use_filter and self._gamelist.filter_where)
         for _attempt in range(2):

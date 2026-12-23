@@ -1932,3 +1932,59 @@ msgstr ""
 msgctxt "#32841"
 msgid "shot"
 msgstr ""
+
+msgctxt "#32842"
+msgid "Scan ROMs"
+msgstr ""
+
+msgctxt "#32843"
+msgid "Scan ROM folders"
+msgstr ""
+
+msgctxt "#32844"
+msgid "Scraped: on"
+msgstr ""
+
+msgctxt "#32845"
+msgid "Scraped: off"
+msgstr ""
+
+msgctxt "#32846"
+msgid "ROM sets"
+msgstr ""
+
+msgctxt "#32847"
+msgid "Type"
+msgstr ""
+
+msgctxt "#32848"
+msgid "Found"
+msgstr ""
+
+msgctxt "#32849"
+msgid "Collection"
+msgstr ""
+
+msgctxt "#32850"
+msgid "MAME: {0}"
+msgstr ""
+
+msgctxt "#32851"
+msgid "Software lists: {0}"
+msgstr ""
+
+msgctxt "#32852"
+msgid "merged"
+msgstr ""
+
+msgctxt "#32853"
+msgid "split"
+msgstr ""
+
+msgctxt "#32854"
+msgid "non-merged"
+msgstr ""
+
+msgctxt "#32855"
+msgid "unknown"
+msgstr ""

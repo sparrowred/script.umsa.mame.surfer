@@ -13,12 +13,18 @@ from typing import Any
 
 from .sqlite import require_row_connection, write_savepoint
 
+# On/off entry of a filter instead of a list of ids: only sets whose ROMs the
+# ROM scan found. On is ``SCRAPED_ON``, off an empty list.
+FILTER_SCRAPED = "Scraped"
+SCRAPED_ON = ("1",)
+
 FILTER_CATEGORY_INTERNAL = {
     "Softwarelists": "softwarelists",
     "Game Categories": "game_categories",
     "Machine Categories": "machine_categories",
     "Years": "years",
     "Players": "players",
+    FILTER_SCRAPED: "scraped",
 }
 
 FILTER_CATEGORY_PUBLIC = {
@@ -27,6 +33,7 @@ FILTER_CATEGORY_PUBLIC = {
     "machine_categories": "Machine Categories",
     "years": "Years",
     "players": "Players",
+    "scraped": FILTER_SCRAPED,
 }
 
 FILTER_CATEGORY_ORDER = [
@@ -35,6 +42,7 @@ FILTER_CATEGORY_ORDER = [
     "Machine Categories",
     "Years",
     "Players",
+    FILTER_SCRAPED,
 ]
 
 FILTER_CATEGORY_INTERNAL_ORDER = [
@@ -43,12 +51,13 @@ FILTER_CATEGORY_INTERNAL_ORDER = [
     "machine_categories",
     "years",
     "players",
+    "scraped",
 ]
 
 # Reserved internal category holding the "this filter exists" marker row.
 # It is deliberately absent from every mapping above: it is never selectable,
 # never returned to a caller, and never written by anything but
-# ``save_filter_selections``. Its single row is what lets a filter with five
+# ``save_filter_selections``. Its single row is what lets a filter with only
 # empty categories keep its name - ``list_filter_names`` reads names from
 # ``filter_selections``, and an all-empty selection set would otherwise leave
 # that table with no rows for the filter at all.
@@ -254,6 +263,7 @@ class HistoryRepository:
             "Machine Categories": [],
             "Years": [],
             "Players": [],
+            FILTER_SCRAPED: [],
         }
         cursor = self._conn.cursor()
         try:

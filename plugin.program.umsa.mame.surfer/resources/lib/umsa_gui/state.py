@@ -143,12 +143,14 @@ class FilterState:
         act_filter_category: Filter category shown in the filter content lists.
         saved_lists: The selection stored in status.db for ``act_filter``,
             after the last load or save; a difference means unsaved changes.
+        scraped_shown: Whether the category list has the "Scraped" entry.
     """
 
     filter_lists: object = None
     act_filter: object = None
     act_filter_category: object = None
     saved_lists: object = None
+    scraped_shown: bool = False
 
 
 @dataclass

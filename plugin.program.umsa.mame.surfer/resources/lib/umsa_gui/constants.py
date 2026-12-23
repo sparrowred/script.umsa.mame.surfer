@@ -248,6 +248,7 @@ FILTER_OPTION_INVERT = 'invert'
 FILTER_ITEM_PREFIX = 'filter::'
 FILTER_KEY_NEW = 'action::new_filter'
 FILTER_KEY_MORE = 'action::more_filters'
+FILTER_KEY_SCRAPED = 'action::scraped'
 
 M_MACHINE = 21
 M_SERIES = 3

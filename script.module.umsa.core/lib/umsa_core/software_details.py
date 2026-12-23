@@ -487,7 +487,22 @@ class SoftwareDetails:
         return [diff_machines[key]['setlist']
                 for key in sorted(diff_machines, key=machine_order)]
 
-    def get_all_for_software(self, software_id, set_id=None, regions=None):
+    def _drop_missing(self, all_sets, set_id) -> set:
+        """Remove the sets without found ROMs from ``all_sets``; return the ids of all missing ones.
+
+        ``set_id`` stays, and all sets of the first software when it would
+        have none left (it was opened from a list without the filter).
+        """
+
+        rows = [row for _software_id, sets in all_sets for row in sets]
+        ids = {row['id'] for row in rows}
+        missing = ids - self._dats.get_found_sets(ids)
+        for index, (software_id, sets) in enumerate(all_sets):
+            kept = [row for row in sets if row['id'] not in missing or row['id'] == set_id]
+            all_sets[index] = (software_id, kept or (sets if index == 0 else []))
+        return missing
+
+    def get_all_for_software(self, software_id, set_id=None, regions=None, only_found=False):
         """Return all sets of a software and of software with the same name.
 
         Software with the same name is another game. Returns
@@ -502,8 +517,11 @@ class SoftwareDetails:
         and ``system_abbr``; ``None`` for the other lists), ``is_machine``
         (a MAME set shown with its own cabinet), ``emulation_status`` (the set's own status) and
         ``system_emulation_status`` (the status of its software list's system,
-        ``None`` for MAME sets; see :mod:`umsa_core.emulation_status`); ``all_dat`` and ``all_art``
-        map set ids to DAT texts and artwork. ``pos_machine``/``pos_set``
+        ``None`` for MAME sets; see :mod:`umsa_core.emulation_status`) and ``found``; ``all_dat``
+        and ``all_art`` map set ids to DAT texts and artwork. With ``only_found``
+        (``Gamelist.only_found``) sets without found ROMs are left out, except
+        ``set_id`` and the sets of a software that has none found: these have a
+        false ``found``. ``pos_machine``/``pos_set``
         point to ``set_id`` when it is one of the sets (search result), else
         to the latest played set, else to the best set of the first machine
         with a set in one of the preferred ``regions`` (default: the
@@ -517,9 +535,9 @@ class SoftwareDetails:
             log(f"UMSA database: get_all_for_software: software {software_id} has no sets",
                 level='debug')
             return [], 0, 0, {}, {}
-        return self._collect_all(software_id, own_sets, set_id, regions)
+        return self._collect_all(software_id, own_sets, set_id, regions, only_found)
 
-    def _collect_all(self, software_id, own_sets, set_id, regions):  # noqa: PLR0912 - one branch per grouping case
+    def _collect_all(self, software_id, own_sets, set_id, regions, only_found):  # noqa: PLR0912 - one branch per grouping case
         """Return the result of :meth:`get_all_for_software` for a software with sets."""
 
         region_names = self._region_preferences if regions is None else regions
@@ -527,20 +545,17 @@ class SoftwareDetails:
 
         time1 = time.time()
 
-        pos_machine = 0
-        pos_set = 0
-        all_sets = []
-
         repo = self._games
 
         # One entry per software, the requested one first: (software id, sets).
-        all_sets.append((software_id, own_sets))
+        all_sets = [(software_id, own_sets)]
 
         software_name = repo.get_software_name(software_id)
         for other_id in repo.get_software_ids_for_name(software_name):
             if software_id == other_id:
                 continue
             all_sets.append((other_id, repo.get_sets_for_software(other_id)))
+        missing = self._drop_missing(all_sets, set_id) if only_found else set()
 
         status_rows = self._status.get_status_for_sets(
             machine['id'] for _sw_id, diff_software in all_sets
@@ -625,6 +640,7 @@ class SoftwareDetails:
                     'id': machine['id'],
                     'software_id': set_software_id,
                     'favorite': machine['id'] in favorites,
+                    'found': machine['id'] not in missing,
                     'name': machine['name'],
                     'gamename': machine['gamename'],
                     'detail': detail,

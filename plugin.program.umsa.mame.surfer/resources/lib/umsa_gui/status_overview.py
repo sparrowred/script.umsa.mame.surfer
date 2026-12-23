@@ -10,6 +10,7 @@ from datetime import datetime
 import xbmc
 from umsa_core.abort import ShutdownRequested
 from umsa_core.background_call import CallCancelled
+from umsa_core.scan.rom_kind import KIND_MERGED, KIND_NONMERGED, KIND_SPLIT, KIND_UNKNOWN
 
 from . import default_emulator, error_notify, progress_call
 from . import strings as S
@@ -45,6 +46,14 @@ _SCAN_LABELS = {
     "art": S.SCAN_TITLE_ARTWORK,
     "exodos": S.SCAN_TITLE_EXODOS,
     "gb64": S.SCAN_TITLE_GB64,
+    "rom": S.SCAN_TITLE_ROMS,
+}
+
+_ROM_KIND_LABELS = {
+    KIND_MERGED: S.ROM_KIND_MERGED,
+    KIND_SPLIT: S.ROM_KIND_SPLIT,
+    KIND_NONMERGED: S.ROM_KIND_NONMERGED,
+    KIND_UNKNOWN: S.ROM_KIND_UNKNOWN,
 }
 
 _INDENT = "    "
@@ -99,6 +108,7 @@ def _dashboard_text(ctx, db):
     _ranking(lines, S.STATUS_TOP_SYSTEM, S.STATUS_COL_SYSTEM, overview["top_systems"])
     _favorites_section(lines, overview["favorites"])
     _media_section(lines, overview)
+    _rom_section(lines, db.dats.get_rom_sources())
     _support_section(lines, db.dats.get_sources(), _machine_source(db.dats))
     _database_section(lines, db.artwork, ctx.core_data_paths)
     _emulator_section(lines, db.emulators, db.emulators.get_emulators())
@@ -171,6 +181,41 @@ def _media_section(lines, overview):
         (tr(S.STATUS_COL_CATEGORY), tr(S.STATUS_COL_FILES), tr(S.STATUS_COL_SETS),
          tr(S.STATUS_COL_COVERAGE)),
         rows, right_aligned=(1, 2, 3))
+
+
+def _rom_section(lines, sources):
+    """Append kind and found sets of the ROM folders; nothing before the first ROM scan.
+
+    One row per folder with MAME sets, one per kind of the software lists and
+    one per collection outside the rompath.
+    """
+
+    if not sources:
+        return
+    rows = []
+    lists: dict = {}
+    others = []
+    for source in sources:
+        kind = _ROM_KIND_LABELS.get(source["kind"])
+        found = source["found"]
+        if source["swl"] == "mame":
+            if found:
+                rows.append((tr(kind), f'{found}/{source["total"]}',
+                             tr(S.STATUS_ROM_MAME, source["folder"])))
+        elif kind:
+            totals, counts = lists.setdefault(kind, ({}, []))
+            totals[source["swl"]] = source["total"]
+            counts.append(found)
+        else:
+            others.append(("", f'{found}/{source["total"]}', source["swl"]))
+    for kind, (totals, counts) in lists.items():
+        rows.append((tr(kind), f"{sum(counts)}/{sum(totals.values())}",
+                     tr(S.STATUS_ROM_LISTS, len(totals))))
+    _section(lines, S.STATUS_ROMS)
+    _table(
+        lines,
+        (tr(S.STATUS_COL_KIND), tr(S.STATUS_COL_FOUND), tr(S.STATUS_COL_COLLECTION)),
+        rows + others, right_aligned=(1,))
 
 
 def _machine_source(dats):

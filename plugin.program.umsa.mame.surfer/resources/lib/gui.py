@@ -471,7 +471,8 @@ class UMSA(xbmcgui.WindowXML):
         self.services.scans = Scans(
             CORE_DATA_PATHS, lambda: self.settings.core.nonmame,
             lambda: (self.services.emulation.mame_ini.get('hashpath', []),
-                     self.settings.paths.mame_exe, self.settings.paths.mame_working_dir))
+                     self.settings.paths.mame_exe, self.settings.paths.mame_working_dir),
+            lambda: (self.services.emulation.rom_paths, self.settings.core.spcsets_dir))
 
         if CORE_DATA_PATHS.umsa_db.is_file():
             self.services.ggdb = open_library(

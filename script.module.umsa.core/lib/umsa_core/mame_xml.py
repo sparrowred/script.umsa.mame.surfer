@@ -46,8 +46,10 @@ class Machine:
     """One machine of the XML, ready to be stored.
 
     Attributes:
+        has_roms: Whether a ROM of the machine is dumped.
+        own_roms: Whether such a ROM is in no parent or BIOS set (no ``merge``).
         devices: Names of the referenced devices (``device_ref``).
-        disks: ``(name, merge)`` of every ``disk``.
+        disks: ``(name, merge)`` of every dumped ``disk``.
         media: ``(type, tag, instance, briefname, interface)`` of every media device.
     """
 
@@ -57,6 +59,7 @@ class Machine:
     is_bios: int
     is_device: int
     has_roms: int
+    own_roms: int
     devices: tuple
     disks: tuple
     media: tuple
@@ -87,15 +90,18 @@ def _machine(element) -> Machine:
          instance.get('briefname'), device.get('interface'))
         for device in element.findall('device')
         for instance in device.findall('instance'))
+    roms = [rom for rom in element.findall('rom') if rom.get('status') != 'nodump']
     return Machine(
         name=element.get('name', ''),
         cloneof=element.get('cloneof'),
         romof=element.get('romof'),
         is_bios=int(element.get('isbios') == 'yes'),
         is_device=int(element.get('isdevice') == 'yes'),
-        has_roms=int(any(rom.get('status') != 'nodump' for rom in element.findall('rom'))),
+        has_roms=int(bool(roms)),
+        own_roms=int(any(not rom.get('merge') for rom in roms)),
         devices=tuple(ref.get('name', '') for ref in element.findall('device_ref')),
-        disks=tuple((disk.get('name', ''), disk.get('merge')) for disk in element.findall('disk')),
+        disks=tuple((disk.get('name', ''), disk.get('merge')) for disk in element.findall('disk')
+                    if disk.get('status') != 'nodump'),
         media=media,
     )
 

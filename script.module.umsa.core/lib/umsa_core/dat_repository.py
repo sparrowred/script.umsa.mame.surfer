@@ -1,4 +1,4 @@
-"""Repository for the DAT tables of dat.db (``dat``, ``dat_set``, ``dat_source``).
+"""Repository for the tables of dat.db: DAT texts, collections, machine index and found ROM sets.
 
 Owns the schema. ``dat.file`` is the visible display category; ``origin``
 records which import produced a row. Writes use
@@ -19,6 +19,22 @@ from .sqlite import require_row_connection, write_savepoint
 ORIGIN_MAME_SUPPORT = "mame_support"
 ORIGIN_EXODOS = "exodos"
 ORIGIN_GB64 = "gb64"
+
+# ``rom_source.swl`` of the GameBase64 folder: its sets are the ``gb64_game`` rows.
+ROM_SOURCE_GB64 = "gb64"
+
+
+def found_condition(column: str, schema: str) -> str:
+    """Return the SQL condition that the ROM scan found the set of ``column``.
+
+    The GameBase64 sets come straight from the GB64 scan, once the ROM scan
+    has seen a configured folder.
+    """
+
+    return (f"({column} IN (SELECT set_id FROM {schema}.rom_set) OR "
+            f"({column} IN (SELECT set_id FROM {schema}.gb64_game) AND EXISTS "
+            f"(SELECT 1 FROM {schema}.rom_source WHERE swl = '{ROM_SOURCE_GB64}')))")
+
 
 def _guard_staging_coordinated():
     """Raise ``RuntimeError`` when another thread holds the scan lock.
@@ -137,6 +153,7 @@ def create_dat_tables(db_cursor: sqlite3.Cursor) -> None:
         """
     )
     _create_mame_index_tables(db_cursor)
+    _create_rom_tables(db_cursor)
     _backfill_origin(db_cursor)
 
 
@@ -151,7 +168,8 @@ def _create_mame_index_tables(db_cursor: sqlite3.Cursor) -> None:
             romof     TEXT,
             is_bios   INTEGER NOT NULL,
             is_device INTEGER NOT NULL,
-            has_roms  INTEGER NOT NULL
+            has_roms  INTEGER NOT NULL,
+            own_roms  INTEGER
         )
         """,
         "CREATE TABLE IF NOT EXISTS mame_device_ref(machine TEXT NOT NULL, device TEXT NOT NULL)",
@@ -181,6 +199,29 @@ def _create_mame_index_tables(db_cursor: sqlite3.Cursor) -> None:
         "CREATE INDEX IF NOT EXISTS mame_media_idx ON mame_media(machine)",
     ):
         db_cursor.execute(statement)
+    if _ensure_columns(db_cursor, "mame_machine", ("own_roms",), "INTEGER"):
+        # An index without the column stays usable; the next scan reads its source again.
+        db_cursor.execute("UPDATE mame_source SET mtime = NULL")
+
+
+def _create_rom_tables(db_cursor: sqlite3.Cursor) -> None:
+    """Create the tables of the ROM scan: the found sets and one row per folder and list."""
+
+    db_cursor.execute(
+        "CREATE TABLE IF NOT EXISTS rom_set(set_id INTEGER PRIMARY KEY)")
+    db_cursor.execute(
+        """
+        CREATE TABLE IF NOT EXISTS rom_source(
+            folder     TEXT NOT NULL,
+            swl        TEXT NOT NULL,
+            kind       TEXT NOT NULL,
+            found      INTEGER NOT NULL,
+            total      INTEGER NOT NULL,
+            scanned_at TEXT NOT NULL,
+            PRIMARY KEY(folder, swl)
+        )
+        """
+    )
 
 
 def _ensure_origin_column(db_cursor: sqlite3.Cursor) -> None:
@@ -189,14 +230,15 @@ def _ensure_origin_column(db_cursor: sqlite3.Cursor) -> None:
     _ensure_columns(db_cursor, "dat", ("origin", "driver"))
 
 
-def _ensure_columns(db_cursor: sqlite3.Cursor, table: str, names) -> None:
-    """Add every missing nullable ``TEXT`` column of ``names`` to ``table``."""
+def _ensure_columns(db_cursor: sqlite3.Cursor, table: str, names, kind: str = "TEXT") -> bool:
+    """Add every missing nullable column of ``names`` to ``table``; return whether one was missing."""
 
     db_cursor.execute(f"PRAGMA table_info({table})")
     columns = {row[1] for row in db_cursor.fetchall()}
-    for name in names:
-        if name not in columns:
-            db_cursor.execute(f"ALTER TABLE {table} ADD COLUMN {name} TEXT")
+    missing = [name for name in names if name not in columns]
+    for name in missing:
+        db_cursor.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+    return bool(missing)
 
 
 def _backfill_origin(db_cursor: sqlite3.Cursor) -> None:
@@ -402,9 +444,9 @@ class DatRepository:
             for machine in machines:
                 cursor.execute(
                     "INSERT OR REPLACE INTO mame_machine(name, cloneof, romof, "
-                    "is_bios, is_device, has_roms) VALUES (?, ?, ?, ?, ?, ?)",
-                    (machine.name, machine.cloneof, machine.romof,
-                     machine.is_bios, machine.is_device, machine.has_roms))
+                    "is_bios, is_device, has_roms, own_roms) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (machine.name, machine.cloneof, machine.romof, machine.is_bios,
+                     machine.is_device, machine.has_roms, machine.own_roms))
                 cursor.executemany(
                     "INSERT INTO mame_device_ref(machine, device) VALUES (?, ?)",
                     [(machine.name, device) for device in machine.devices])
@@ -488,6 +530,86 @@ class DatRepository:
                 f"SELECT briefname, COALESCE(interface, '') FROM {self._qt('mame_media')} "
                 "WHERE machine = ? AND briefname IS NOT NULL ORDER BY briefname", (name,))
             return [(row[0], row[1]) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
+    def get_mame_machines(self) -> dict:
+        """Return ``{name: row dict}`` of every machine of the index.
+
+        A row has ``cloneof``, ``romof``, ``has_roms`` and ``own_roms`` (``None``
+        in an index of an older version).
+        """
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT name, cloneof, romof, has_roms, own_roms FROM {self._qt('mame_machine')}")
+            return {row["name"]: dict(row) for row in cursor}
+        finally:
+            cursor.close()
+
+    def get_all_mame_disks(self) -> dict:
+        """Return ``{machine: [(disk name, merge), ...]}`` of the index."""
+
+        disks: dict = {}
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT machine, name, merge FROM {self._qt('mame_disk')} ORDER BY machine, name")
+            for machine, name, merge in cursor:
+                disks.setdefault(machine, []).append((name, merge))
+            return disks
+        finally:
+            cursor.close()
+
+    # -- found ROM sets --------------------------------------------------
+
+    def replace_rom_sets(self, set_ids: Iterable[int], sources: Iterable[dict]) -> None:
+        """Replace the result of the ROM scan in one savepoint.
+
+        ``set_ids`` are the found sets; ``sources`` are dicts of the
+        ``rom_source`` columns, one per folder and software list.
+        """
+
+        with write_savepoint(self._conn, "umsa_dat_rom_sets") as cursor:
+            cursor.execute("DELETE FROM rom_set")
+            cursor.execute("DELETE FROM rom_source")
+            cursor.executemany(
+                "INSERT OR IGNORE INTO rom_set(set_id) VALUES (?)",
+                ((set_id,) for set_id in set_ids))
+            cursor.executemany(
+                "INSERT INTO rom_source(folder, swl, kind, found, total, scanned_at) "
+                "VALUES (:folder, :swl, :kind, :found, :total, :scanned_at)", sources)
+
+    def get_rom_sources(self) -> list:
+        """Return the ``rom_source`` rows as dicts, ordered by folder and list."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT * FROM {self._qt('rom_source')} ORDER BY folder, swl")
+            return [dict(row) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
+    def has_rom_scan(self) -> bool:
+        """Return whether a ROM scan has stored a result."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(f"SELECT 1 FROM {self._qt('rom_source')} LIMIT 1")
+            return cursor.fetchone() is not None
+        finally:
+            cursor.close()
+
+    def get_found_sets(self, set_ids: Iterable[int]) -> set:
+        """Return the ids of ``set_ids`` whose ROMs were found (:func:`found_condition`)."""
+
+        cursor = self._conn.cursor()
+        try:
+            statement = f"SELECT 1 WHERE {found_condition('?1', self._schema)}"
+            return {set_id for set_id in set_ids
+                    if cursor.execute(statement, (set_id,)).fetchone()}
         finally:
             cursor.close()
 
@@ -686,6 +808,17 @@ class DatRepository:
             )
             row = cursor.fetchone()
             return dict(row) if row is not None else None
+        finally:
+            cursor.close()
+
+    def get_exodos_zips(self) -> dict:
+        """Return ``{set_id: archive name}`` of every ``exodos_game`` row with an archive."""
+
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"SELECT set_id, zip_name FROM {self._qt('exodos_game')} WHERE zip_name != ''")
+            return {row["set_id"]: row["zip_name"] for row in cursor}
         finally:
             cursor.close()
 

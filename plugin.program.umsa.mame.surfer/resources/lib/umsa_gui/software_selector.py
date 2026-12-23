@@ -91,7 +91,7 @@ class SoftwareCtx:
 
 
 def fill_set_list(ctx, pos):
-    """Fill the set list for the machine at position ``pos``."""
+    """Fill the set list for the machine at position ``pos``; a set without found ROMs is grey."""
 
     control = ctx.view.getControl(SET_LIST)
     control.reset()
@@ -118,6 +118,9 @@ def fill_set_list(ctx, pos):
             clone = '*' if set_info['clone'] else ''
             label = f'{label} ({clone}{count:d}/{length:d})'
 
+        if not set_info.get('found', True):
+            label, gamename = _grey(label), _grey(gamename)
+
         # offscreen: the item is shown only by addItems, so setting its
         # label and properties needs no GUI lock
         list_item = xbmcgui.ListItem(label, offscreen=True)
@@ -132,6 +135,10 @@ def fill_set_list(ctx, pos):
         set_list_items.append(list_item)
 
     control.addItems(set_list_items)
+
+
+def _grey(text):
+    return f"[COLOR grey]{text}[/COLOR]" if text else text
 
 
 def forget_ended_video(software, player):
@@ -167,13 +174,9 @@ def select_software(ctx, software_id, set_id=None):
     ctx.software.video_generation += 1
     _stop_previous_media(ctx)
 
-    # Without a set id all sets of the software are loaded.
-    if set_id is None:
-        details = ctx.services.ggdb.software.get_all_for_software(software_id)
-    else:
-        details = ctx.services.ggdb.software.get_all_for_software(
-            software_id, set_id=set_id)
-    all_info, pos_machine, pos_set, all_dat, all_art = details
+    ggdb = ctx.services.ggdb
+    all_info, pos_machine, pos_set, all_dat, all_art = ggdb.software.get_all_for_software(
+        software_id, set_id=set_id, only_found=ggdb.gamelist.only_found)
 
     if not all_info:
         xbmc.log(f"UMSA gui: select_software: ERROR: software id={software_id}", xbmc.LOGERROR)

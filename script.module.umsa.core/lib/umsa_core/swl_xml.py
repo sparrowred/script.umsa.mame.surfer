@@ -88,6 +88,20 @@ class Software:
     notes: str = ''
 
 
+@dataclass(frozen=True)
+class SoftwareFiles:
+    """The dumped files of one software entry, for a check of a whole list.
+
+    Attributes:
+        crcs: CRC32 of every dumped ROM.
+        disks: Names of the dumped CHDs.
+    """
+
+    cloneof: str | None
+    crcs: frozenset
+    disks: tuple
+
+
 _memo: dict = {}
 _MISSING = object()
 
@@ -214,3 +228,32 @@ def load_software(hash_file, name):
             _memo.clear()
         _memo[key] = software
     return software
+
+
+def load_list_files(hash_file, is_cancelled=lambda: False) -> dict | None:
+    """Return ``{set name: SoftwareFiles}`` of a whole hash file.
+
+    ``None`` when the file cannot be read or parsed, or when
+    ``is_cancelled()`` was true meanwhile.
+    """
+
+    files = {}
+    try:
+        for _event, element in ET.iterparse(hash_file):
+            if element.tag != 'software':
+                continue
+            if is_cancelled():
+                return None
+            files[element.get('name', '')] = SoftwareFiles(
+                cloneof=element.get('cloneof'),
+                crcs=frozenset(int(rom.get('crc', ''), 16)
+                               for rom in element.iterfind('part/dataarea/rom') if rom.get('crc')),
+                disks=tuple(disk.get('name', '')
+                            for disk in element.iterfind('part/diskarea/disk')
+                            if disk.get('status') != 'nodump'),
+            )
+            element.clear()
+    except (ET.ParseError, ValueError, OSError) as error:
+        log(f'UMSA swl_xml: cannot read {hash_file}: {error}', level='warning')
+        return None
+    return files

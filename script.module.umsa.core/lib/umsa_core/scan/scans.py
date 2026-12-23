@@ -1,6 +1,6 @@
 """Scan entry points and the shared state of the one active scan.
 
-``Scans`` runs the DAT, artwork, eXoDOS and GameBase64 scanners; each opens
+``Scans`` runs the DAT, artwork, eXoDOS, GameBase64 and ROM scanners; each opens
 its own connections. ``ScanState`` holds the progress (``percent``, ``what``)
 and the stop signal every scanner polls (``running``).
 """
@@ -17,6 +17,7 @@ from ..mame_xml import scan_machine_index
 from .artwork_scanner import ArtworkScanner
 from .coordinator import try_scan_lock
 from .dat_scanner import DatScanner
+from .rom_scanner import RomScanner, RomSources
 
 
 class ScanState:
@@ -82,13 +83,16 @@ class Scans:
             (``SharedSettings.nonmame``); asked on every scan, so changed
             settings apply to the next one.
         mame_source: Getter of ``(hash_paths, mame_exe, working_dir)`` for the
-            machine index of the DAT scan; ``None`` skips the index.
+            machine index of the DAT and the ROM scan; ``None`` skips the index.
+        rom_folders: Getter of ``(rom_paths, spcsets_dir)`` for the ROM scan.
     """
 
-    def __init__(self, db_paths, nonmame=lambda: None, mame_source=None):
+    def __init__(self, db_paths, nonmame=lambda: None, mame_source=None,
+                 rom_folders=lambda: ((), '')):
         self.db_paths = db_paths
         self._nonmame = nonmame
         self._mame_source = mame_source
+        self._rom_folders = rom_folders
         self.state = ScanState()
 
     def _root(self, key):
@@ -147,3 +151,19 @@ class Scans:
                 progress=self.state.report,
                 is_cancelled=self.state.is_cancelled,
             ).scan(self._root('gb64'))
+
+    def roms(self):
+        """Look for the files of every ROM set by name (:meth:`RomScanner.scan`)."""
+
+        with self.state.own('reading the ROM folders...'):
+            hash_paths, mame_exe, working_dir = (
+                self._mame_source() if self._mame_source else ((), '', ''))
+            rom_paths, spcsets_dir = self._rom_folders()
+            return RomScanner(
+                self.db_paths,
+                initialize_dat=create_dat_tables,
+                progress=self.state.report,
+                is_cancelled=self.state.is_cancelled,
+            ).scan(RomSources(
+                rom_paths=rom_paths, hash_paths=hash_paths, mame_exe=mame_exe,
+                working_dir=working_dir, nonmame=self._nonmame() or {}, spcsets_dir=spcsets_dir))
