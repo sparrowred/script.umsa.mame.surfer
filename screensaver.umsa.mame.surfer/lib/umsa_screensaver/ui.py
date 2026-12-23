@@ -6,6 +6,7 @@ work is delegated to the focused modules next to them.
 
 from __future__ import annotations
 
+import sqlite3
 import zipfile
 from collections import deque
 from os import path
@@ -111,6 +112,16 @@ def notify_user(message):
     """Show a screensaver notification with the add-on heading."""
     xbmcgui.Dialog().notification(
         tr(S.NOTIFICATION_HEADING), message, xbmcgui.NOTIFICATION_INFO, 3000)
+
+
+def _read_or(default, what, read, *args):
+    """Return ``read(*args)``, ``default`` after a failed database read (logged)."""
+
+    try:
+        return read(*args)
+    except sqlite3.Error as error:
+        xbmc.log(f"UMSA SSaver: could not read {what}: {error}", xbmc.LOGWARNING)
+        return default
 
 
 def _kodi_music_plays(player):
@@ -372,7 +383,10 @@ class Saver(xbmcgui.WindowXMLDialog):
         self.settings = parsed.as_legacy_dict()
 
     def get_random_art(self, art_types, use_filter=True):
-        """Return random artwork with the active filter temporarily enabled or disabled."""
+        """Return random artwork with the active filter temporarily enabled or disabled.
+
+        ``None`` when nothing was found or the database could not be read.
+        """
 
         ggdb = self.parent.umsa.ggdb
         gamelist = ggdb.gamelist
@@ -380,7 +394,8 @@ class Saver(xbmcgui.WindowXMLDialog):
         if previous != use_filter:
             gamelist.set_filter_enabled(use_filter)
         try:
-            return ggdb.art_queries.get_random_art(art_types)
+            return _read_or(
+                None, "random artwork", ggdb.art_queries.get_random_art, art_types)
         finally:
             if gamelist.use_filter != previous:
                 gamelist.set_filter_enabled(previous)
@@ -449,21 +464,25 @@ class Saver(xbmcgui.WindowXMLDialog):
         """Return the path of the machine picture of ``use_set``.
 
         Scanned cabinets come first (own artwork before progettosnaps), then
-        the internal pictures for pinballs, reels and arcade.
+        the internal pictures for pinballs, reels and arcade. ``''`` when
+        there is none or the database could not be read.
         """
 
         umsa = self.parent.umsa
-        return artwork_selector.machine_picture(
+        return _read_or(
+            '', "the machine picture", artwork_selector.machine_picture,
             use_set, umsa.ggdb, umsa.artwork_roots, MEDIA_FOLDER)
 
     def get_set_artwork(self, art, art_type, source_roots):
         """Return an artwork of the set of ``art``, ``''`` when none is found.
 
         The set itself first, else its parent, else another clone; own
-        artwork first.
+        artwork first. Also ``''`` when the database could not be read.
         """
 
-        return self.parent.umsa.ggdb.art_queries.get_set_artwork(art['id'], art_type, source_roots)
+        return _read_or(
+            '', f"the {art_type} artwork", self.parent.umsa.ggdb.art_queries.get_set_artwork,
+            art['id'], art_type, source_roots)
 
     def resolve_art_path(self, art, source_roots):
         return artwork_selector.resolve_art_path(
@@ -645,15 +664,21 @@ class Saver(xbmcgui.WindowXMLDialog):
         The configured image modes come first.
 
         Returns:
-            The new mode, or ``None`` when no artwork is available.
+            The new mode, or ``None`` when no artwork is available or the
+            availability check failed.
         """
 
         xbmc.log("UMSA SSaver: preparing an artwork mode", xbmc.LOGDEBUG)
         self.stop_video_playback()
         self._playback_owned = False
         self.restore_video_sound()
-        candidates = availability.image_fallback_modes(
-            self.parent.umsa.ggdb, list(self.settings.get('type') or []))
+        try:
+            candidates = availability.image_fallback_modes(
+                self.parent.umsa.ggdb, list(self.settings.get('type') or []))
+        except availability.AvailabilityError as error:
+            xbmc.log(
+                f"UMSA SSaver: artwork mode check failed: {error}", xbmc.LOGWARNING)
+            return None
         if not candidates:
             xbmc.log(
                 "UMSA SSaver: no artwork mode with available artwork",

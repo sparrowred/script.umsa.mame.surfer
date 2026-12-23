@@ -69,7 +69,7 @@ def image_size(filename):
     """Return ``(width, height)`` of an image file, ``None`` when unknown.
 
     Only the file header is read. The size is unknown without Pillow and for
-    archive paths, Kodi VFS paths and unreadable files.
+    archive paths, Kodi VFS paths and unreadable or damaged files.
     """
 
     if not (PIL and _Image is not None and filename):
@@ -77,14 +77,15 @@ def image_size(filename):
     try:
         with _Image.open(filename) as img:
             return img.size
-    except (OSError, ValueError):
+    except Exception:  # noqa: BLE001 - third-party parser, a damaged file raises many types
         return None
 
 
 def check_snapshot(snapshot, bad_images=None, pil_available=None, kodi=None):
     """Return ``True`` when the snapshot is usable.
 
-    Usable means not in the bad list and not a single colour. ``bad_images``
+    Usable means not in the bad list and not a single colour. A file that
+    cannot be read or decoded is not usable and never raises. ``bad_images``
     and ``pil_available`` override the defaults; ``kodi`` is the module used
     for the error log.
     """
@@ -97,27 +98,22 @@ def check_snapshot(snapshot, bad_images=None, pil_available=None, kodi=None):
     ret = True
     if pil_available and PIL and _Image is not None and _ImageStat is not None:
         try:
-            img = _Image.open(snapshot)
-        except OSError:
-            ret = False
-        else:
             # Pillow decodes lazily: the context manager closes the image
             # also when decoding or the variance calculation raises.
-            with img:
-                try:
-                    imgmd5 = md5(img.tobytes()).hexdigest()
-                except OSError as error:
-                    if kodi is not None:
-                        kodi.log(
-                            f"UMSA SSaver: {snapshot} error md5sum: {error}",
-                            kodi.LOGWARNING)
-                    ret = False
-                else:
-                    imgv = _ImageStat.Stat(img).var
-                    if imgmd5 in bad_images or reduce(
-                            lambda x, y: x and y < SOLID_COLOR_VARIANCE,
-                            imgv, True):
-                        ret = False
+            with _Image.open(snapshot) as img:
+                imgmd5 = md5(img.tobytes()).hexdigest()
+                imgv = _ImageStat.Stat(img).var
+        except Exception as error:  # noqa: BLE001 - third-party parser, a damaged file raises many types
+            if kodi is not None:
+                kodi.log(
+                    f"UMSA SSaver: unusable picture {snapshot}: {error}",
+                    kodi.LOGWARNING)
+            ret = False
+        else:
+            if imgmd5 in bad_images or reduce(
+                    lambda x, y: x and y < SOLID_COLOR_VARIANCE,
+                    imgv, True):
+                ret = False
     else:
         try:
             with open(snapshot, 'rb') as handle:

@@ -237,3 +237,7 @@ msgstr ""
 msgctxt "#32307"
 msgid "Requested artwork type is not available"
 msgstr ""
+
+msgctxt "#32308"
+msgid "could not start - see kodi.log"
+msgstr ""

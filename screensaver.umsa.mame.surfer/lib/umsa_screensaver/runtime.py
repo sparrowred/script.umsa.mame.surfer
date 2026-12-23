@@ -1,5 +1,7 @@
 """Kodi runtime and lifecycle for the standalone screensaver add-on."""
 
+import traceback
+
 import xbmc
 import xbmcgui
 from umsa_core import set_log
@@ -106,6 +108,19 @@ class ScreensaverRuntime:
             return
         self._run(request)
 
+    def _open_library(self):
+        """Open the databases and the archive cache with the last used filter."""
+
+        self.ggdb = DBMod(self.settings_folder, self._nonmame_roots())
+        # Rows of a moved folder cannot be resolved until the next artwork scan.
+        self.ggdb.art_queries.set_source_roots(self._artwork_roots())
+        self.archive_cache = get_archive_cache(self.core_settings)
+        self.ggdb.art_queries.set_archive_cache(self.archive_cache)
+        self.ggdb.ensure_default_filter()
+        start_filter = self.ggdb.history.last_used_filter() or DEFAULT_FILTER_NAME
+        self.ggdb.gamelist.define_filter(self.ggdb.history.load_filter_selections(start_filter))
+        self.ggdb.gamelist.set_filter_enabled(True)
+
     def _run(self, request=None):
         window = xbmcgui.Window(WINDOW_ID)
         if window.getProperty(RUNNING_PROPERTY):
@@ -145,25 +160,27 @@ class ScreensaverRuntime:
                 )
                 return
 
-            self.ggdb = DBMod(self.settings_folder, self._nonmame_roots())
-            # Rows of a moved folder cannot be resolved until the next artwork scan.
-            self.ggdb.art_queries.set_source_roots(self._artwork_roots())
-            self.archive_cache = get_archive_cache(self.core_settings)
-            self.ggdb.art_queries.set_archive_cache(self.archive_cache)
-            self.ggdb.ensure_default_filter()
-            start_filter = self.ggdb.history.last_used_filter() or DEFAULT_FILTER_NAME
-            self.ggdb.gamelist.define_filter(self.ggdb.history.load_filter_selections(start_filter))
-            self.ggdb.gamelist.set_filter_enabled(True)
-            if request is not None and request["art_types"] is not None:
-                available_art_types = set(self.ggdb.artwork.get_art_types())
-                unknown_art_types = set(request["art_types"]) - available_art_types
-                if unknown_art_types:
-                    xbmc.log(
-                        f"UMSA Screensaver: ignoring request with unknown artwork types {sorted(unknown_art_types)}",
-                        xbmc.LOGERROR,
-                    )
-                    notify_user(tr(S.UNKNOWN_ART_TYPES))
-                    return
+            unknown_art_types = set()
+            try:
+                self._open_library()
+                if manual and request["art_types"] is not None:
+                    unknown_art_types = (
+                        set(request["art_types"]) - set(self.ggdb.artwork.get_art_types()))
+            except Exception:  # noqa: BLE001 - reported; the start ends here
+                xbmc.log(
+                    f"UMSA Screensaver: could not start\n{traceback.format_exc()}",
+                    xbmc.LOGERROR)
+                # after an idle start nobody sits in front of the screen
+                if manual:
+                    notify_user(tr(S.START_FAILED))
+                return
+            if unknown_art_types:
+                xbmc.log(
+                    f"UMSA Screensaver: ignoring request with unknown artwork types {sorted(unknown_art_types)}",
+                    xbmc.LOGERROR,
+                )
+                notify_user(tr(S.UNKNOWN_ART_TYPES))
+                return
             self.monitor = Monitor(itself=self)
             if request is None:
                 self.monitor.startme()
