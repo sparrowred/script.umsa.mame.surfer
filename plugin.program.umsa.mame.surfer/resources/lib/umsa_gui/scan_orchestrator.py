@@ -13,10 +13,7 @@ from umsa_core import ShutdownRequested
 from umsa_core.database import DBMod
 from umsa_core.default_filter import new_filter_entries
 from umsa_core.scan.progress import run_scan_with_progress
-from umsa_core.umsa_db_download import (
-    UmsaDbDownloadError,
-    download_and_update_umsa_db,
-)
+from umsa_core.umsa_db_download import download_and_update_umsa_db
 
 from . import error_notify, filter_ui
 from . import strings as S
@@ -179,13 +176,13 @@ def update(ctx, what, core_data_paths):  # noqa: C901, PLR0915 - one branch per 
         except _DownloadCancelled:
             xbmc.log("UMSA gui: update: umsa.db download cancelled", xbmc.LOGINFO)
             cancelled = True
-        except (UmsaDbDownloadError, OSError) as exc:
+        except Exception as exc:  # noqa: BLE001 - whatever failed, the old umsa.db must be reopened
             xbmc.log(f"UMSA gui: update: umsa.db download failed: {exc}\n"
                      f"{traceback.format_exc()}", xbmc.LOGERROR)
             failure = exc
 
         if cancelled or failure is not None:
-            progress_dialog.close()
+            _close_dialog(progress_dialog)
             # The old umsa.db is still in place: reopen it.
             try:
                 if ctx.services.ggdb:

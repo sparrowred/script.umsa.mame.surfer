@@ -8,6 +8,7 @@ before it is opened.
 """
 
 import hashlib
+import http.client
 import os
 import shutil
 import sqlite3
@@ -20,6 +21,7 @@ from urllib.error import HTTPError
 from . import umsa_db_indexes
 from .http_fetch import open_url
 from .logging import log
+from .media_files import damaged_member_as_bad_zip
 
 UMSA_DB_URL = "https://umsa.info/umsa_db.zip"
 UMSA_DB_SHA256_URL = UMSA_DB_URL + ".sha256"
@@ -45,14 +47,18 @@ def _download(progress, title):
     """Return the whole archive; an empty read ends the download.
 
     Raises:
-        UmsaDbDownloadError: If fewer bytes than announced or none arrived.
+        UmsaDbDownloadError: If fewer bytes than announced or none arrived,
+            or the answer breaks off.
     """
 
     data = bytearray()
     with open_url(UMSA_DB_URL, timeout=10) as response:
         size = _content_length(response)
         while True:
-            chunk = response.read(CHUNK_SIZE)
+            try:
+                chunk = response.read(CHUNK_SIZE)
+            except http.client.HTTPException as error:
+                raise UmsaDbDownloadError(f"download incomplete: {error}") from error
             if not chunk:
                 break
             data.extend(chunk)
@@ -85,7 +91,7 @@ def _expected_sha256():
         else:
             log(f"UMSA db: checksum not available ({error})", level="warning")
         return None
-    except OSError as error:
+    except (OSError, http.client.HTTPException) as error:
         log(f"UMSA db: checksum not available ({error})", level="warning")
         return None
     if isinstance(body, bytes):
@@ -110,7 +116,13 @@ def _verify_checksum(data):
 
 
 def _extract_db(data, target):
-    """Write the ``umsa.db`` member of the archive ``data`` to ``target``."""
+    """Write the ``umsa.db`` member of the archive ``data`` to ``target``.
+
+    Raises:
+        UmsaDbDownloadError: If the archive or the member is damaged or the
+            member is missing.
+        OSError: If ``target`` cannot be written.
+    """
 
     try:
         with zipfile.ZipFile(BytesIO(data)) as archive:
@@ -119,7 +131,10 @@ def _extract_db(data, target):
             except KeyError as error:
                 raise UmsaDbDownloadError(
                     f"archive does not contain {UMSA_DB_NAME}") from error
-            with archive.open(member) as source, open(target, 'wb') as dest:
+            # Not around getinfo: UmsaDbDownloadError is a RuntimeError, which
+            # the helper would turn into a damaged member.
+            with damaged_member_as_bad_zip(UMSA_DB_NAME), \
+                    archive.open(member) as source, open(target, 'wb') as dest:
                 shutil.copyfileobj(source, dest)
     except zipfile.BadZipFile as error:
         raise UmsaDbDownloadError(f"invalid archive: {error}") from error
