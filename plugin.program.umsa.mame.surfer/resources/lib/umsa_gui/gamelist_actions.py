@@ -450,20 +450,25 @@ def _find_media_row(ctx, art_id):
     raise LookupError(f"media row {art_id}")
 
 
-def _local_file(ctx, location, archive_member):
-    """Return the path of a media file; a member is extracted into the cache first.
+def _media_file(ctx, art, set_info):
+    """Return a file of the media row ``art``.
+
+    A row that has to be extracted or copied into the media cache first is
+    provided behind the progress dialog.
 
     Raises:
-        OSError, KeyError, zipfile.BadZipFile: The member cannot be extracted.
-        CallCancelled: The user cancelled the extraction.
+        LookupError: The file of the row cannot be located.
+        OSError, zipfile.BadZipFile: The copy or extraction fails.
+        CallCancelled: The user cancelled the copy or extraction.
     """
 
-    if not archive_member:
-        return location
-    archive, member = location
+    roots = ctx.settings.core.artwork_roots()
+    cache = ctx.services.archive_cache
+    if not art.get('archive_member') and not copies_media(cache, art):
+        return local_media_path(art, set_info, roots, cache)
     return progress_call.call_with_progress(
         ctx.services, S.CHOOSE_MEDIA, S.LOADING,
-        lambda: ctx.services.archive_cache.extract(archive, member))
+        lambda: local_media_path(art, set_info, roots, cache))
 
 
 def _show_media_text(ctx, art, set_info, label):
@@ -486,36 +491,23 @@ def _open_media(ctx, art, set_info, label, fullscreen=False):
 
     Raises:
         LookupError: The file of the row cannot be located.
-        OSError, KeyError, zipfile.BadZipFile: The file cannot be read.
+        OSError, zipfile.BadZipFile: The file cannot be read.
+        CallCancelled: The user cancelled the copy or extraction.
     """
 
     kind = media_kind(art_file_name(art))
     if kind == 'text':
         _show_media_text(ctx, art, set_info, label)
         return
-    roots = ctx.settings.core.artwork_roots()
     cache = ctx.services.archive_cache
-    if copies_media(cache, art):
-        path = progress_call.call_with_progress(
-            ctx.services, S.CHOOSE_MEDIA, S.LOADING,
-            lambda: local_media_path(art, set_info, roots, cache))
-        if not path:
-            raise LookupError(f"file of media row {art['art_id']}")
-    elif kind == 'image':
+    if kind == 'image' and not copies_media(cache, art):
+        # Kodi reads a picture through zip://, nothing has to be extracted
         path = resolve_artwork_path(
-            art, set_info, roots, archive_cache=ctx.services.archive_cache)
+            art, set_info, ctx.settings.core.artwork_roots(), archive_cache=cache)
         if not path:
             raise LookupError(f"image of media row {art['art_id']}")
     else:
-        if art.get('archive_member'):
-            location = archive_location(art, roots)
-            if location is None:
-                raise LookupError(f"archive of media row {art['art_id']}")
-        else:
-            location = resolve_artwork_path(art, set_info, roots)
-            if not location:
-                raise LookupError(f"file of media row {art['art_id']}")
-        path = _local_file(ctx, location, art.get('archive_member'))
+        path = _media_file(ctx, art, set_info)
     if kind == 'image':
         xbmc.executebuiltin(f'ShowPicture({path})')
         return
@@ -532,10 +524,9 @@ def open_media_file(ctx, art_id, label, fullscreen=False):
 
     A video plays in the window, with ``fullscreen`` fullscreen.
 
-    When the media cache mode copies the row (``copies_media``: not in mode
-    *needed*, only videos in mode *videos*) the file is copied into the
-    cache first, behind the progress dialog. A failure is reported with one
-    notification; a cancelled copy or extraction stays silent.
+    A row that the media cache copies or extracts first is opened from there.
+    A failure is reported with one notification; a cancelled copy or extraction
+    stays silent.
     """
 
     try:
@@ -549,30 +540,6 @@ def open_media_file(ctx, art_id, label, fullscreen=False):
         _report(ctx, S.MEDIA_FILE_FAILED, f'media file {art_id}', error)
 
 
-def _sid_file(ctx, art, set_info):
-    """Return the local path of the SID file of a media row.
-
-    When the media cache mode copies the row (not in modes *needed* and
-    *videos*) the file is copied first, behind the progress dialog.
-
-    Raises:
-        LookupError: The file of the row cannot be located.
-        CallCancelled: The user cancelled the copy.
-    """
-
-    roots = ctx.settings.core.artwork_roots()
-    cache = ctx.services.archive_cache
-    if copies_media(cache, art):
-        path = progress_call.call_with_progress(
-            ctx.services, S.CHOOSE_MEDIA, S.LOADING,
-            lambda: local_media_path(art, set_info, roots, cache))
-    else:
-        path = resolve_artwork_path(art, set_info, roots)
-    if not path:
-        raise LookupError(f"file of media row {art['art_id']}")
-    return path
-
-
 def open_sid_file(ctx, art_id):
     """Open the SID media row ``art_id``: show the tune list of its file.
 
@@ -581,7 +548,7 @@ def open_sid_file(ctx, art_id):
 
     try:
         art, set_info = _find_media_row(ctx, art_id)
-        sid_playback.open_sid(ctx.sid, art, set_info, _sid_file(ctx, art, set_info))
+        sid_playback.open_sid(ctx.sid, art, set_info, _media_file(ctx, art, set_info))
     except CallCancelled:
         log('UMSA gui: SID file copy cancelled', level='debug')
     except ShutdownRequested:
@@ -923,7 +890,7 @@ def _play_sid_album(ctx, art_id):
     try:
         art, set_info = _find_media_row(ctx, art_id)
         loaded = sid_playback.load_sid(
-            ctx.services, art, set_info, _sid_file(ctx, art, set_info))
+            ctx.services, art, set_info, _media_file(ctx, art, set_info))
         if loaded is not None:
             sid_playback.play_sid_tune(ctx.sid, 1, album=True, sid=loaded[0])
     except CallCancelled:
@@ -979,19 +946,17 @@ def _external_file(settings, cache, art, set_info):
     """Return a local path of the media file ``art`` (worker thread).
 
     An archive member is extracted into the cache, a file the operating
-    system cannot reach by that path is copied into the cache.
+    system cannot reach by that path is copied into the cache. Any other file
+    is the original, also in a cache mode that copies.
 
     Raises:
         LookupError: The file of the row cannot be located.
-        OSError, KeyError, zipfile.BadZipFile: The copy or extraction fails.
+        OSError, zipfile.BadZipFile: The copy or extraction fails.
     """
 
     roots = settings.core.artwork_roots()
     if art.get('archive_member'):
-        location = archive_location(art, roots)
-        if location is None:
-            raise LookupError(f"archive of media row {art['art_id']}")
-        return cache.extract(location[0], location[1])
+        return local_media_path(art, set_info, roots, cache)
     path = resolve_artwork_path(art, set_info, roots)
     if not path:
         raise LookupError(f"file of media row {art['art_id']}")

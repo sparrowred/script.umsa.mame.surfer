@@ -390,50 +390,67 @@ def _lazy_cached_file(archive_cache: ArchiveCache | None, path: str) -> str:
 
 
 def copies_media(archive_cache: ArchiveCache | None, art: dict[str, Any]) -> bool:
-    """Return whether the cache mode lets :func:`local_media_path` copy the artwork row.
+    """Return whether the cache mode asks for a copy of the artwork row before it is opened.
 
     ``False`` without a cache and in ``MEDIA_CACHE_NEEDED``; in
+    ``MEDIA_CACHE_ARCHIVES`` only for an archive member, in
     ``MEDIA_CACHE_VIDEOS`` only for a video file or member.
     """
 
     if archive_cache is None or archive_cache.mode == MEDIA_CACHE_NEEDED:
         return False
+    if archive_cache.mode == MEDIA_CACHE_ARCHIVES:
+        return bool(art.get('archive_member'))
     if archive_cache.mode == MEDIA_CACHE_VIDEOS:
         return media_kind(art_file_name(art)) == 'video'
     return True
 
 
 def local_media_path(art: dict[str, Any], set_info: dict[str, Any],
-                     source_roots: dict[str, str], archive_cache: ArchiveCache,
+                     source_roots: dict[str, str], archive_cache: ArchiveCache | None,
                      wait: Wait | None = None) -> str:
-    """Return a local path of the artwork row, copying it into the cache first if the mode asks for it.
+    """Return a file of the artwork row that any program can open, never a ``zip://`` URL.
 
-    Meant for what is opened or played (videos, manuals, extras). Mode
-    ``MEDIA_CACHE_NEEDED`` gives what :func:`resolve_artwork_path` gives; with
-    ``MEDIA_CACHE_ARCHIVES`` every archive member is extracted into the cache,
-    with ``MEDIA_CACHE_ALWAYS`` single files are copied too, and
-    ``MEDIA_CACHE_VIDEOS`` does what *always* does, but only for videos (see
-    :func:`copies_media`). Returns ``''`` when the row cannot be resolved or
-    the copy fails. The call may take long: run it in a worker or behind a
-    progress dialog, or pass ``wait``, which is asked during the copy.
+    Meant for what is opened or played (videos, manuals, music, extras). An
+    archive member is extracted into the cache in every mode, a single file is
+    copied there when the mode asks for it (:func:`copies_media`), otherwise its
+    own path is returned without a check that it exists. The call may take long:
+    run it in a worker or behind a progress dialog, or pass ``wait``, which is
+    asked during the copy.
 
     Raises:
+        LookupError: The row cannot be located (see :func:`resolve_artwork_path`),
+            is not in its archive (``KeyError``) or needs a cache and there is none.
+        OSError: The file, the archive or the cache folder cannot be used.
+        zipfile.BadZipFile: The archive or the member is damaged.
         ShutdownRequested: ``wait`` reported a stop request during the copy.
     """
 
-    if not copies_media(archive_cache, art):
-        return resolve_artwork_path(art, set_info, source_roots, archive_cache)
-    location = archive_location(art, source_roots)
-    if location is not None:
-        return _extract_member(archive_cache, location[0], location[1], wait)
+    if art.get('archive_member'):
+        location = archive_location(art, source_roots)
+        if location is None or archive_cache is None:
+            raise LookupError(f"archive of artwork row {art.get('art_id')}")
+        return archive_cache.extract(location[0], location[1], wait)
     path = resolve_artwork_path(art, set_info, source_roots)
-    if not path or archive_cache.mode == MEDIA_CACHE_ARCHIVES:
-        return path
-    try:
+    if not path:
+        raise LookupError(f"file of artwork row {art.get('art_id')}")
+    if archive_cache is not None and copies_media(archive_cache, art):
         return archive_cache.copy_file(path, wait)
-    except OSError as error:
-        log(f"UMSA artwork: cannot copy {path}: {error}", level='warning')
-        return ''
+    return path
+
+
+def cached_media_path(art: dict[str, Any], set_info: dict[str, Any],
+                      source_roots: dict[str, str], archive_cache: ArchiveCache) -> str:
+    """Return the copy :func:`local_media_path` has made of the artwork row, ``''`` without one.
+
+    Never copies.
+    """
+
+    if art.get('archive_member'):
+        location = archive_location(art, source_roots)
+        return (archive_cache.cached(*location) or '') if location is not None else ''
+    path = resolve_artwork_path(art, set_info, source_roots)
+    return (archive_cache.cached(path) or '') if path else ''
 
 
 def cabinet_dir(roots: dict) -> str:

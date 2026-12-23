@@ -18,7 +18,7 @@ import xbmcaddon
 import xbmcgui
 import xbmcvfs
 from umsa_core import ShutdownRequested
-from umsa_core.artwork import archive_location
+from umsa_core.artwork import local_media_path
 from umsa_core.window_properties import VGM_ACTION_STOP
 from umsa_core_kodi import (
     execute_jsonrpc,
@@ -38,7 +38,6 @@ from . import (
     image_validator,
     left_art,
     rendering,
-    temp_video,
     video_mute,
     video_playlist,
     video_session,
@@ -555,42 +554,21 @@ class Saver(xbmcgui.WindowXMLDialog):
             art, source_roots, self.parent.umsa.archive_cache)
 
     def local_video_path(self, art, source_roots):
-        """Return the path of a video to queue; the media cache mode may copy it first."""
+        """Return the file of a video to queue, extracted or copied into the media cache if needed.
 
-        cache = self.parent.umsa.archive_cache
-        if cache is None:
-            return self.resolve_art_path(art, source_roots)
-        return artwork_selector.local_video_path(art, source_roots, cache, self.abort_wait)
-
-    def _extract_archive_video(self, art, source_roots):
-        """Extract an eXoDOS videosnap from its ZIP archive into the archive cache.
-
-        Returns:
-            The extracted path, or ``None`` when extraction failed or the
-            videosnap is not archive-backed.
+        Raises:
+            LookupError, OSError, zipfile.BadZipFile: There is no such file.
+            ShutdownRequested: Kodi asked the script to end during the copy.
         """
 
-        if not temp_video.is_archive_videosnap(art):
-            return None
-        location = archive_location(art, source_roots)
-        if location is None:
-            xbmc.log(
-                f"UMSA SSaver: invalid archive location of video {art.get('archive_member')}",
-                xbmc.LOGERROR)
-            return None
-        try:
-            return self.parent.umsa.archive_cache.extract(*location, wait=self.abort_wait)
-        except (OSError, KeyError, zipfile.BadZipFile) as error:
-            xbmc.log(
-                f"UMSA SSaver: failed to extract {location[1]} from {location[0]}: {error}",
-                xbmc.LOGERROR)
-            return None
+        return local_media_path(
+            art, art, source_roots, self.parent.umsa.archive_cache, self.abort_wait)
 
     def add_video_to_playlist(self):
         """Add a random video to the playlist.
 
-        Candidates that cannot be played (e.g. failed eXoDOS extraction) are
-        skipped, with a bounded number of attempts.
+        Candidates whose file cannot be provided (e.g. a damaged eXoDOS archive)
+        are skipped, with a bounded number of attempts.
 
         Returns:
             ``True`` when a video was queued, ``False`` when none was found.
@@ -611,23 +589,14 @@ class Saver(xbmcgui.WindowXMLDialog):
                 xbmc.log("UMSA SSaver: did not find any videos", xbmc.LOGWARNING)
                 return False
 
-            # An eXoDOS archive video is always extracted, never played from a zip://
-            # URL (a playlist cannot play one); when the extraction fails the candidate
-            # is rejected. Other videos are copied when the media cache mode asks for it.
-            if temp_video.is_archive_videosnap(rand_vid):
-                filename = self._extract_archive_video(rand_vid, source_roots)
-                if filename is None:
-                    xbmc.log(
-                        f"UMSA SSaver: required extraction failed for eXoDOS video "
-                        f"(set_id={rand_vid.get('id')}, member={rand_vid.get('archive_member')}), "
-                        "trying next candidate",
-                        xbmc.LOGWARNING)
-                    continue
-            else:
+            try:
                 filename = self.local_video_path(rand_vid, source_roots)
-                if not filename:
-                    xbmc.log("UMSA SSaver: no playable video file found, trying next candidate", xbmc.LOGWARNING)
-                    continue
+            except (LookupError, OSError, zipfile.BadZipFile) as error:
+                xbmc.log(
+                    f"UMSA SSaver: no playable file of the video of set {rand_vid.get('id')} "
+                    f"({type(error).__name__}: {error}), trying next candidate",
+                    xbmc.LOGWARNING)
+                continue
 
             xbmc.log(f"UMSA SSaver: videoadd: added {filename}", xbmc.LOGDEBUG)
             machine_pic = self.get_machine_pic(rand_vid)

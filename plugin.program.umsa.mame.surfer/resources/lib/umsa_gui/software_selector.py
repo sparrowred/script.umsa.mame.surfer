@@ -13,9 +13,8 @@ from random import choice
 
 import xbmc
 import xbmcgui
-from umsa_core.archive_cache import MEDIA_CACHE_ARCHIVES
 from umsa_core.artwork import (
-    archive_location,
+    cached_media_path,
     copies_media,
     local_media_path,
     machine_cabinet_names,
@@ -417,20 +416,21 @@ def _auto_video(ctx, software_id):
     if not videos:
         return False
     set_info = choice(videos)
+    roots = ctx.settings.core.artwork_roots()
+    cache = ctx.services.archive_cache
     video = {'label': f"{set_info['gamename']} ({swl_label(set_info, with_system=True)})",
              'art': set_info['video_art'],
              'set_info': set_info}
     # only the chosen video is resolved; a copying cache mode serves it
     # from the cache or copies it in a thread instead
-    if _video_is_copied(ctx.services.archive_cache, video['art']):
-        video_file = _cached_video(ctx, video['art'], set_info)
+    if copies_media(cache, video['art']):
+        video_file = cached_media_path(video['art'], set_info, roots, cache)
         if not video_file:
             _copy_video_later(ctx, software_id, video)
             return True
     else:
         video_file = resolve_artwork_path(
-            video['art'], set_info, ctx.settings.core.artwork_roots(),
-            archive_cache=ctx.services.archive_cache)
+            video['art'], set_info, roots, archive_cache=cache)
         if not video_file:
             xbmc.log(f"UMSA gui: video of set {set_info['id']} cannot be resolved",
                      xbmc.LOGDEBUG)
@@ -441,31 +441,6 @@ def _auto_video(ctx, software_id):
         player.play(video_file, listitem=xbmcgui.ListItem(video['label']), windowed=True)
         ctx.software.already_playing = False
     return True
-
-
-def _video_is_copied(cache, art):
-    """Return whether the cache mode copies the video row before it plays.
-
-    Modes *always* and *videos* copy every video. Mode *archives* copies only
-    archive members: a single file plays from its path at once, as in mode
-    *needed*.
-    """
-
-    if art is None or not copies_media(cache, art):
-        return False
-    return bool(art.get('archive_member')) or cache.mode != MEDIA_CACHE_ARCHIVES
-
-
-def _cached_video(ctx, art, set_info):
-    """Return the cached local copy of a video row, ``''`` if there is none."""
-
-    roots = ctx.settings.core.artwork_roots()
-    cache = ctx.services.archive_cache
-    location = archive_location(art, roots)
-    if location is not None:
-        return cache.cached(location[0], location[1]) or ''
-    path = resolve_artwork_path(art, set_info, roots)
-    return (cache.cached(path) if path else '') or ''
 
 
 def _copy_video_later(ctx, software_id, video):
@@ -495,9 +470,6 @@ def _copy_video(ctx, generation, software_id, video, roots, cache):
         except Exception as error:  # noqa: BLE001 - optional video, only logged
             xbmc.log(f"UMSA gui: video copy failed: {error}", xbmc.LOGWARNING)
             return
-    if not path:
-        xbmc.log(f"UMSA gui: video copy gave no file for set {set_info.get('name')}", xbmc.LOGDEBUG)
-        return
     if ctx.software.video_generation != generation:
         return
     ctx.post_request(

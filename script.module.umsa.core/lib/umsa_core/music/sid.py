@@ -11,7 +11,7 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-from umsa_core.artwork import copies_media, local_media_path, resolve_artwork_path
+from umsa_core.artwork import local_media_path
 from umsa_core.music.db import read_sid_lengths
 from umsa_core.sid_tunes import (
     C64MUSIC_DIR,
@@ -128,18 +128,13 @@ def load_random_sid(row, roots, cache, db_path):
 
     Raises:
         LookupError: The file of the row cannot be located.
-        OSError: The file cannot be read.
+        OSError, zipfile.BadZipFile: The file cannot be read or copied.
         ValueError: The header is invalid.
     """
 
     sid_path = relative_sid_path(row)
     set_info = {'id': row['id'], 'name': row['name'], 'gamename': row['gamename']}
-    if copies_media(cache, row):
-        local_path = local_media_path(row, set_info, roots, cache)
-    else:
-        local_path = resolve_artwork_path(row, set_info, roots)
-    if not local_path:
-        raise LookupError(f"file of {sid_path}")
+    local_path = local_media_path(row, set_info, roots, cache)
     stem = os.path.splitext(os.path.basename(sid_path))[0]
     songs, _start, name, author = header_fields(local_path, stem)
     return SidTune(

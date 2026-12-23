@@ -14,12 +14,7 @@ from random import choice
 import xbmc
 import xbmcgui
 from umsa_core import ShutdownRequested, browser
-from umsa_core.artwork import (
-    categorize_art_type,
-    copies_media,
-    local_media_path,
-    resolve_artwork_path,
-)
+from umsa_core.artwork import categorize_art_type, local_media_path
 from umsa_core.background_call import CallCancelled
 from umsa_core.dat_parser import find_recommended
 from umsa_core.exodos.artwork import SOURCE as EXODOS_SOURCE
@@ -34,6 +29,7 @@ from umsa_core.media_files import (
     youtube_video_id,
 )
 from umsa_core.music.kinds import KIND_SID, KIND_SPC, KIND_VGM
+from umsa_core.music.sid import format_minutes
 from umsa_core.music.vgm_favorites import favorite_tracks
 from umsa_core.music_lists import VGMPLAY_LIST
 from umsa_core.vgm_header import track_member, vgm_track_lengths
@@ -178,26 +174,6 @@ def media_rows(software, category):
                         and categorize_art_type(art['type']) == category):
                     rows.append((art, set_info))
     return rows
-
-
-def sid_local_path(settings, cache, art, set_info):
-    """Return the local path of the SID file of a media row.
-
-    When the media cache mode copies the row the file is copied first (this
-    blocks: run it behind the progress dialog).
-
-    Raises:
-        LookupError: The file of the row cannot be located.
-    """
-
-    roots = settings.core.artwork_roots()
-    if copies_media(cache, art):
-        path = local_media_path(art, set_info, roots, cache)
-    else:
-        path = resolve_artwork_path(art, set_info, roots)
-    if not path:
-        raise LookupError(f"file of media row {art['art_id']}")
-    return path
 
 
 def has_mame_set(software):
@@ -451,11 +427,6 @@ def show_rec(ctx, focus=True):
     gamelist_workflows.popup_gamelist(ctx.gamelist, rec_list, tr(S.RECOMMENDED), pos=pos, focus=focus)
 
 
-def _minutes(seconds):
-    seconds = round(seconds)
-    return f"{seconds // 60}:{seconds % 60:02d}"
-
-
 def vgm_track_label(member, lengths, favorite):
     """Return the list label of a VGM track: name, length, favourites in red.
 
@@ -467,9 +438,9 @@ def vgm_track_label(member, lengths, favorite):
     if lengths is not None:
         total, loop = lengths
         if loop:
-            name = tr(S.VGM_TRACK_LENGTH_LOOP, name, _minutes(total))
+            name = tr(S.VGM_TRACK_LENGTH_LOOP, name, format_minutes(total))
         else:
-            name = tr(S.VGM_TRACK_LENGTH, name, _minutes(total))
+            name = tr(S.VGM_TRACK_LENGTH, name, format_minutes(total))
     if favorite:
         name = f"[COLOR red]{name}[/COLOR]"
     return name
@@ -592,8 +563,9 @@ def _read_music_files(ctx, music_set):
     if music_set.kind == KIND_SPC:
         return spc_playback.read_spc_set(
             ctx.services, ctx.settings.music, ctx.software, music_set.key)
-    return sid_local_path(
-        ctx.settings, ctx.services.archive_cache, music_set.art, music_set.set_info)
+    return local_media_path(
+        music_set.art, music_set.set_info, ctx.settings.core.artwork_roots(),
+        ctx.services.archive_cache)
 
 
 def _read_music_sets(ctx, sets):
