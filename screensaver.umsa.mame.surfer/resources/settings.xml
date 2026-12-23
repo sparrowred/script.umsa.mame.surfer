@@ -3,13 +3,6 @@
   <section id="screensaver.umsa.mame.surfer">
     <category id="main" label="32010">
       <group id="main_group">
-        <setting id="open_core_settings" type="action" label="30199" help="30299">
-          <level>0</level>
-          <data>Addon.OpenSettings(script.module.umsa.core)</data>
-          <control type="button" format="action">
-            <close>true</close>
-          </control>
-        </setting>
         <setting id="ssaver_time" type="integer" label="30010" help="30110">
           <level>0</level>
           <default>10</default>
@@ -22,6 +15,28 @@
             <popup>false</popup>
           </control>
         </setting>
+        <setting id="ssaver_rotation" type="boolean" label="30078" help="30178">
+          <level>0</level>
+          <default>false</default>
+          <control type="toggle"/>
+        </setting>
+        <setting id="ssaver_mode_switch_minutes" type="integer" label="30073" help="30074">
+          <level>0</level>
+          <default>10</default>
+          <constraints>
+            <minimum>1</minimum>
+            <step>1</step>
+            <maximum>120</maximum>
+          </constraints>
+          <dependencies>
+            <dependency type="enable" setting="ssaver_rotation">true</dependency>
+          </dependencies>
+          <control type="slider" format="integer">
+            <popup>false</popup>
+          </control>
+        </setting>
+      </group>
+      <group id="main_info" label="32011">
         <setting id="ssaver_info" type="boolean" label="30056" help="30156">
           <level>0</level>
           <default>true</default>
@@ -44,29 +59,18 @@
           <default>true</default>
           <control type="toggle"/>
         </setting>
+      </group>
+      <group id="main_other" label="32012">
         <setting id="ssaver_wake_second_key" type="boolean" label="30079" help="30179">
           <level>0</level>
           <default>false</default>
           <control type="toggle"/>
         </setting>
-        <setting id="ssaver_rotation" type="boolean" label="30078" help="30178">
+        <setting id="open_core_settings" type="action" label="30199" help="30299">
           <level>0</level>
-          <default>false</default>
-          <control type="toggle"/>
-        </setting>
-        <setting id="ssaver_mode_switch_minutes" type="integer" label="30073" help="30074">
-          <level>0</level>
-          <default>10</default>
-          <constraints>
-            <minimum>1</minimum>
-            <step>1</step>
-            <maximum>120</maximum>
-          </constraints>
-          <dependencies>
-            <dependency type="enable" setting="ssaver_rotation">true</dependency>
-          </dependencies>
-          <control type="slider" format="integer">
-            <popup>false</popup>
+          <data>Addon.OpenSettings(script.module.umsa.core)</data>
+          <control type="button" format="action">
+            <close>true</close>
           </control>
         </setting>
       </group>
@@ -140,6 +144,8 @@
             <popup>false</popup>
           </control>
         </setting>
+      </group>
+      <group id="cross_paused" label="32013">
         <setting id="ssaver_cross_free_paused" type="integer" label="30100" help="30103">
           <level>0</level>
           <default>18</default>
@@ -212,49 +218,8 @@
           </dependencies>
           <control type="spinner" format="string"/>
         </setting>
-        <setting id="ssaver_wall_variance" type="integer" label="30105" help="30106">
-          <level>0</level>
-          <default>10</default>
-          <constraints>
-            <minimum>0</minimum>
-            <step>5</step>
-            <maximum>20</maximum>
-          </constraints>
-          <dependencies>
-            <dependency type="enable" setting="ssaver_wall">true</dependency>
-          </dependencies>
-          <control type="slider" format="integer">
-            <popup>false</popup>
-          </control>
-        </setting>
-        <setting id="ssaver_wall_corner" type="boolean" label="30107" help="30108">
-          <level>0</level>
-          <default>true</default>
-          <dependencies>
-            <dependency type="enable">
-              <and>
-                <condition setting="ssaver_wall" operator="is">true</condition>
-                <condition setting="ssaver_info" operator="is">true</condition>
-              </and>
-            </dependency>
-          </dependencies>
-          <control type="toggle"/>
-        </setting>
-        <setting id="ssaver_free" type="integer" label="30064" help="30090">
-          <level>0</level>
-          <default>0</default>
-          <constraints>
-            <minimum>0</minimum>
-            <step>10</step>
-            <maximum>50</maximum>
-          </constraints>
-          <dependencies>
-            <dependency type="enable" setting="ssaver_wall">true</dependency>
-          </dependencies>
-          <control type="slider" format="integer">
-            <popup>false</popup>
-          </control>
-        </setting>
+      </group>
+      <group id="wall_layout" label="32014">
         <setting id="ssaver_srows" type="integer" label="30066" help="30091">
           <level>0</level>
           <default>3</default>
@@ -314,6 +279,49 @@
           <control type="slider" format="integer">
             <popup>false</popup>
           </control>
+        </setting>
+        <setting id="ssaver_free" type="integer" label="30064" help="30090">
+          <level>0</level>
+          <default>0</default>
+          <constraints>
+            <minimum>0</minimum>
+            <step>10</step>
+            <maximum>50</maximum>
+          </constraints>
+          <dependencies>
+            <dependency type="enable" setting="ssaver_wall">true</dependency>
+          </dependencies>
+          <control type="slider" format="integer">
+            <popup>false</popup>
+          </control>
+        </setting>
+        <setting id="ssaver_wall_variance" type="integer" label="30105" help="30106">
+          <level>0</level>
+          <default>10</default>
+          <constraints>
+            <minimum>0</minimum>
+            <step>5</step>
+            <maximum>20</maximum>
+          </constraints>
+          <dependencies>
+            <dependency type="enable" setting="ssaver_wall">true</dependency>
+          </dependencies>
+          <control type="slider" format="integer">
+            <popup>false</popup>
+          </control>
+        </setting>
+        <setting id="ssaver_wall_corner" type="boolean" label="30107" help="30108">
+          <level>0</level>
+          <default>true</default>
+          <dependencies>
+            <dependency type="enable">
+              <and>
+                <condition setting="ssaver_wall" operator="is">true</condition>
+                <condition setting="ssaver_info" operator="is">true</condition>
+              </and>
+            </dependency>
+          </dependencies>
+          <control type="toggle"/>
         </setting>
       </group>
     </category>

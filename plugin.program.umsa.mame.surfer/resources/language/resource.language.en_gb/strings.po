@@ -33,7 +33,7 @@ msgid "Opens the UMSA settings (paths, emulation, music, frontend, maintenance) 
 msgstr ""
 
 msgctxt "#32202"
-msgid "Opens the settings of the UMSA screensaver add-on (modes, timing, wall layout)."
+msgid "Opens the settings of the UMSA screensaver (modes, timing, wall layout)."
 msgstr ""
 
 # frontend texts (umsa_gui/strings.py)

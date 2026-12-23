@@ -17,6 +17,22 @@ msgctxt "#32010"
 msgid "Main"
 msgstr ""
 
+msgctxt "#32011"
+msgid "Game and music info"
+msgstr ""
+
+msgctxt "#32012"
+msgid "Other"
+msgstr ""
+
+msgctxt "#32013"
+msgid "Over a paused video"
+msgstr ""
+
+msgctxt "#32014"
+msgid "Layout"
+msgstr ""
+
 msgctxt "#30065"
 msgid "Slide"
 msgstr ""
@@ -34,19 +50,19 @@ msgid "Video"
 msgstr ""
 
 msgctxt "#30199"
-msgid "Open shared Core settings"
+msgid "Open UMSA settings"
 msgstr ""
 
 msgctxt "#30299"
-msgid "Opens the settings of the UMSA Core add-on: paths, MAME and the other settings shared by all UMSA add-ons."
+msgid "Opens the UMSA settings (paths, emulation, music, frontend, maintenance) of the UMSA Core add-on."
 msgstr ""
 
 msgctxt "#30010"
-msgid "Seconds to display"
+msgid "Seconds per picture"
 msgstr ""
 
 msgctxt "#30110"
-msgid "Seconds a picture stays on screen. This is the value for all image modes (slide, cross, wall) unless the mode has its own time. At least 4 seconds."
+msgid "How long a picture stays on screen. Slide, cross and wall can have their own time."
 msgstr ""
 
 msgctxt "#30056"
@@ -54,7 +70,7 @@ msgid "Show game info"
 msgstr ""
 
 msgctxt "#30156"
-msgid "Show name, year and maker of the displayed game at the bottom of the screen and the small picture on the left."
+msgid "Show name, year and maker of the game at the bottom of the screen and a small picture on the left."
 msgstr ""
 
 msgctxt "#30076"
@@ -62,7 +78,7 @@ msgid "Wait for game info (seconds)"
 msgstr ""
 
 msgctxt "#30176"
-msgid "Seconds after the start of a picture or video until the game info fades in. 0 shows it at once. A long delay is shortened for short picture times so that the info is visible for at least 2 seconds."
+msgid "Seconds until the game info fades in. 0: at once. It comes earlier when the picture time is short, so that it can be read."
 msgstr ""
 
 msgctxt "#30077"
@@ -70,7 +86,7 @@ msgid "Show music info"
 msgstr ""
 
 msgctxt "#30177"
-msgid "Show title and system of the playing music (Kodi music and UMSA VGM) in the screensaver. Only the music line is hidden, the game info has its own switch."
+msgid "Show title and system of the playing music. The game info has its own switch."
 msgstr ""
 
 msgctxt "#30079"
@@ -78,7 +94,7 @@ msgid "Close with two key presses"
 msgstr ""
 
 msgctxt "#30179"
-msgid "A single key press does not close a picture mode: the screensaver goes on and takes commands (the context menu opens the game, next starts random music). Two other keys within 3 seconds close it. When Kodi started the screensaver, the key that wakes it is the first one. It also closes when no key was pressed for the time after which Kodi switches the display off, and when a video plays again. When off, any key that is no command closes it."
+msgid "The first key only shows a hint, so that a command like the context menu key can follow. A second key within 3 seconds closes the screensaver. Not used in the video mode."
 msgstr ""
 
 msgctxt "#30078"
@@ -86,15 +102,15 @@ msgid "Rotation mode"
 msgstr ""
 
 msgctxt "#30178"
-msgid "Change the mode (cross, slide, wall and, when they are muted, videos) after the minutes set below. When off, one mode runs until the screensaver ends. The entry Rotate through the modes in the screensaver menu of the frontend starts the rotation even when this is off."
+msgid "Change the mode (cross, slide, wall, video) after the minutes set below. Off: one mode runs until the screensaver ends."
 msgstr ""
 
 msgctxt "#30073"
-msgid "Rotation minutes"
+msgid "Minutes per mode"
 msgstr ""
 
 msgctxt "#30074"
-msgid "Minutes a mode runs before the screensaver changes to the next enabled one. Only used with the rotation mode (1 to 120). Not the time per picture."
+msgid "How long a mode runs before the next one starts."
 msgstr ""
 
 msgctxt "#30080"
@@ -102,39 +118,39 @@ msgid "Active"
 msgstr ""
 
 msgctxt "#30081"
-msgid "Use the slide mode (one large picture fading into the next) as a screensaver mode."
+msgid "Use the slide mode: one large picture fades into the next."
 msgstr ""
 
 msgctxt "#30082"
-msgid "Use the cross mode (pictures piling up at random positions) as a screensaver mode."
+msgid "Use the cross mode: pictures pile up at random positions."
 msgstr ""
 
 msgctxt "#30083"
-msgid "Use the wall mode (small pictures that fill the screen) as a screensaver mode."
+msgid "Use the wall mode: small pictures fill the screen."
 msgstr ""
 
 msgctxt "#30084"
-msgid "Use the video mode (videosnaps) as a screensaver mode. Not available while Kodi music plays; a UMSA VGM track plays on under muted videos only."
+msgid "Use the video mode (videosnaps). It does not start while music plays, except for muted videos with VGM music from MAME."
 msgstr ""
 
 msgctxt "#30085"
-msgid "Seconds a picture stays in the slide mode. 0 uses the value of the main settings; 1 to 3 count as 4."
+msgid "Time of this mode only. 0: the time of the Main page. 1 to 3 count as 4."
 msgstr ""
 
 msgctxt "#30086"
-msgid "Seconds a picture stays in the cross mode. 0 uses the value of the main settings; 1 to 3 count as 4."
+msgid "Time of this mode only. 0: the time of the Main page. 1 to 3 count as 4."
 msgstr ""
 
 msgctxt "#30087"
-msgid "Seconds a picture stays in the wall mode. 0 uses the value of the main settings; 1 to 3 count as 4."
+msgid "Time of this mode only. 0: the time of the Main page. 1 to 3 count as 4."
 msgstr ""
 
 msgctxt "#30071"
-msgid "Fill at once"
+msgid "Fill quickly at the start"
 msgstr ""
 
 msgctxt "#30072"
-msgid "The first pictures follow each other without the picture time pause until the screen is full. Afterwards every picture stays on screen for the configured time again. The game info stays hidden meanwhile."
+msgid "The first pictures follow each other quickly, without game info, until the screen is full. Then the picture time applies."
 msgstr ""
 
 msgctxt "#30099"
@@ -142,27 +158,27 @@ msgid "Visible background (%)"
 msgstr ""
 
 msgctxt "#30102"
-msgid "Share of the background that stays visible between the pictures: the oldest pictures leave when less of it is free. 0 fills the screen (up to 60 pictures)."
+msgid "Share of the background that stays visible; the oldest pictures leave for it. 0: fill the screen (up to 60 pictures)."
 msgstr ""
 
 msgctxt "#30100"
-msgid "Visible background over a paused video (%)"
+msgid "Visible video (%)"
 msgstr ""
 
 msgctxt "#30103"
-msgid "The same share when the screensaver starts over a paused video, so that the video shows through. The first pictures then never follow each other without a pause."
+msgid "Share of the paused video that stays visible between the pictures. The screen is never filled quickly then."
 msgstr ""
 
 msgctxt "#30101"
-msgid "Keep the middle free over a paused video"
+msgid "Keep the middle free"
 msgstr ""
 
 msgctxt "#30104"
-msgid "The visible share of a paused video lies in one piece in the middle of the screen, with the pictures around it. When off, it is spread over the gaps between the pictures."
+msgid "The visible part of the video is one piece in the middle, with the pictures around it. Off: it is spread between the pictures."
 msgstr ""
 
 msgctxt "#30088"
-msgid "The first pictures fill the wall one after the other without the picture time pause, with the game info hidden. Afterwards every picture stays on screen for the configured time again."
+msgid "The first pictures follow each other quickly, without game info, until the wall is full. Then the picture time applies."
 msgstr ""
 
 msgctxt "#30063"
@@ -170,7 +186,7 @@ msgid "Titles or snaps"
 msgstr ""
 
 msgctxt "#30089"
-msgid "What the wall shows: Snaps, Titles, Both, or Random (one of these three, chosen anew for every wall). A type without artwork in the database is never chosen."
+msgid "What the wall shows. Random: snaps, titles or both, chosen anew for every wall. A type without artwork is never chosen."
 msgstr ""
 
 msgctxt "#30105"
@@ -178,15 +194,15 @@ msgid "Position variance (%)"
 msgstr ""
 
 msgctxt "#30106"
-msgid "How far the pictures lie away from straight lines. They get smaller by this percentage and move at random in the room they gain, so they never overlap. 0 keeps the lines straight. Over a paused video it is always 10."
+msgid "How far the pictures lie off straight lines. They get smaller for it and never overlap. 0: straight lines. Over a paused video it is always 10."
 msgstr ""
 
 msgctxt "#30107"
-msgid "Free corner for the artwork"
+msgid "Free corner for the game info"
 msgstr ""
 
 msgctxt "#30108"
-msgid "The tile in the bottom left corner stays empty, so that the artwork of the game info does not cover a picture. The bottom line gets about the height of that artwork. Needs the game info of the main settings."
+msgid "Keep the bottom left tile empty, so that the small picture of the game info covers nothing. Needs the game info of the Main page."
 msgstr ""
 
 msgctxt "#30064"
@@ -194,7 +210,7 @@ msgid "Free tiles (%)"
 msgstr ""
 
 msgctxt "#30090"
-msgid "Share of the wall tiles that stay empty: older pictures disappear at random instead of being covered. 0 keeps the wall full."
+msgid "Share of the tiles that stay empty: older pictures disappear at random. 0: the wall stays full."
 msgstr ""
 
 msgctxt "#30066"
@@ -202,7 +218,7 @@ msgid "Snaps per line: minimum"
 msgstr ""
 
 msgctxt "#30091"
-msgid "Fewest pictures per line when the wall shows snaps (or both). The number is chosen at random between minimum and maximum for every wall; some lines hold one more."
+msgid "Fewest pictures per line when the wall shows snaps or both. Every wall picks a number between minimum and maximum; some lines hold one more."
 msgstr ""
 
 msgctxt "#30075"
@@ -210,7 +226,7 @@ msgid "Snaps per line: maximum"
 msgstr ""
 
 msgctxt "#30092"
-msgid "Most pictures per line when the wall shows snaps (or both). The number is chosen at random between minimum and maximum for every wall; some lines hold one more."
+msgid "Most pictures per line when the wall shows snaps or both. Every wall picks a number between minimum and maximum; some lines hold one more."
 msgstr ""
 
 msgctxt "#30054"
@@ -218,7 +234,7 @@ msgid "Titles per line: minimum"
 msgstr ""
 
 msgctxt "#30093"
-msgid "Fewest pictures per line when the wall shows titles. The number is chosen at random between minimum and maximum for every wall; some lines hold one more."
+msgid "Fewest pictures per line when the wall shows titles. Every wall picks a number between minimum and maximum; some lines hold one more."
 msgstr ""
 
 msgctxt "#30055"
@@ -226,7 +242,7 @@ msgid "Titles per line: maximum"
 msgstr ""
 
 msgctxt "#30094"
-msgid "Most pictures per line when the wall shows titles. The number is chosen at random between minimum and maximum for every wall; some lines hold one more."
+msgid "Most pictures per line when the wall shows titles. Every wall picks a number between minimum and maximum; some lines hold one more."
 msgstr ""
 
 msgctxt "#30095"
@@ -234,7 +250,7 @@ msgid "Volume (%)"
 msgstr ""
 
 msgctxt "#30096"
-msgid "Volume of the videos in percent of the current Kodi volume (0 to 100). 100 leaves it as it is, 0 mutes the videos. The Kodi volume is restored after the video mode unless you changed it meanwhile. Videos with sound stop a running VGM track."
+msgid "Share of the current Kodi volume. 100: unchanged, 0: muted. Videos with sound stop the UMSA music."
 msgstr ""
 
 msgctxt "#30097"
@@ -242,7 +258,7 @@ msgid "Start muted in rotation mode"
 msgstr ""
 
 msgctxt "#30098"
-msgid "In a rotating screensaver the videos start muted whatever the volume is, so that a random VGM track keeps playing. Only used with the rotation mode (see Main)."
+msgid "Videos start muted in the rotation mode, whatever the volume is, so that VGM music from MAME keeps playing."
 msgstr ""
 
 # screensaver texts (umsa_screensaver/strings.py)
