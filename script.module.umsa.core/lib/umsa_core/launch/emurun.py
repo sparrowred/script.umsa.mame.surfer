@@ -36,6 +36,8 @@ class EmuRun:
         source_zips: The zips before the ROM cache copy.
         source_chds: The CHDs before the ROM cache copy.
         folder: Extraction folder of the set.
+        cache_system: Batocera system folder of this launch in the ROM cache;
+            empty while it is not decided.
         args: Emulator arguments: a list, or one string (a single file or
             the MAME set name). ``None`` until a preparation sets them.
         state_subdir: Save state folder of the set below MAME's state folder.
@@ -75,6 +77,7 @@ class EmuRun:
     source_zips: list = field(default_factory=list)
     source_chds: list = field(default_factory=list)
     folder: str = ''
+    cache_system: str = ''
     emu_exe: str = ''
     args: Any = None
     state_subdir: str | None = None

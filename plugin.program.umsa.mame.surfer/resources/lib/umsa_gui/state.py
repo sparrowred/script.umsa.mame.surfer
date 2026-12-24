@@ -77,7 +77,7 @@ class Settings:
         self.paths = paths
         self.music.apply(core, data_dir, paths.mame_exe)
         self.cache_layout = CacheLayout(
-            core.rom_temp_dir, core.batocera_layout, paths.batomame)
+            core.rom_temp_dir, core.batocera_layout, paths.batomame, paths.fbneo)
 
 
 @dataclass

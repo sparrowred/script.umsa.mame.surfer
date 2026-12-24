@@ -25,7 +25,9 @@ PART_SUFFIX = '.part'
 # Folder of the copies without the Batocera layout.
 ARCHIVE_ROOT = 'roms'
 # Batocera system folder of everything the mapping does not know.
-DEFAULT_SYSTEM = os.path.join('mame', 'roms')
+DEFAULT_SYSTEM = 'mame'
+# Batocera system folder of the arcade sets FBNeo knows.
+FBNEO_SYSTEM = 'fbneo'
 # Windows: a virus scanner or the indexer often holds a file that was just
 # written, and renaming it (or its folder) fails for a moment.
 RENAME_ATTEMPTS = 5
@@ -84,19 +86,45 @@ class CacheLayout:
 
     ``batocera`` (setting ``batocera_layout``) sorts the entries into
     Batocera-style system folders; ``batomame`` maps a MAME driver source
-    (arcade) or ``<softwarelist>.xml`` to its system folder.
+    (arcade) or ``<softwarelist>.xml`` to its possible system folders
+    (:func:`umsa_core.paths.load_batocera_mapping`), ``fbneo`` holds the
+    arcade sets that can go to the FBNeo folder too.
     """
 
-    def __init__(self, temp_dir, batocera=False, batomame=None):
+    def __init__(self, temp_dir, batocera=False, batomame=None, fbneo=frozenset()):
         self.temp_dir = temp_dir
         self.batocera = bool(batocera)
         self.batomame = batomame or {}
+        self.fbneo = fbneo
+        # software list -> system folders of one launch, the used one first
+        self._bound: dict = {}
+
+    def systems(self, swl_name, source=None, set_name=''):
+        """Return the Batocera system folders a set can go to, the proposal first."""
+
+        key = source if swl_name == 'mame' else f'{swl_name}.xml'
+        folders = list(self.batomame.get(key) or [DEFAULT_SYSTEM])
+        if swl_name == 'mame' and set_name in self.fbneo and FBNEO_SYSTEM not in folders:
+            folders.append(FBNEO_SYSTEM)
+        return folders
+
+    def bound(self, swl_name, systems):
+        """Return the layout of one launch: every set of ``swl_name`` goes to ``systems[0]``.
+
+        :meth:`find_archive` also looks in the other ``systems``.
+        """
+
+        layout = CacheLayout(self.temp_dir, self.batocera, self.batomame, self.fbneo)
+        layout._bound = {**self._bound, swl_name: list(systems)}
+        return layout
+
+    def _search_systems(self, swl_name, source):
+        return self._bound.get(swl_name) or self.systems(swl_name, source)
 
     def system_dir(self, swl_name, source=None):
         """Return the Batocera system folder of a software list or arcade driver."""
 
-        key = source if swl_name == 'mame' else f'{swl_name}.xml'
-        return self.batomame.get(key) or DEFAULT_SYSTEM
+        return self._search_systems(swl_name, source)[0]
 
     def extract_dir(self, swl_name, set_name, source=None):
         """Return the folder of an extracted set."""
@@ -109,16 +137,26 @@ class CacheLayout:
     def archive_path(self, swl_name, set_name, filename, source=None, chd=False):
         """Return the path of the cached copy of a ROM zip (or of a CHD of the set)."""
 
+        return self._archive_path(
+            self.system_dir(swl_name, source), swl_name, set_name, filename, chd)
+
+    def _archive_path(self, system, swl_name, set_name, filename, chd):
         if not self.batocera:
             base = os.path.join(self.temp_dir, ARCHIVE_ROOT, swl_name)
         elif swl_name == 'mame':
-            base = os.path.join(self.temp_dir, self.system_dir(swl_name, source))
+            base = os.path.join(self.temp_dir, system)
         else:
-            base = os.path.join(
-                self.temp_dir, self.system_dir(swl_name, source), swl_name)
+            base = os.path.join(self.temp_dir, system, swl_name)
         if chd:
             base = os.path.join(base, set_name)
         return os.path.join(base, os.path.basename(filename))
+
+    def find_archive(self, swl_name, set_name, filename, source=None, chd=False):
+        """Return the existing cached copy in one of the possible folders, ``None`` without one."""
+
+        paths = (self._archive_path(system, swl_name, set_name, filename, chd)
+                 for system in self._search_systems(swl_name, source))
+        return next((path for path in paths if os.path.isfile(path)), None)
 
 
 def _rename(move, source, target):
@@ -307,9 +345,8 @@ def _cache_required_zips(index, emurun, set_zip, layout, rom_paths, dialog, wait
 
     folders = [os.path.dirname(set_zip), *rom_paths]
     for name in required_zips(index, emurun.set_name)[1:]:
-        # a downloaded set lies in the cache folder of its own name
-        downloaded = os.path.dirname(layout.archive_path('mame', name, f'{name}.zip'))
-        original = find_in_rompath(f'{name}.zip', [*folders, downloaded])
+        original = (find_in_rompath(f'{name}.zip', folders)
+                    or layout.find_archive('mame', name, f'{name}.zip', emurun.source))
         if original is None:
             log(f'UMSA cache: {name}.zip needed by {emurun.set_name} not found',
                 level='debug')
@@ -412,10 +449,10 @@ def cache_mame_roms(index, machine, software, layout, mame_ini,
         if original is not None:
             copy = target if not chd and _holds_files_of(target, original) else (
                 copy_to_cache(original, target, dialog, wait))
-        elif os.path.isfile(target):
-            copy = target
         else:
-            continue
+            copy = layout.find_archive(swl, name, rel, driver, chd=chd)
+            if copy is None:
+                continue
         root = _rompath_root(copy, rel)
         if root not in roots:
             roots.append(root)
@@ -438,9 +475,9 @@ def downloaded_mame_roots(index, machine, software, layout, mame_ini, source=Non
             index, machine, software, mame_ini.get('hashpath', []), source, clone):
         if find_in_rompath(rel, rom_paths) is not None:
             continue
-        target = layout.archive_path(swl, name, rel, driver, chd=chd)
-        if os.path.isfile(target):
-            root = _rompath_root(target, rel)
+        cached = layout.find_archive(swl, name, rel, driver, chd=chd)
+        if cached is not None:
+            root = _rompath_root(cached, rel)
             if root not in roots:
                 roots.append(root)
     return roots

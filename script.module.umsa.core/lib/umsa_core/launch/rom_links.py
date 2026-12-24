@@ -105,8 +105,9 @@ def _download(links, key, relative, target):
     return RomDownload(relative, tuple(base + name for base in bases), target)
 
 
-def _missing(rel, target, rom_paths):
-    return find_in_rompath(rel, rom_paths) is None and not os.path.isfile(target)
+def _missing(rel, rom_paths, layout, swl_name, set_name, source=None):
+    return (find_in_rompath(rel.replace('/', os.sep), rom_paths) is None
+            and layout.find_archive(swl_name, set_name, posixpath.basename(rel), source) is None)
 
 
 def download_plan(emurun, links, layout, rom_paths=(), index=None, machine=None,
@@ -143,7 +144,8 @@ def download_plan(emurun, links, layout, rom_paths=(), index=None, machine=None,
         target = layout.archive_path(
             swl_name, set_name, posixpath.basename(relative), emurun.source)
         nonmame = swl_name in NONMAME
-        if (_missing(relative.replace('/', os.sep), target, () if nonmame else rom_paths)
+        if (_missing(relative, () if nonmame else rom_paths, layout, swl_name, set_name,
+                     emurun.source)
                 and (nonmame or not complete(swl_name, set_name))):
             add(link_key(swl_name), relative, target)
     if swl_name in NONMAME:
@@ -153,10 +155,10 @@ def download_plan(emurun, links, layout, rom_paths=(), index=None, machine=None,
         names = required_rom_zips(index, name) if index is not None else [name]
         for other in names:
             rel = f'{other}.zip'
-            target = layout.archive_path(
-                'mame', other, rel, own_source if other == name else None)
-            if _missing(rel, target, rom_paths) and not complete('mame', name):
-                add('mame', rel, target)
+            source = own_source if other == name else None
+            if (_missing(rel, rom_paths, layout, 'mame', other, source)
+                    and not complete('mame', name)):
+                add('mame', rel, layout.archive_path('mame', other, rel, source))
 
     if swl_name == 'mame':
         if index is not None:
@@ -169,11 +171,10 @@ def download_plan(emurun, links, layout, rom_paths=(), index=None, machine=None,
         emurun.hash_paths or [], swl_name, set_name)
     for swl, name, _entry in needed:
         rel = f'{swl}/{name}.zip'
-        target = layout.archive_path(swl, name, f'{name}.zip')
         parent = swl == swl_name and software is not None and name == software.cloneof
-        if (_missing(rel.replace('/', os.sep), target, rom_paths)
+        if (_missing(rel, rom_paths, layout, swl, name)
                 and not (parent and complete(swl_name, set_name))):
-            add('swl', rel, target)
+            add('swl', rel, layout.archive_path(swl, name, f'{name}.zip'))
     if machine:
         add_machine_sets(machine, emurun.source)
     return plan

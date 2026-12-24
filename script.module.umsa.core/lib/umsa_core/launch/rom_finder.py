@@ -265,15 +265,14 @@ def cached_archive(emurun, layout):
     """Return the archive of the set in the ROM cache ``layout``, ``None`` when it is not there.
 
     A downloaded archive (:mod:`umsa_core.launch.rom_download`) lies where the ROM
-    cache puts its copy (``CacheLayout.archive_path``).
+    cache puts its copy (``CacheLayout.find_archive``).
     """
 
     relative = relative_name(emurun)
     if not relative:
         return None
-    path = layout.archive_path(
+    return layout.find_archive(
         emurun.swl_name, emurun.set_name, posixpath.basename(relative), emurun.source)
-    return path if os.path.isfile(path) else None
 
 
 def use_cached_archive(emurun, layout):

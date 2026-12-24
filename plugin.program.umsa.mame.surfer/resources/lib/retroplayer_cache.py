@@ -42,7 +42,7 @@ class RetroplayerCtx:
     """What a RetroPlayer start needs from the window.
 
     Attributes:
-        rom_cache: The ``rom_cache`` setting; ``cache_layout`` holds the cache folders.
+        rom_cache: The ``rom_cache`` setting.
         wait: Abort-aware wait (``umsa_core.abort.Wait``); None means Core's default.
         suspend_music: Ends the music of the service right before the start and
             waits for it, also music in Kodi's player.
@@ -63,7 +63,6 @@ class RetroplayerCtx:
     dialog: Any = None
     player: Any = None
     rom_cache: bool = False
-    cache_layout: Any = None
 
     wait: Any = None
     game_client: str = ''
@@ -170,8 +169,8 @@ def prepare_playfile(ctx):
     Fills ``ctx.emulation.emurun`` with the found ROMs.
 
     Raises:
-        CacheCopyCancelled: The user cancelled the extraction or the copy
-            into the cache.
+        CacheCopyCancelled: The user cancelled the extraction, the copy
+            into the cache or the choice of the cache folder.
         ShutdownRequested: Kodi shuts down during one of them.
         SelectionCancelled: The user closed the file selection.
         RomDownloadStarted: No file was found and a download runs instead.
@@ -197,8 +196,7 @@ def prepare_playfile(ctx):
 
     if (zips and os.path.splitext(zips[0])[1].lower() == '.zip'
             and needs_extraction(swl_name)):
-        emurun.folder = ctx.cache_layout.extract_dir(
-            swl_name, emurun.set_name, emurun.source)
+        ctx.emulation.choose_extract_folder()
         ctx.emulation.extract_rom(ctx.emu_dialog, ctx.wait)
         files = emurun.extract_files
         if len(files) > 1:

@@ -46,8 +46,8 @@ class LaunchCtx:
         offer_rom_download: Called with the MAME machine of a software-list
             start with MAME (else ``None``) and ``set_found``: when no file of
             the set was found, and for MAME also when only its parent, BIOS or
-            device sets may be missing; ``True`` when a download runs and the
-            launch ends here.
+            device sets may be missing; ``True`` when a download runs or the
+            user cancelled it, and the launch ends here.
     """
 
     actset: dict = None
@@ -138,6 +138,19 @@ def _choose_savestate(ctx: LaunchCtx) -> bool:
         emurun.args = with_savestate(emurun.args, slot)
         log(f'UMSA gui: loading save state {slot!r}', level='debug')
     return True
+
+
+def choose_cache_system(dialog, systems) -> str:
+    """Let the user choose the Batocera system folder a set gets in the ROM cache.
+
+    Raises:
+        CacheCopyCancelled: The user closed the selection.
+    """
+
+    choice = dialog.select(tr(S.RUN_SELECT_CACHE_FOLDER), systems)
+    if choice < 0:
+        raise CacheCopyCancelled('selection of the ROM cache folder cancelled')
+    return systems[choice]
 
 
 def _choose_disc(ctx: LaunchCtx, launch_id, emu_infos) -> bool:
@@ -244,7 +257,7 @@ def _rom_download_started(ctx: LaunchCtx, launch_id, machine, dependencies=False
         return False
     missing = 'parent/BIOS sets' if set_found else 'ROM'
     log(f'UMSA gui: launch={launch_id} no {missing} of {emurun.swl_name!r}/'
-        f'{emurun.set_name!r}, download started', level='info')
+        f'{emurun.set_name!r}, start ends with the offered download', level='info')
     ctx.stop_screensaver()
     _close_emu_dialog(ctx, 'ROM download')
     return True

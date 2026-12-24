@@ -18,7 +18,7 @@ from .archive_cache import (  # noqa: F401 - the MEDIA_CACHE_* constants are par
 )
 from .artwork import cabinet_dir
 from .logging import log
-from .paths import load_batocera_mapping
+from .paths import load_batocera_mapping, load_fbneo_sets
 
 ASPECT_RATIOS = {
     "16:9": 1.7777,
@@ -301,6 +301,8 @@ class EmulationPaths:
 
     Attributes:
         mame_exe: Resolved MAME executable, ``''`` when there is none.
+        batomame: Batocera system folders by driver source or software list.
+        fbneo: Arcade sets FBNeo knows.
     """
 
     mame_exe: str
@@ -310,6 +312,7 @@ class EmulationPaths:
     nonmame: dict
     cab_path: str
     batomame: dict
+    fbneo: frozenset
 
     @classmethod
     def from_core(cls, core: SharedSettings, platform: str, home: str = "",
@@ -330,4 +333,5 @@ class EmulationPaths:
             nonmame=core.nonmame,
             cab_path=cabinet_dir(core.artwork_roots()),
             batomame=load_batocera_mapping(),
+            fbneo=load_fbneo_sets(),
         )

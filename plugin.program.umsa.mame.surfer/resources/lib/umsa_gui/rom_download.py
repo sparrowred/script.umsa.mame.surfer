@@ -19,6 +19,7 @@ from typing import Callable
 import xbmc
 import xbmcgui
 from umsa_core.abort import ShutdownRequested
+from umsa_core.launch.rom_cache import CacheCopyCancelled
 from umsa_core.launch.rom_download import download_all
 from umsa_core.launch.rom_links import load_rom_links
 
@@ -77,7 +78,8 @@ def offer(ctx, machine=None, set_found=False):
 
     Returns:
         ``True`` when a download started now or still runs for the set (the
-        user was told); ``False`` when there is nothing to download (no
+        user was told), or when the user cancelled the choice of its cache
+        folder; ``False`` when there is nothing to download (no
         ``romlinks.txt``, no URL for the collection, nothing missing): the
         caller goes on as before.
     """
@@ -98,6 +100,9 @@ def offer(ctx, machine=None, set_found=False):
         return False
     try:
         plan = emulation.download_plan(links, machine)
+    except CacheCopyCancelled:
+        xbmc.log(f"UMSA romlinks: download for {key} cancelled", xbmc.LOGDEBUG)
+        return True
     except Exception as error:  # noqa: BLE001 - no download, the caller reports the missing ROM
         xbmc.log(f"UMSA romlinks: no download plan for {key}: {error}\n"
                  f"{traceback.format_exc()}", xbmc.LOGWARNING)

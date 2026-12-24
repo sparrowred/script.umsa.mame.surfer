@@ -15,13 +15,11 @@ from typing import Callable, Iterable, Sequence
 from ..abort import Wait
 from ..logging import log
 from ..mame_xml import required_disks, required_rom_zips
-from .rom_cache import copy_to_cache, find_in_rompath, is_cached
+from .rom_cache import DEFAULT_SYSTEM, copy_to_cache, find_in_rompath, is_cached
 from .rom_list import MARK_COPY, MARK_DECIDE, ReviewEntry
 from .set_builder import plan_set
 
 SWL_NAME = 'mame'
-# Batocera system folder of every driver source the mapping does not know.
-DEFAULT_SYSTEM = 'mame'
 
 
 @dataclass(frozen=True)
@@ -98,8 +96,8 @@ class ExportLayout:
 
     Plain layout: ``<target>/<set>.zip`` and ``<target>/<set>/<disk>.chd``.
     Batocera layout: the same below ``<target>/<system>/``; ``batomame`` maps
-    a driver source to its system folder (:func:`umsa_core.paths.load_batocera_mapping`),
-    everything else goes to ``mame``. Parent, BIOS and device zips sit in the
+    a driver source to its system folders (:func:`umsa_core.paths.load_batocera_mapping`),
+    the first one is used; everything else goes to ``mame``. Parent, BIOS and device zips sit in the
     folder of the set that needs them.
     """
 
@@ -111,7 +109,7 @@ class ExportLayout:
     def _base(self, source) -> str:
         if not self.batocera:
             return self.target
-        return os.path.join(self.target, self.batomame.get(source) or DEFAULT_SYSTEM)
+        return os.path.join(self.target, (self.batomame.get(source) or [DEFAULT_SYSTEM])[0])
 
     def zip_path(self, file_set, source=None) -> str:
         """Return the destination of ``<file_set>.zip`` needed by a set of ``source``."""

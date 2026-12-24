@@ -47,7 +47,7 @@ class Emulation:
 
     def __init__(self, temp_dir='.', mame_ini_file=None, mame_dir='.', mame_exe=None,  # noqa: PLR0913 - one parameter per emulator setting
                     chdman_exe=None, nonmame=None, terminal='', rom_cache=False,
-                    cache_layout=None, dat_db=None):
+                    cache_layout=None, dat_db=None, choose_system=None):
         self.mame_exe = mame_exe
         self.mame_dir = mame_dir
         self.chdman_exe = chdman_exe
@@ -75,6 +75,7 @@ class Emulation:
             rom_cache=rom_cache,
             cache_layout=cache_layout,
             dat_db=dat_db,
+            choose_system=choose_system,
         )
 
     def apply_settings(self, temp_dir, mame_ini_file, mame_dir, mame_exe, chdman_exe,  # noqa: PLR0913 - one parameter per emulator setting
@@ -304,7 +305,16 @@ class Emulation:
     def find_nonmame_roms(self, exodos_shell=''):
         """Find the archive of a non-MAME set; a downloaded one in the ROM cache counts too."""
         find_nonmame_roms(self.emurun, self.nonmame, exodos_shell)
-        use_cached_archive(self.emurun, self.launch_preparer.cache_layout)
+        preparer = self.launch_preparer
+        use_cached_archive(self.emurun, preparer.run_layout(self.emurun))
+
+    def choose_extract_folder(self):
+        """Set ``emurun.folder``; the user chooses when the ROM cache has several folders for the set.
+
+        Raises:
+            CacheCopyCancelled: The user cancelled the choice.
+        """
+        self.emurun.folder = self.launch_preparer.extract_folder(self.emurun, write=True)
 
     def find_roms(self, swl_name=None, set_name=None, dialog=None, wait=None):
         """Find the ROM zip and CHD files in the MAME rompath.

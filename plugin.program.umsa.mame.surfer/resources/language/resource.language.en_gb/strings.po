@@ -617,6 +617,10 @@ msgctxt "#32484"
 msgid "download replay..."
 msgstr ""
 
+msgctxt "#32485"
+msgid "Select ROM cache folder:"
+msgstr ""
+
 msgctxt "#32486"
 msgid "rom not found"
 msgstr ""

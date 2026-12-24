@@ -13,7 +13,12 @@ from threading import Lock, Thread
 
 import xbmc
 import xbmcgui
-from emulator_launcher import PLAYTIME_MIN_SECONDS, LaunchCtx, launch_emulator
+from emulator_launcher import (
+    PLAYTIME_MIN_SECONDS,
+    LaunchCtx,
+    choose_cache_system,
+    launch_emulator,
+)
 from retroplayer_cache import RetroplayerCtx, RetroplayerWatch, run_retroplayer
 from umsa_core import ShutdownRequested, set_log
 from umsa_core.artwork import HORIZONTAL_RATIO, VERTICAL_RATIO
@@ -457,7 +462,8 @@ class UMSA(xbmcgui.WindowXML):
         self.services.emulation = Emulation(
             core.rom_temp_dir, paths.mame_ini, paths.mame_working_dir, paths.mame_exe,
             paths.chdman_exe, nonmame=core.nonmame, terminal=core.terminal, rom_cache=core.rom_cache,
-            cache_layout=self.settings.cache_layout, dat_db=str(CORE_DATA_PATHS.dat_db))
+            cache_layout=self.settings.cache_layout, dat_db=str(CORE_DATA_PATHS.dat_db),
+            choose_system=functools.partial(choose_cache_system, self.services.dialog))
 
         # receive commands of the screensaver add-on and events of the music service
         self.vgm_monitor = VgmCommandMonitor(self)
@@ -740,7 +746,6 @@ class UMSA(xbmcgui.WindowXML):
                 dialog=self.services.dialog,
                 player=self.services.player,
                 rom_cache=self.settings.core.rom_cache,
-                cache_layout=self.settings.cache_layout,
                 wait=self.services.abort_wait,
                 game_client=emu_infos.get('game_client', ''),
                 stop_screensaver=screensaver_vgm.stop_screensaver,
