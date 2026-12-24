@@ -42,6 +42,7 @@ from umsa_core.music.playlist import (
 from umsa_core.music.sid import load_random_sid, relative_sid_path
 from umsa_core.music.spc import prepare_spc_set
 from umsa_core.music.threads import spawn_thread
+from umsa_core.music.vgm_favorites import is_favorite
 from umsa_core.music.vgm_zip import load_vgm_zip_set
 from umsa_core.music_lists import VGMPLAY_LIST
 from umsa_core.settings import VGM_BACKEND_MAME, resolve_mame_exe, resolve_mame_setup
@@ -82,12 +83,15 @@ class MusicState:
         kind: ``'vgm'``, ``'sid'``, ``'spc'`` or ``''`` while nothing plays.
         info: The music info line, ``''`` without one.
         kodi_player: The music runs in Kodi's own player (a video would end it).
+        favorite: The title of ``info`` is a favourite; never in a playlist
+            of favourites only, where every title is one.
     """
 
     active: bool
     kind: str
     info: str
     kodi_player: bool
+    favorite: bool = False
 
 
 @dataclass
@@ -148,6 +152,7 @@ class _VgmAlbum:
     name: str
     gamename: str
     track: int = 0
+    set_id: int = 0
 
 
 def vgm_playback_settings(settings, platform: str = sys.platform,
@@ -266,6 +271,12 @@ class MusicController:
         self._album: _VgmAlbum | None = None
         # (token, request) of the track list tunes the session got last
         self._tunes: tuple[int, dict] | None = None
+        # (set id, member) of the MAME VGM started last without the playlist, if it is known
+        self._vgm_track: tuple[int, str] | None = None
+        # a change counts up, so a favourite read before it is not used any more
+        self._favorite_changes = 0
+        # (changes, title, favourite) of the title that plays, read once per title
+        self._known_favorite: tuple[int, tuple, bool] | None = None
         # (token, action) of the suspended music; any other start or stop changes the token
         self._suspended: tuple[int, Callable[[], bool]] | None = None
         self.settings = MusicSettings()
@@ -367,7 +378,41 @@ class MusicController:
         active = bool(self._playlist.active or session.active or self._vgm.playvgm
                       or self._album_current())
         return MusicState(active, kind, info,
-                          bool(session.active and not session.process_active))
+                          bool(session.active and not session.process_active),
+                          bool(info) and self._plays_favorite(current))
+
+    def _plays_favorite(self, current):
+        """Return whether to mark the playing title as favourite; reads status.db once per title.
+
+        ``current`` is ``(collection, tune)`` of the session, ``None`` without a tune.
+        """
+
+        title = None if self._playlist.favorites_only else self._playing_title(current)
+        if title is None:
+            return False
+        changes = self._favorite_changes
+        known = self._known_favorite
+        if known is None or known[:2] != (changes, title):
+            known = (changes, title, is_favorite(self.settings.settings_folder, *title))
+            self._known_favorite = known
+        return known[2]
+
+    def _playing_title(self, current):
+        """Return the favourite key ``(kind, set id, member or SID path, tune)`` of the playing title.
+
+        ``None`` when nothing plays, for an intro and for a MAME VGM that
+        came without its set id.
+        """
+
+        if current is not None:
+            collection, tune = current
+            if collection.kind == KIND_SID:
+                return KIND_SID, collection.set_id, collection.sid_path, tune
+            return collection.kind, collection.set_id, collection.members[tune - 1], None
+        if not self._vgm.playvgm:
+            return None
+        track = self._playlist.vgm_track if self._playlist.active else self._vgm_track
+        return None if track is None else (KIND_VGM, *track, None)
 
     def _show_info(self, text: str) -> None:
         self._publish(self._state(text))
@@ -393,6 +438,7 @@ class MusicController:
         changed = {key: data[key] for key in ('kind', 'set_id', 'member', 'path', 'tune')
                    if key in data}
         changed['added'] = event == NOTICE_FAVORITE_ADDED
+        self._favorite_changes += 1
         self._notice(NOTICE_FAVORITE_CHANGED, **changed)
 
     def _refuse_start(self, name: str) -> bool:
@@ -429,7 +475,10 @@ class MusicController:
         return self._playlist.start_again()
 
     def _play_vgm(self, data):
-        """``play_vgm {vgm, info, plan?, intro?}``: one MAME VGM track; an intro runs ``vgm_intro_duration``.
+        """``play_vgm {vgm, info, plan?, intro?, set_id?, member?}``: one MAME VGM track.
+
+        An intro runs ``vgm_intro_duration``. ``set_id`` and ``member`` let
+        the music info mark a favourite.
 
         A track replaces whatever plays and starts in a worker; an intro is
         refused while music plays, it must not end the user's music, and else
@@ -449,12 +498,15 @@ class MusicController:
             # the intro of the software shown before may still end
             self._spawn(self._start_vgm, token, str(data['vgm']), options)
             return True
+        track = None
+        if data.get('set_id') and data.get('member'):
+            track = (int(data['set_id']), str(data['member']))
         token = self._replace_music(stop_session=True)
-        self._spawn(self._start_vgm, token, str(data['vgm']), options)
+        self._spawn(self._start_vgm, token, str(data['vgm']), options, track)
         return True
 
     def _play_vgm_album(self, data):
-        """``play_vgm_album {name, gamename, track?}``: the tracks of a vgmplay set from ``track`` on.
+        """``play_vgm_album {name, gamename, track?, set_id?}``: a vgmplay set from ``track`` on.
 
         Replaces whatever plays; every track gets the playback plan of its
         header and starts after the natural end of the one before.
@@ -466,9 +518,11 @@ class MusicController:
         if not name:
             raise ValueError("a VGM album needs its set name")
         track = int(data.get('track', 1))
+        set_id = int(data.get('set_id') or 0)
         token = self._replace_music(stop_session=True)
         with self._lock:
-            self._album = _VgmAlbum(token, name, str(data.get('gamename', '')), track - 1)
+            self._album = _VgmAlbum(
+                token, name, str(data.get('gamename', '')), track - 1, set_id)
         self._spawn(self._play_album_track, token, track)
         return True
 
@@ -494,19 +548,21 @@ class MusicController:
         with self._lock:
             return token == self._tunes_token
 
-    def _start_vgm(self, token, vgm, options):
+    def _start_vgm(self, token, vgm, options, track=None):
         """Worker: start a MAME VGM track, trying again while the previous worker still ends.
 
         Giving up sends ``NOTICE_PLAY_FAILED`` (not for an intro); a newer
         start ends it quietly. A started intro is published: without an info
         line nothing else does, and the frontend stops an intro only when it
-        sees it.
+        sees it. ``track`` is the ``(set id, member)`` of a known track.
         """
 
         intro = options.get('intro', False)
         for attempt in range(VGM_START_TRIES):
             if not self._token_current(token):
                 return False
+            # the start publishes the first info already
+            self._vgm_track = track
             if self._vgm.play_vgm(vgm, **options):
                 if intro:
                     self._hide_info()
@@ -554,7 +610,8 @@ class MusicController:
         plan = calculate_playback_plan(header, max_seconds=self.settings.vgm_max_duration)
         album.track = track
         options = {'info': format_vgm_title(member, album.gamename), 'plan': plan}
-        if not self._start_vgm(token, f"{album.name}:{track:03d}", options):
+        known = (album.set_id, member) if album.set_id else None
+        if not self._start_vgm(token, f"{album.name}:{track:03d}", options, known):
             self._end_album(token)
 
     def _end_album(self, token):
@@ -724,7 +781,8 @@ class MusicController:
         album = self._album
         if album is not None and self._album_current():
             return partial(self._play_vgm_album, {
-                'name': album.name, 'gamename': album.gamename, 'track': album.track + 1})
+                'name': album.name, 'gamename': album.gamename, 'track': album.track + 1,
+                'set_id': album.set_id})
         if self._tunes is None or not self._session.active:
             return None
         token, request = self._tunes

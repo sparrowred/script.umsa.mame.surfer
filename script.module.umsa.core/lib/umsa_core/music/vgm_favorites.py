@@ -61,6 +61,30 @@ def load_vgm_favorites(db_path):
     return favorites
 
 
+def is_favorite(db_path, kind, set_id, member, tune=None):
+    """Return whether a title is a favourite; ``False`` on a database error.
+
+    Args:
+        kind: ``'vgm'``, ``'sid'`` or ``'spc'``.
+        member: The file in the zip or RSN; for a SID the SID path.
+        tune: The 1-based tune of a SID; unused otherwise.
+    """
+
+    try:
+        repository = _status_repository(db_path)
+        try:
+            if kind == 'sid':
+                return tune in repository.get_sid_favorite_tunes(set_id, member)
+            if kind == 'spc':
+                return member in repository.get_spc_favorite_members(set_id)
+            return member in repository.get_vgm_favorite_members(set_id)
+        finally:
+            repository.connection.close()
+    except sqlite3.Error as error:
+        log(f"UMSA {kind} favourites: read failed: {error}", level='warning')
+        return False
+
+
 def add_vgm_favorite(db_path, set_id, member):
     """Save a favourite VGM track; ``False`` if it is a favourite already.
 

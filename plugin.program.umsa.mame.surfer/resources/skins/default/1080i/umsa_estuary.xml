@@ -1284,7 +1284,7 @@
       <font>font10</font>
       <textcolor>FF8E89AD</textcolor>
       <scroll>true</scroll>
-      <visible>Player.HasAudio + !String.IsEqual(Window(10000).Property(UMSA.Music.Active),true)</visible>
+      <visible>Player.HasAudio + !String.IsEqual(Window(10000).Property(UMSA.Music.Active),true) + ![String.IsEqual(Window(10000).Property(UMSA.Screensaver.Mode),cross) | String.IsEqual(Window(10000).Property(UMSA.Screensaver.Mode),wall)]</visible>
       <shadowcolor>FF000000</shadowcolor>
     </control>
     <control type="label" id="4102">
@@ -1296,7 +1296,7 @@
       <font>font10</font>
       <textcolor>FF8E89AD</textcolor>
       <scroll>true</scroll>
-      <visible>String.IsEqual(Window(10000).Property(UMSA.Music.Active),true)</visible>
+      <visible>String.IsEqual(Window(10000).Property(UMSA.Music.Active),true) + ![String.IsEqual(Window(10000).Property(UMSA.Screensaver.Mode),cross) | String.IsEqual(Window(10000).Property(UMSA.Screensaver.Mode),wall)]</visible>
       <shadowcolor>FF000000</shadowcolor>
     </control>
     <control type="label" id="4101">

@@ -43,10 +43,16 @@ from .strings import tr
 # optional dependency in addon.xml: check before every start
 SCREENSAVER_ADDON_ID = "screensaver.umsa.mame.surfer"
 
-# The skin shows the info of the music service while it plays, else Kodi's player label.
-_UMSA_MUSIC_CONDITION = (
+_MUSIC_ACTIVE = (
     f"String.IsEqual(Window({SHARED_WINDOW_ID}).Property({MUSIC_ACTIVE_PROPERTY}),true)")
-_KODI_MUSIC_CONDITION = f"Player.HasAudio + !{_UMSA_MUSIC_CONDITION}"
+_MODE_IS = f"String.IsEqual(Window({SHARED_WINDOW_ID}).Property({SCREENSAVER_MODE_PROPERTY}),%s)"
+# This window shows through the cross mode, and through the wall over a paused video; the
+# screensaver has a music info of its own.
+_NOT_BEHIND_SCREENSAVER = (
+    f"![{_MODE_IS % SCREENSAVER_MODE_CROSS} | {_MODE_IS % SCREENSAVER_MODE_WALL}]")
+# The skin shows the info of the music service while it plays, else Kodi's player label.
+_UMSA_MUSIC_CONDITION = f"{_MUSIC_ACTIVE} + {_NOT_BEHIND_SCREENSAVER}"
+_KODI_MUSIC_CONDITION = f"Player.HasAudio + !{_MUSIC_ACTIVE} + {_NOT_BEHIND_SCREENSAVER}"
 
 
 @dataclass
@@ -149,7 +155,8 @@ def apply_music_info_setting(ctx):
     """Show or hide the music labels of this window after ``show_music_info`` was read.
 
     The label of the music service shows while it plays, Kodi's player label
-    otherwise; the skin holds both texts, only the visibility follows the setting.
+    otherwise, none behind a see-through screensaver; the skin holds both
+    texts, only the visibility follows the setting.
     """
 
     try:

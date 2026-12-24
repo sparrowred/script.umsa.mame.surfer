@@ -419,8 +419,9 @@ def _play_vgm_track(ctx, set_name, track, album=False):
     if optional_plugins.music_players(ctx.settings.music).vgm_addon():
         vgm_addon_playback.play_vgm_track_addon(ctx.vgm_addon, set_name, track, album=album)
         return
+    set_id = ctx.software.vgm_ids.get(set_name)
     if album:
-        music_client.play_vgm_album(set_name, ctx.software.actset['gamename'])
+        music_client.play_vgm_album(set_name, ctx.software.actset['gamename'], set_id=set_id)
         return
     vgm_zipfile = media_list.vgm_archive(ctx.services.emulation, set_name)
     xbmc.log(f"UMSA gui: get vgmfile - {vgm_zipfile}")
@@ -429,7 +430,8 @@ def _play_vgm_track(ctx, set_name, track, album=False):
     plan = calculate_playback_plan(header, max_seconds=ctx.settings.core.vgm_max_duration)
     # Core turns the title into "<title> -MM:ss (<dB> dB)"
     title = format_vgm_title(member, ctx.software.actset['gamename'])
-    music_client.play_vgm(f'{set_name}:{track:03d}', info=title, plan=plan)
+    music_client.play_vgm(
+        f'{set_name}:{track:03d}', info=title, plan=plan, set_id=set_id, member=member)
 
 
 def _find_media_row(ctx, art_id):

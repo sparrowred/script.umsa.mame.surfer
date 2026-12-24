@@ -69,20 +69,31 @@ def play_tunes(kind, set_id, tune=1, name='', gamename='', path='', member='', a
         'gamename': gamename, 'path': path, 'member': member, 'album': bool(album)})
 
 
-def play_vgm(vgm, info='', plan=None, intro=False):
-    """Play one MAME VGM track (``<set>:<track>``) with the playback plan of its header."""
+def play_vgm(vgm, info='', plan=None, intro=False, set_id=None, member=''):
+    """Play one MAME VGM track (``<set>:<track>``) with the playback plan of its header.
+
+    With ``set_id`` and ``member`` (the file in the zip) the music info shows
+    whether the track is a favourite.
+    """
 
     data = {'vgm': vgm, 'info': info, 'intro': bool(intro)}
+    if set_id and member:
+        data.update(set_id=set_id, member=member)
     if plan is not None:
         data['plan'] = {'seconds_to_run': plan.seconds_to_run, 'fade_out': plan.fade_out}
     return send_music_command(MUSIC_COMMAND_PLAY_VGM, data)
 
 
-def play_vgm_album(set_name, gamename):
-    """Play all MAME VGM tracks of the vgmplay set ``set_name``; the service reads their headers."""
+def play_vgm_album(set_name, gamename, set_id=None):
+    """Play all MAME VGM tracks of the vgmplay set ``set_name``; the service reads their headers.
 
-    return send_music_command(MUSIC_COMMAND_PLAY_VGM_ALBUM, {
-        'name': set_name, 'gamename': gamename, 'track': 1})
+    With ``set_id`` the music info shows which tracks are favourites.
+    """
+
+    data = {'name': set_name, 'gamename': gamename, 'track': 1}
+    if set_id:
+        data['set_id'] = set_id
+    return send_music_command(MUSIC_COMMAND_PLAY_VGM_ALBUM, data)
 
 
 def stop_all():

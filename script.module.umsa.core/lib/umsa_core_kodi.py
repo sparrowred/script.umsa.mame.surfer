@@ -761,7 +761,8 @@ def publish_music_state(state) -> None:
 
     The info and the Kodi-player flag go through :func:`publish_vgm_info`; an
     empty info or an inactive state clears them (:func:`clear_vgm_info`), so a
-    late info of an ended playback does not show again.
+    late info of an ended playback does not show again. The info of a
+    favourite is red, like the favourites in the track lists.
     """
 
     window = xbmcgui.Window(SHARED_WINDOW_ID)
@@ -774,7 +775,8 @@ def publish_music_state(state) -> None:
     else:
         window.clearProperty(MUSIC_KIND_PROPERTY)
     if state.active and state.info:
-        publish_vgm_info(state.info, kodi_player=state.kodi_player)
+        info = f"[COLOR red]{state.info}[/COLOR]" if state.favorite else state.info
+        publish_vgm_info(info, kodi_player=state.kodi_player)
     else:
         clear_vgm_info()
 

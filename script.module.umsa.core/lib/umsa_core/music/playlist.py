@@ -218,6 +218,19 @@ class MusicPlaylist:
 
         return self._active
 
+    @property
+    def favorites_only(self):
+        """Return whether a playlist of favourites only is active."""
+
+        return self._active and self._menu_favorites
+
+    @property
+    def vgm_track(self):
+        """Return ``(set id, member)`` of the MAME VGM the playlist plays, ``None`` without one."""
+
+        track = self._track if self._kind == KIND_VGM else None
+        return None if track is None else (track['set_id'], track['member'])
+
     def available_kinds(self):
         """Return the playable music formats in VGM, SID, SPC order."""
 
