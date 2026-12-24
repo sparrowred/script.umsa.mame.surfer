@@ -30,19 +30,19 @@ def resolve_art_path(art, roots, archive_cache=None):
     return resolve_artwork_path(art, art, roots, archive_cache)
 
 
-def machine_picture(use_set, ggdb, roots, media_folder):
+def machine_picture(use_set, ggdb, roots, pictures_dir):
     """Return the full path of the machine picture of a set.
 
     The scanned cabinet (own artwork before progettosnaps) wins; without a
     cabinet scan the fixed progettosnaps cabinet path is used, after one a
-    machine without a cabinet gets ``''``. Pinballs, slot machines and arcade
-    games get the internal pictures.
+    machine without a cabinet gets the generic picture of its type from
+    ``pictures_dir``, like pinballs, slot machines and arcade games.
     """
 
     machine = machine_set_name(use_set)
     cabinets = ggdb.art_queries.get_machine_cabinets([machine]) if machine else {}
     return get_machine_artwork_path(
-        use_set, cabinet_dir(roots), media_folder, cabinets, roots,
+        use_set, cabinet_dir(roots), pictures_dir, cabinets, roots,
         guess_cabinet=not ggdb.art_queries.has_cabinet_scan())
 
 

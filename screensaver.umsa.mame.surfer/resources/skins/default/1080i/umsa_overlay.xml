@@ -61,6 +61,16 @@
                 <texture></texture>
                 <aspectratio scalediffuse="true" align="center" aligny="center">keep</aspectratio>
             </control>
+            <control type="image" id="111">
+                <description>generic picture of a machine type instead of 105: white, coloured like the texts at 60 percent</description>
+                <posx>1778</posx>
+                <posy>988</posy>
+                <width>110</width>
+                <height>60</height>
+                <texture></texture>
+                <colordiffuse>99B59A62</colordiffuse>
+                <aspectratio scalediffuse="true" align="center" aligny="center">keep</aspectratio>
+            </control>
             <control type="grouplist">
                 <description>right-aligned row: the plate of 102 ends at x 1770</description>
                 <posx>420</posx>

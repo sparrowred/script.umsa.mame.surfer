@@ -515,7 +515,8 @@ class SoftwareDetails:
         machine to start on, ``machine_type`` (label of
         :mod:`umsa_core.machine_type`, for MAME sets also ``machine_label``
         and ``system_abbr``; ``None`` for the other lists), ``is_machine``
-        (a MAME set shown with its own cabinet), ``emulation_status`` (the set's own status) and
+        (a MAME set shown with its own cabinet), ``machine_picture`` (file name of the
+        generic picture), ``emulation_status`` (the set's own status) and
         ``system_emulation_status`` (the status of its software list's system,
         ``None`` for MAME sets; see :mod:`umsa_core.emulation_status`) and ``found``; ``all_dat``
         and ``all_art`` map set ids to DAT texts and artwork. With ``only_found``

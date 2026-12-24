@@ -18,11 +18,13 @@ import xbmcaddon
 import xbmcgui
 import xbmcvfs
 from umsa_core import ShutdownRequested
-from umsa_core.artwork import local_media_path
+from umsa_core.artwork import is_generic_machine_picture, local_media_path
+from umsa_core.machine_type import MACHINE_PICTURE
 from umsa_core.window_properties import VGM_ACTION_STOP
 from umsa_core_kodi import (
     VIDEO_PLAYLIST_ID,
     execute_jsonrpc,
+    get_core_machine_pictures,
     get_core_settings,
     is_emulator_running,
     music_active,
@@ -64,6 +66,7 @@ from .constants import (
     MODE_VIDEOS,
     OVERLAY_XML,
     PIC_MACHINE,
+    PIC_MACHINE_GENERIC,
     SAME_KEY_SECONDS,
     SAVER_XML,
     SKIN_NAME,
@@ -88,8 +91,9 @@ __all__ = [
     'INFO_DETAIL',
     'INFO_LABEL',
     'LEFT_ART',
-    'MEDIA_FOLDER',
+    'MACHINE_PICTURES',
     'PIC_MACHINE',
+    'PIC_MACHINE_GENERIC',
     'PIL',
     'Monitor',
     'Overlay',
@@ -98,12 +102,7 @@ __all__ = [
     'read_set_id',
 ]
 
-__addon__ = xbmcaddon.Addon(id='screensaver.umsa.mame.surfer')
-
-MEDIA_FOLDER = xbmcvfs.translatePath(path.join(
-    __addon__.getAddonInfo('path'), 'resources', 'skins', 'default', 'media'))
-# Shown for a machine without a picture.
-NO_MACHINE_PICTURE = path.join(MEDIA_FOLDER, 'machine.png')
+MACHINE_PICTURES = get_core_machine_pictures()
 
 _LOG_LEVELS = {
     'debug': xbmc.LOGDEBUG,
@@ -367,6 +366,13 @@ class Saver(xbmcgui.WindowXMLDialog):
         control.setHeight(height)
         control.setImage(filename, use_cache)
 
+    def show_machine_pic(self, filename, use_cache=True):
+        """Show the machine picture of the game info; the skin colours the generic ones."""
+
+        generic = is_generic_machine_picture(filename, MACHINE_PICTURES)
+        self.overlay_control(PIC_MACHINE).setImage('' if generic else filename, use_cache)
+        self.overlay_control(PIC_MACHINE_GENERIC).setImage(filename if generic else '', use_cache)
+
     def set_label_fade(self, value):
         """Fade the game info of the overlay in (``'0'``) or out (``'1'``)."""
 
@@ -534,14 +540,15 @@ class Saver(xbmcgui.WindowXMLDialog):
         """Return the path of the machine picture of ``use_set``.
 
         Scanned cabinets come first (own artwork before progettosnaps), then
-        the internal pictures for pinballs, reels and arcade. A neutral
-        internal picture when there is none or the database could not be read.
+        the generic picture of the machine type, also when the database could
+        not be read.
         """
 
         umsa = self.parent.umsa
         return _read_or(
-            '', "the machine picture", artwork_selector.machine_picture,
-            use_set, umsa.ggdb, umsa.artwork_roots, MEDIA_FOLDER) or NO_MACHINE_PICTURE
+            path.join(MACHINE_PICTURES, use_set.get('machine_picture', MACHINE_PICTURE)),
+            "the machine picture", artwork_selector.machine_picture,
+            use_set, umsa.ggdb, umsa.artwork_roots, MACHINE_PICTURES)
 
     def get_set_artwork(self, art, art_type, source_roots):
         """Return an artwork of the set of ``art``, ``''`` when none is found.

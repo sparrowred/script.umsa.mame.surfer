@@ -18,15 +18,12 @@ from .archive_cache import (
     ArchiveCache,
 )
 from .logging import log
-from .machine_type import PINBALL, SLOT_MACHINE
+from .machine_type import TUNE_PICTURE
 from .media_files import art_file_name, media_kind
 
 # Width / height of a 4:3 screen and of one turned by 90 degrees.
 HORIZONTAL_RATIO = 4 / 3
 VERTICAL_RATIO = 3 / 4
-
-# Generic machine pictures; every other type without an own picture is "arcade.png".
-_TYPE_PICTURES = {PINBALL: "pinball.png", SLOT_MACHINE: "reels.png"}
 
 _FIXED_ASPECT = re.compile(r'([1-9][0-9]*):([1-9][0-9]*)')
 
@@ -470,9 +467,12 @@ def machine_set_name(set_info: dict) -> str | None:
 
     Software list sets use their machine (``machine_name``), MAME sets with
     an own picture (``is_machine``: hardware, handhelds, TV games, …)
-    themselves; other MAME sets (arcade games) have none (``None``).
+    themselves; other MAME sets (arcade games) and the sets of the music lists
+    have none (``None``).
     """
 
+    if set_info.get("machine_picture") == TUNE_PICTURE:
+        return None
     if set_info["machine_name"] != "mame":
         return set_info["machine_name"]
     if set_info["is_machine"]:
@@ -485,7 +485,7 @@ def machine_cabinet_names(set_info: dict) -> list:
 
     The machine of :func:`machine_set_name` first, then its stand-ins
     (``machine_alternatives``: other machines of the software list, the
-    default system and the set's country first); empty for arcade games.
+    default system and the set's country first); empty without the former.
     """
 
     machine = machine_set_name(set_info)
@@ -534,19 +534,20 @@ def machine_cabinet_stands_in(
 
 
 def get_machine_artwork_path(
-    set_info: dict, cab_path: str, fallback_media_dir: str,
+    set_info: dict, cab_path: str, pictures_dir: str,
     cabinets: dict | None = None, source_roots: dict | None = None,
     guess_cabinet: bool = True,
 ) -> str:
-    """Return the path of the machine picture of a set, ``''`` for a machine without one.
+    """Return the path of the machine picture of a set.
 
     Args:
         set_info: Dict with ``machine_name``, ``name``, ``is_machine`` and
-            ``machine_type``, optionally ``machine_alternatives``.
+            ``machine_picture``, optionally ``machine_alternatives``.
         cab_path: Cabinet folder (e.g. ``/progettosnaps/cabinets/cabinets``),
             used when the artwork database has no cabinet for the machine.
-        fallback_media_dir: Folder with ``pinball.png``, ``reels.png`` and
-            ``arcade.png``.
+        pictures_dir: Folder of the generic pictures; games that are no
+            machine of their own and machines without a cabinet get the one
+            named by ``machine_picture``.
         cabinets: Optional ``{machine set name: art row}`` from
             ``ArtworkQueries.get_machine_cabinets``; the first machine of
             :func:`machine_cabinet_names` with a cabinet wins.
@@ -554,7 +555,7 @@ def get_machine_artwork_path(
         guess_cabinet: Whether a machine without a ``cabinets`` row gets the
             path in ``cab_path``. ``False`` after a cabinet scan: a missing
             file would make Kodi try the share again on every display, so
-            the result is ``''`` instead.
+            the result is the generic picture instead.
     """
 
     machine = machine_set_name(set_info)
@@ -562,8 +563,12 @@ def get_machine_artwork_path(
         scanned = scanned_machine_cabinet(set_info, cabinets, source_roots)
         if scanned:
             return scanned[0]
-        if not guess_cabinet:
-            return ''
-        return os.path.join(cab_path, machine + ".png")
-    picture = _TYPE_PICTURES.get(set_info["machine_type"], "arcade.png")
-    return os.path.join(fallback_media_dir, picture)
+        if guess_cabinet:
+            return os.path.join(cab_path, machine + ".png")
+    return os.path.join(pictures_dir, set_info["machine_picture"])
+
+
+def is_generic_machine_picture(path: str, pictures_dir: str) -> bool:
+    """Return whether ``path`` is a generic picture: white, to be coloured by the skin."""
+
+    return os.path.dirname(path) == pictures_dir

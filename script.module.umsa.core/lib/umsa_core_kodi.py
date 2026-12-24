@@ -201,6 +201,14 @@ def get_core_vgmplay_script() -> str:
     return os.path.join(addon_path, "resources", "vgmplay.lua")
 
 
+def get_core_machine_pictures() -> str:
+    """Return the folder of the generic machine pictures, without a trailing slash."""
+
+    addon = xbmcaddon.Addon(id=CORE_ADDON_ID)
+    addon_path = xbmcvfs.translatePath(addon.getAddonInfo("path"))
+    return os.path.join(addon_path, "resources", "machines")
+
+
 def get_core_settings() -> SharedSettings:
     """Return all UMSA settings (they are owned by the Core add-on).
 

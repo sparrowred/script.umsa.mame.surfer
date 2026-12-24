@@ -62,13 +62,15 @@ ARTVIEW_XML = 'umsa_artview.xml'
 # ListItem properties of the SYSTEM_WRAPLIST tiles, the skin repeats the names
 # and values: 'game' marks the tiles of software with the same name (another
 # game), 'favorite' a tile with a favourite set, 'cabinet' a tile showing the
-# cabinet of another set (parent, clone or stand-in machine)
+# cabinet of another set (parent, clone or stand-in machine) or the generic
+# picture of a machine type
 MACHINE_GAME_PROPERTY = 'game'
 MACHINE_GAME_OTHER = 'other'
 MACHINE_FAVORITE_PROPERTY = 'favorite'
 MACHINE_FAVORITE_YES = 'true'
 MACHINE_CABINET_PROPERTY = 'cabinet'
 MACHINE_CABINET_STAND_IN = 'standin'
+MACHINE_CABINET_GENERIC = 'generic'
 # ListItem properties of the SET_LIST items: emulation status of the set
 # ('good', 'imperfect', 'preliminary' or empty); the skin repeats the names and
 # builds the texture of the focus arrow from the value (arrow_<value>.png).

@@ -17,6 +17,7 @@ from umsa_core import (
     machine_cabinet_stands_in,
     resolve_artwork_path,
 )
+from umsa_core.artwork import is_generic_machine_picture
 from umsa_core.dat_parser import DRIVER_WIP, INFO_WIP_LABELS, split_info_text
 from umsa_core.game_labels import split_gamename
 from umsa_core.launch.rom_finder import NONMAME
@@ -32,6 +33,7 @@ from .constants import (
     IMAGE_LIST,
     LEFT_IMAGE_FIXED,
     LEFT_IMAGE_FIXED_BOX,
+    MACHINE_CABINET_GENERIC,
     MACHINE_CABINET_PROPERTY,
     MACHINE_CABINET_STAND_IN,
     MACHINE_FAVORITE_PROPERTY,
@@ -52,7 +54,7 @@ from .constants import (
     TEXTLIST_OTHER_CATEGORIES,
     TEXTLIST_PLAYED_TARGETS,
 )
-from .paths import SKIN_MEDIA_FOLDER
+from .paths import MACHINE_PICTURES
 from .strings import tr
 from .swl_labels import MAME_LIST, swl_label
 
@@ -156,18 +158,24 @@ def set_machine_pic(ctx, tile, use_set):
 
     Scanned cabinets (``ctx.software.machine_cabinets``) win; without a
     cabinet scan the fixed progettosnaps path (``ctx.settings.paths.cab_path``) is
-    used, after one a machine without a cabinet gets ``''`` (empty tile). A
-    cabinet of another set (parent, clone or stand-in machine) sets the
-    ``cabinet`` property, the skin shows a badge.
+    used, after one a machine without a cabinet gets the generic picture of
+    its type. The ``cabinet`` property tells the skin about a generic picture
+    (to be coloured) and the cabinet of another set (parent, clone or stand-in
+    machine, marked with a badge).
     """
 
     roots = ctx.settings.core.artwork_roots()
-    tile.setArt({'icon': get_machine_artwork_path(
-        use_set, ctx.settings.paths.cab_path, SKIN_MEDIA_FOLDER,
+    picture = get_machine_artwork_path(
+        use_set, ctx.settings.paths.cab_path, MACHINE_PICTURES,
         cabinets=ctx.software.machine_cabinets, source_roots=roots,
-        guess_cabinet=not ctx.services.ggdb.art_queries.has_cabinet_scan())})
-    stands_in = machine_cabinet_stands_in(use_set, ctx.software.machine_cabinets, roots)
-    tile.setProperty(MACHINE_CABINET_PROPERTY, MACHINE_CABINET_STAND_IN if stands_in else '')
+        guess_cabinet=not ctx.services.ggdb.art_queries.has_cabinet_scan())
+    tile.setArt({'icon': picture})
+    cabinet = ''
+    if is_generic_machine_picture(picture, MACHINE_PICTURES):
+        cabinet = MACHINE_CABINET_GENERIC
+    elif machine_cabinet_stands_in(use_set, ctx.software.machine_cabinets, roots):
+        cabinet = MACHINE_CABINET_STAND_IN
+    tile.setProperty(MACHINE_CABINET_PROPERTY, cabinet)
 
 
 def search_snaps(ctx, set_info):

@@ -29,7 +29,6 @@ from .constants import (
     MODE_NONE,
     MODE_SLIDE,
     MODE_WALL,
-    PIC_MACHINE,
     SCREEN_HEIGHT,
     SCREEN_WIDTH,
 )
@@ -493,8 +492,7 @@ class RenderSession:
                 # New content must not show up in a running fade-out.
                 saver.hide_label_now()
 
-                saver.overlay_control(PIC_MACHINE).setImage(
-                    saver.get_machine_pic(art), False)
+                saver.show_machine_pic(saver.get_machine_pic(art), use_cache=False)
 
                 render_left_picture(ctx, art, roots)
 

@@ -361,6 +361,20 @@
           <align>center</align>
           <aspectratio align="center">keep</aspectratio>
           <info>ListItem.Icon</info>
+          <visible>!String.IsEqual(ListItem.Property(cabinet),generic)</visible>
+        </control>
+        <!-- the generic picture of a machine type: white, coloured here in a
+             darker green than the texts, the tiles lie on white (2405) -->
+        <control type="image">
+          <posx>13</posx>
+          <posy>12</posy>
+          <width>154</width>
+          <height>112</height>
+          <align>center</align>
+          <aspectratio align="center">keep</aspectratio>
+          <info>ListItem.Icon</info>
+          <colordiffuse>FF3F7A38</colordiffuse>
+          <visible>String.IsEqual(ListItem.Property(cabinet),generic)</visible>
         </control>
         <!-- another game with the same name: grey veil over the artwork
              (the artwork covers a background) -->
@@ -404,6 +418,20 @@
           <align>center</align>
           <aspectratio align="center">keep</aspectratio>
           <info>ListItem.Icon</info>
+          <visible>!String.IsEqual(ListItem.Property(cabinet),generic)</visible>
+        </control>
+        <!-- the generic picture of a machine type: white, coloured here in a
+             darker green than the texts, the tiles lie on white (2405) -->
+        <control type="image">
+          <posx>13</posx>
+          <posy>12</posy>
+          <width>154</width>
+          <height>112</height>
+          <align>center</align>
+          <aspectratio align="center">keep</aspectratio>
+          <info>ListItem.Icon</info>
+          <colordiffuse>FF3F7A38</colordiffuse>
+          <visible>String.IsEqual(ListItem.Property(cabinet),generic)</visible>
         </control>
         <!-- another game with the same name: grey veil over the artwork
              (the artwork covers a background) -->

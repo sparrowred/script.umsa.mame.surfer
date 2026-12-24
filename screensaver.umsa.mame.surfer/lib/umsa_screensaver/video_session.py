@@ -13,7 +13,7 @@ from umsa_core import ShutdownRequested
 
 from . import left_art
 from . import strings as S
-from .constants import INFO_DETAIL, INFO_LABEL, MODE_NONE, MODE_VIDEOS, PIC_MACHINE
+from .constants import INFO_DETAIL, INFO_LABEL, MODE_NONE, MODE_VIDEOS
 from .strings import tr
 
 # Milliseconds.
@@ -117,7 +117,7 @@ class VideoLabels:
             tag = self.player.getVideoInfoTag()
             saver.overlay_control(INFO_LABEL).setLabel(tag.getTitle())
             saver.overlay_control(INFO_DETAIL).setLabel(' / '.join(tag.getGenres()))
-            saver.overlay_control(PIC_MACHINE).setImage(tag.getTrailer())
+            saver.show_machine_pic(tag.getTrailer())
             directors = tag.getDirectors()
             saver.show_left_art(directors[0] if directors else '', left_art.ARTWORK)
         except RuntimeError:

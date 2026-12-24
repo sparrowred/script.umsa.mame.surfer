@@ -39,6 +39,8 @@ ACTION_NOOP = 999
 INFO_LABEL = 102
 INFO_DETAIL = 108
 PIC_MACHINE = 105
+# The generic pictures lie in a control of their own, which colours them.
+PIC_MACHINE_GENERIC = 111
 LEFT_ART = 104
 
 # Control ids of umsa_saver.xml

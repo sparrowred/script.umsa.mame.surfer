@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+from .music_lists import MUSIC_LISTS
+
 ARCADE = 'Arcade'
 BOARD_GAME = 'Board Game'
 ELECTROMECHANICAL = 'Electromechanical'
@@ -39,6 +41,37 @@ _COLLECTIVE_GROUPS = ('Electromechanical', 'Misc.', 'Music Player', 'Musical Ins
                       'Musical Instrument Accessory', 'Player', 'System', 'Utilities')
 _VAGUE_SUBCATEGORIES = ('', 'Instruments', 'Misc.', 'Unknown')
 
+# Generic pictures, files in resources/machines of the Core add-on.
+# A computer, also for a machine of unknown type.
+MACHINE_PICTURE = 'machine.png'
+# The sets of the music lists: tunes, not something that runs on their machine.
+TUNE_PICTURE = 'tune.png'
+_BOARD_GAME_PICTURE = 'chess.png'
+_DEVICE_PICTURE = 'device.png'
+_GAME_PICTURES = {
+    ARCADE: 'arcade.png',
+    ELECTROMECHANICAL: 'electromechanical.png',
+    GAMBLING: 'gambling.png',
+    GAME_CONSOLE: 'console.png',
+    HANDHELD: 'handheld.png',
+    MEDAL_GAME: 'medal.png',
+    PINBALL: 'pinball.png',
+    REDEMPTION_GAME: 'medal.png',
+    SLOT_MACHINE: 'reels.png',
+    TV_GAME: 'tvgame.png',
+    WATCH: 'handheld.png',
+}
+# By category group; every other group is a device.
+_HARDWARE_PICTURES = {
+    'Computer': MACHINE_PICTURE,
+    GAME_CONSOLE: 'console.png',
+    'Game Console/Computer': 'console.png',
+    HANDHELD: 'handheld.png',
+    'Music Player': 'music.png',
+    'Musical Instrument': 'music.png',
+    'Musical Instrument Accessory': 'music.png',
+}
+
 
 class MachineType(NamedTuple):
     """Type of a MAME set.
@@ -46,11 +79,13 @@ class MachineType(NamedTuple):
     Attributes:
         label: Short English name (``Handheld``, ``Drum Machine``).
         own_picture: Whether the cabinet picture of the set shows the machine;
-            ``False`` for the types with a generic picture.
+            ``False`` for the types always shown with the generic picture.
+        picture: File name of the generic picture of the type.
     """
 
     label: str
     own_picture: bool
+    picture: str
 
 
 def machine_type(category: str | None, is_hardware) -> MachineType:
@@ -63,11 +98,12 @@ def machine_type(category: str | None, is_hardware) -> MachineType:
     subcategory = rest.partition(_SEPARATOR)[0]
     if is_hardware:
         collective = group in _COLLECTIVE_GROUPS and subcategory not in _VAGUE_SUBCATEGORIES
-        return MachineType(subcategory if collective else group, True)
+        return MachineType(subcategory if collective else group, True,
+                           _HARDWARE_PICTURES.get(group, _DEVICE_PICTURE))
     if group == BOARD_GAME and subcategory.endswith((' Machine', ' Console')):
-        return MachineType(subcategory, True)
+        return MachineType(subcategory, True, _BOARD_GAME_PICTURE)
     label = _game_label(group, subcategory)
-    return MachineType(label, label in _DEVICE_GAMES)
+    return MachineType(label, label in _DEVICE_GAMES, _GAME_PICTURES[label])
 
 
 def _game_label(group: str, subcategory: str) -> str:
@@ -93,7 +129,10 @@ def machine_type_of_row(row) -> MachineType:
 
 
 def machine_type_fields(row, swl_name: str, system_abbr: str | None) -> dict:
-    """Return ``machine_type``, ``is_machine`` and ``system_abbr`` of a set dict.
+    """Return the machine type fields of a set dict.
+
+    ``machine_type``, ``is_machine``, ``machine_picture`` (file name of the
+    generic picture) and ``system_abbr``.
 
     ``system_abbr`` is the abbreviation of the software list ``swl_name``;
     a MAME set shows its type instead. ``is_machine`` is ``True`` for a MAME
@@ -102,7 +141,9 @@ def machine_type_fields(row, swl_name: str, system_abbr: str | None) -> dict:
     """
 
     if swl_name != 'mame':
-        return {'machine_type': None, 'is_machine': False, 'system_abbr': system_abbr}
+        picture = TUNE_PICTURE if swl_name in MUSIC_LISTS else MACHINE_PICTURE
+        return {'machine_type': None, 'is_machine': False,
+                'machine_picture': picture, 'system_abbr': system_abbr}
     mame_type = machine_type_of_row(row)
     return {'machine_type': mame_type.label, 'is_machine': mame_type.own_picture,
-            'system_abbr': mame_type.label}
+            'machine_picture': mame_type.picture, 'system_abbr': mame_type.label}
