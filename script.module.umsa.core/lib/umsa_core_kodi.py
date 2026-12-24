@@ -18,6 +18,7 @@ import xbmcvfs
 from umsa_core import CoreDataPaths, SharedSettings, ShutdownRequested, log
 from umsa_core.abort import Wait
 from umsa_core.archive_cache import ArchiveCache
+from umsa_core.artwork import kodi_zip_url
 from umsa_core.music.controller import (
     NOTICE_EMULATOR_RUNNING,
     NOTICE_FAVORITE_CHANGED,
@@ -253,6 +254,23 @@ def publish_through_kodi(part: str, target: str) -> None:
     # existing file can fail on Windows: os.replace overwrites.
     if not xbmcvfs.rename(part, target):
         os.replace(part, target)
+
+
+def refresh_zip_listing(archive: str) -> None:
+    """Make Kodi read the member list of the replaced ZIP file ``archive`` again.
+
+    Without it every ``zip://`` member of the new file fails to open until
+    Kodi restarts.
+
+    Raises:
+        OSError: ``archive`` cannot be examined.
+    """
+
+    # Kodi opens a member at the offset it read first and compares the mtime
+    # of the archive only while it lists a folder. The listing of a zip folder
+    # is cached for good, so only a folder it has not listed yet gets there;
+    # the folder need not exist.
+    xbmcvfs.listdir(kodi_zip_url(archive, f"{os.stat(archive).st_mtime_ns}/"))
 
 
 def kodi_major_version() -> int:

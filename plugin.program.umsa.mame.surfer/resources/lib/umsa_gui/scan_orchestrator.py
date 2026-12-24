@@ -15,6 +15,7 @@ from umsa_core.default_filter import new_filter_entries
 from umsa_core.library import open_library
 from umsa_core.scan.progress import run_scan_with_progress
 from umsa_core.umsa_db_download import download_and_update_umsa_db
+from umsa_core_kodi import refresh_zip_listing
 
 from . import error_notify, filter_ui
 from . import strings as S
@@ -159,7 +160,7 @@ def _report_result(ctx, what, title, result):
             dialog, S.SCAN_WITH_ERRORS, title, errors, reason_id=S.REASON_SCAN_INCOMPLETE)
 
 
-def _update_cabinets(ctx, data_dir, progress_dialog, progress):
+def _update_cabinets(ctx, core_data_paths, progress_dialog, progress):
     """Fetch the cabinet pack if the server has another one.
 
     The new umsa.db is already open: a cancel or a failure here only keeps
@@ -168,7 +169,8 @@ def _update_cabinets(ctx, data_dir, progress_dialog, progress):
 
     progress_dialog.update(0, tr(S.CABINETS_DOWNLOADING))
     try:
-        update_cabinet_pack(data_dir, progress)
+        if update_cabinet_pack(core_data_paths.data_dir, progress):
+            refresh_zip_listing(str(core_data_paths.cabinet_pack))
     except _DownloadCancelled:
         xbmc.log("UMSA gui: update: cabinet pack download cancelled", xbmc.LOGINFO)
         ctx.services.dialog.notification(
@@ -256,7 +258,7 @@ def update(ctx, what, core_data_paths):
             _db_open_failed(ctx, progress_dialog, error)
             return False
 
-        _update_cabinets(ctx, core_data_paths.data_dir, progress_dialog, progress)
+        _update_cabinets(ctx, core_data_paths, progress_dialog, progress)
         progress_dialog.close()
         _show_new_filter_entries(ctx, before)
         return True
