@@ -11,12 +11,14 @@
      Every part stands 24 px from the edges of the screen (MARGIN of left_art.py),
      so that the artwork stays free; the zoom of Kodi's video calibration is the
      remedy for a TV that cuts the edges. The game info is 76 high: 42 (name) and
-     34 (maker), with the machine picture beside it. The two pictures get a frame
+     34 (maker), with the machine picture beside it. The left artwork gets a frame
      of the same plate: a bordertexture follows the size of the picture and is
-     missing without one. Text and machine picture touch at x 1786, where their
-     plates have straight corners (screensaver-rounded-left.png, mirrored for the
-     picture). The plates are 80 percent black: the text colour keeps a contrast
-     of 4.5:1 even on a white picture. The music line is 70 percent black. -->
+     missing without one. The machine picture lies centered in a plate of a fixed
+     size, always as high as the two texts. Text and machine plate touch at x 1770,
+     where they have straight corners (screensaver-rounded-left.png, mirrored for
+     the machine). The plates are 80 percent black: the text colour keeps a
+     contrast of 4.5:1 even on a white picture. The music line is 70 percent
+     black. -->
 <window>
     <!-- above umsa_saver.xml (zorder 1) -->
     <zorder>2</zorder>
@@ -41,20 +43,27 @@
                 <bordertexture border="10" colordiffuse="CC000000">screensaver-rounded.png</bordertexture>
                 <bordersize>8</bordersize>
             </control>
-            <control type="image" id="105">
-                <description>machine, starts at the end of the texts; position and size include the frame</description>
-                <posx>1786</posx>
+            <control type="image" id="110">
+                <description>plate of the machine picture, starts at the end of the texts; its size does not depend on the picture</description>
+                <posx>1770</posx>
                 <posy>980</posy>
-                <width>110</width>
+                <width>126</width>
                 <height>76</height>
+                <texture border="10" colordiffuse="CC000000" flipx="true">screensaver-rounded-left.png</texture>
+                <aspectratio>stretch</aspectratio>
+            </control>
+            <control type="image" id="105">
+                <description>machine, centered 8 px inside its plate</description>
+                <posx>1778</posx>
+                <posy>988</posy>
+                <width>110</width>
+                <height>60</height>
                 <texture></texture>
-                <aspectratio scalediffuse="true" align="left" aligny="center">keep</aspectratio>
-                <bordertexture border="10" colordiffuse="CC000000" flipx="true">screensaver-rounded-left.png</bordertexture>
-                <bordersize>8</bordersize>
+                <aspectratio scalediffuse="true" align="center" aligny="center">keep</aspectratio>
             </control>
             <control type="grouplist">
-                <description>right-aligned row: the plate of 102 ends at x 1786</description>
-                <posx>436</posx>
+                <description>right-aligned row: the plate of 102 ends at x 1770</description>
+                <posx>420</posx>
                 <posy>980</posy>
                 <width>1350</width>
                 <height>42</height>
@@ -77,8 +86,8 @@
                 </control>
             </control>
             <control type="grouplist">
-                <description>right-aligned row: the plate of 108 ends at x 1786</description>
-                <posx>436</posx>
+                <description>right-aligned row: the plate of 108 ends at x 1770</description>
+                <posx>420</posx>
                 <posy>1022</posy>
                 <width>1350</width>
                 <height>34</height>

@@ -102,6 +102,8 @@ __addon__ = xbmcaddon.Addon(id='screensaver.umsa.mame.surfer')
 
 MEDIA_FOLDER = xbmcvfs.translatePath(path.join(
     __addon__.getAddonInfo('path'), 'resources', 'skins', 'default', 'media'))
+# Shown for a machine without a picture.
+NO_MACHINE_PICTURE = path.join(MEDIA_FOLDER, 'machine.png')
 
 _LOG_LEVELS = {
     'debug': xbmc.LOGDEBUG,
@@ -532,14 +534,14 @@ class Saver(xbmcgui.WindowXMLDialog):
         """Return the path of the machine picture of ``use_set``.
 
         Scanned cabinets come first (own artwork before progettosnaps), then
-        the internal pictures for pinballs, reels and arcade. ``''`` when
-        there is none or the database could not be read.
+        the internal pictures for pinballs, reels and arcade. A neutral
+        internal picture when there is none or the database could not be read.
         """
 
         umsa = self.parent.umsa
         return _read_or(
             '', "the machine picture", artwork_selector.machine_picture,
-            use_set, umsa.ggdb, umsa.artwork_roots, MEDIA_FOLDER)
+            use_set, umsa.ggdb, umsa.artwork_roots, MEDIA_FOLDER) or NO_MACHINE_PICTURE
 
     def get_set_artwork(self, art, art_type, source_roots):
         """Return an artwork of the set of ``art``, ``''`` when none is found.
