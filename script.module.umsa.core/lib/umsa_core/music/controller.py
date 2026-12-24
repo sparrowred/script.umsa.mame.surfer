@@ -51,7 +51,9 @@ from umsa_core.window_properties import (
     MUSIC_COMMAND_PLAY_TUNES,
     MUSIC_COMMAND_PLAY_VGM,
     MUSIC_COMMAND_PLAY_VGM_ALBUM,
+    MUSIC_COMMAND_RESUME,
     MUSIC_COMMAND_STOP_ALL,
+    MUSIC_COMMAND_SUSPEND,
     MUSIC_COMMAND_TOGGLE_FAVORITE,
     MUSIC_EVENT_FAVORITE_CHANGED,
     VGM_ACTION_FAVORITE,
@@ -262,6 +264,10 @@ class MusicController:
         self._lock = threading.Lock()
         self._tunes_token = 0
         self._album: _VgmAlbum | None = None
+        # (token, request) of the track list tunes the session got last
+        self._tunes: tuple[int, dict] | None = None
+        # (token, action) of the suspended music; any other start or stop changes the token
+        self._suspended: tuple[int, Callable[[], bool]] | None = None
         self.settings = MusicSettings()
         self._take_settings(settings)
         self._find_vgm_archive = find_vgm_archive or self._vgm_archive
@@ -281,6 +287,8 @@ class MusicController:
             MUSIC_COMMAND_PLAY_VGM_ALBUM: self._play_vgm_album,
             MUSIC_COMMAND_STOP_ALL: self._stop_all,
             VGM_ACTION_STOP: self._stop_all,
+            MUSIC_COMMAND_SUSPEND: self._suspend,
+            MUSIC_COMMAND_RESUME: self._resume,
             VGM_ACTION_NEXT: self._next,
             VGM_ACTION_FAVORITE: self._favorite,
             VGM_ACTION_VOLUME_UP: lambda data: self._volume(VGM_ACTION_VOLUME_UP),
@@ -460,7 +468,7 @@ class MusicController:
         track = int(data.get('track', 1))
         token = self._replace_music(stop_session=True)
         with self._lock:
-            self._album = _VgmAlbum(token, name, str(data.get('gamename', '')))
+            self._album = _VgmAlbum(token, name, str(data.get('gamename', '')), track - 1)
         self._spawn(self._play_album_track, token, track)
         return True
 
@@ -624,6 +632,7 @@ class MusicController:
             return
         if not self._token_current(token):
             return
+        self._tunes = (token, {**request, 'tune': tune, 'member': ''})
         try:
             self._session.start(collection, tune, self.settings.vgm_max_duration,
                                 self._show_info, self._hide_info, single=not request['album'])
@@ -681,6 +690,63 @@ class MusicController:
             self._vgm.stop_vgm(timeout=0)
         self._hide_info()
         return True
+
+    def _suspend(self, data):
+        """``suspend {kodi_player?}``: end the music before an emulator, ``resume`` goes on with the next title.
+
+        A title that plays in Kodi's own player is left alone, the caller
+        pauses it; with ``kodi_player`` it ends too. A single tune has no next
+        title and an intro never goes on. Never waits.
+        """
+
+        session = self._session
+        # a title that is not heard yet cannot be paused and would start into the game
+        if (session.active and not session.process_active and session.current is not None
+                and not data.get('kodi_player')):
+            return False
+        if self._suspended is not None and not self._state('').active:
+            # a second launch while the first one's music still waits
+            return self._token_current(self._suspended[0])
+        go_on = self._next_after_suspend()
+        self._stop_all(data)
+        self._suspended = None if go_on is None else (self._tunes_token, go_on)
+        return True
+
+    def _next_after_suspend(self):
+        """Return the action that goes on with the music that plays, ``None`` when nothing follows.
+
+        A playlist is suspended here already, an album is only read.
+        """
+
+        kept = self._playlist.suspend()
+        if kept is not None:
+            return partial(self._playlist.resume, kept)
+        album = self._album
+        if album is not None and self._album_current():
+            return partial(self._play_vgm_album, {
+                'name': album.name, 'gamename': album.gamename, 'track': album.track + 1})
+        if self._tunes is None or not self._session.active:
+            return None
+        token, request = self._tunes
+        if not request['album'] or not self._token_current(token):
+            return None
+        current = self._session.current
+        if current is None:
+            # started, but not heard yet
+            return partial(self._play_tunes, request)
+        collection, tune = current
+        if tune >= collection.songs:
+            return None
+        return partial(self._play_tunes, {**request, 'tune': tune + 1})
+
+    def _resume(self, data):
+        """``resume``: go on after ``suspend``; nothing when music was started or stopped since."""
+
+        suspended, self._suspended = self._suspended, None
+        if suspended is None or not self._token_current(suspended[0]):
+            log("UMSA music: nothing to resume", level='debug')
+            return False
+        return suspended[1]()
 
     def _next(self, data):
         """``next``: the next title of the playlist, else the next tune or the end of a MAME VGM.

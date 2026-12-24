@@ -241,17 +241,10 @@ class MusicPlaylist:
             return False
         in_session = self._vgm_addon()
         with self._lock:
-            self._generation += 1
-            generation = self._generation
-            self._play_failures = 0
-            self._active = True
-            self._clear_playlist_locked()
+            generation = self._activate_locked()
             self._menu_kinds = selected
             self._menu_jingles = bool(include_jingles)
             self._menu_favorites = bool(favorites_only)
-            self._kind = None
-            self._track = None
-            self._starting = False
             self._sources = {}
             self._vgm_in_session = in_session
             self._vgm_state = VgmPickState()
@@ -302,6 +295,37 @@ class MusicPlaylist:
         if vgm.playvgm:
             vgm.stop_vgm(timeout=0)
         self._hide_info()
+
+    def suspend(self):
+        """Stop like :meth:`stop`; return what :meth:`resume` needs to go on, ``None`` when none runs."""
+
+        with self._lock:
+            kept = (self._menu_kinds, tuple(self._menu_queue), self._menu_batch_size,
+                    self._menu_last, self._prefetched) if self._active else None
+        self.stop()
+        return kept
+
+    def resume(self, kept):
+        """Go on with the next title of the playlist :meth:`suspend` returned.
+
+        Only valid until another playlist starts: formats, favourites and
+        filter are still those of the suspended one. Returns ``False`` when
+        something plays already.
+        """
+
+        if self.busy():
+            return False
+        kinds, queue, batch_size, last, prefetched = kept
+        with self._lock:
+            generation = self._activate_locked()
+            self._menu_kinds = kinds
+            self._menu_queue.extend(queue)
+            self._menu_batch_size = batch_size
+            self._menu_last = last
+            self._prefetched = prefetched
+        self._notice(NOTICE_STARTING)
+        self._spawn(self._begin_playlist, generation)
+        return True
 
     def next(self):
         """End the title that plays; the playlist goes on with the next one."""
@@ -359,15 +383,29 @@ class MusicPlaylist:
 
         return bool(self._vgm.playvgm or self._active or self._session().active)
 
+    def _activate_locked(self):
+        """Mark a playlist without titles as running; return its generation (the caller holds ``_lock``)."""
+
+        self._generation += 1
+        self._play_failures = 0
+        self._active = True
+        self._clear_playlist_locked()
+        self._kind = None
+        self._track = None
+        self._starting = False
+        return self._generation
+
     def _begin_playlist(self, generation):
-        """Thread: fill and start the shuffled playlist of the main menu."""
+        """Thread: start the shuffled playlist of the main menu; an empty one is filled first."""
 
         try:
             # picking a MAME VGM track reads a zip directory: start with one title per format
             with self._lock:
                 mame_vgm = KIND_VGM in (self._menu_kinds or ()) and not self._vgm_in_session
-            limit = 1 if mame_vgm else BATCH_SIZE
-            self._schedule_playlist_refill(generation, background=False, limit=limit)
+                empty = not self._menu_queue and self._prefetched is None
+            if empty:
+                limit = 1 if mame_vgm else BATCH_SIZE
+                self._schedule_playlist_refill(generation, background=False, limit=limit)
             if self._current(generation):
                 self._advance_playlist(generation)
         except Exception as error:  # noqa: BLE001 - picker thread reports failure

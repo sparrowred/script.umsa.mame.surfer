@@ -25,10 +25,6 @@ from umsa_gui.strings import tr
 # a shorter run is not counted as played (status.db play time and count)
 PLAYTIME_MIN_SECONDS = 60
 
-# the music service ends the music in the background; the launch waits this long for it
-MUSIC_STOP_WAIT_MS = 5000
-MUSIC_STOP_POLL_MS = 100
-
 
 @dataclass
 class LaunchCtx:
@@ -40,8 +36,9 @@ class LaunchCtx:
         detached: Set when Kodi shut down while the emulator ran; it keeps running.
         keep_video: A video that played before UMSA started is paused, not stopped.
         media_paused: Tells whether the media in Kodi's player are paused.
-        stop_music: Asks the music service to stop all music; never waits.
-        music_busy: Tells whether the music service still plays or ends music.
+        suspend_music: Ends the music of the service right before the run and
+            waits for it; music in Kodi's player is paused with the other media.
+        resume_music: Goes on with the next title after the run or a failed start.
         refresh_played: Reads the play status of the set again and redraws
             the text list after a recorded run.
         offer_default: Called once after a finished run with the emulator, the
@@ -65,8 +62,8 @@ class LaunchCtx:
     keep_video: bool = False
 
     stop_screensaver: Callable[[], None] = lambda: None
-    stop_music: Callable[[], Any] = lambda: None
-    music_busy: Callable[[], bool] = lambda: False
+    suspend_music: Callable[[], Any] = lambda: None
+    resume_music: Callable[[], Any] = lambda: None
     media_paused: Callable[[], bool] = lambda: False
     set_emulator_running: Callable[[bool], None] = lambda flag: None
     search_snaps: Callable[[dict], Any] = lambda actset: []
@@ -280,32 +277,26 @@ def _end_without_rom(ctx: LaunchCtx, launch_id, emu_infos) -> None:
         reason_id=S.RUN_ROM_NOT_FOUND)
 
 
-def _stop_music(ctx: LaunchCtx) -> None:
-    """Stop the music before a launch and wait until the service has ended it.
-
-    Waits at most ``MUSIC_STOP_WAIT_MS`` through ``ctx.wait`` (abort-aware); a
-    timeout or a failing command is logged and the launch goes on.
-    """
+def _suspend_music(ctx: LaunchCtx) -> None:
+    """End the music of the service before the run; a failure is logged and the launch goes on."""
 
     try:
-        was_busy = ctx.music_busy()
-        ctx.stop_music()
-        waited = 0
-        while was_busy and ctx.music_busy():
-            if waited >= MUSIC_STOP_WAIT_MS:
-                log('UMSA gui: the music did not end before the emulator launch',
-                    level='warning')
-                return
-            if ctx.wait(MUSIC_STOP_POLL_MS):
-                return
-            waited += MUSIC_STOP_POLL_MS
+        ctx.suspend_music()
     except Exception as error:  # noqa: BLE001 - Kodi call; the launch goes on, logged
         log(f'UMSA gui: could not stop the music before emulator launch: {error}',
             level='warning')
 
 
+def _resume_music(ctx: LaunchCtx) -> None:
+    try:
+        ctx.resume_music()
+    except Exception as error:  # noqa: BLE001 - Kodi call; must not hide the run result, logged
+        log(f'UMSA gui: could not resume the music after emulator run: {error}',
+            level='warning')
+
+
 def _pause_media(ctx: LaunchCtx) -> bool:
-    """Stop a video of UMSA or pause the other media before the run.
+    """Stop a video of UMSA or pause the other media (also UMSA music in Kodi's player) before the run.
 
     ``pause()`` toggles, so media the user has paused are left alone.
 
@@ -360,8 +351,6 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
 
     emu_infos = ctx.emu_infos or {}
     launch_id = uuid4().hex[:8]
-
-    _stop_music(ctx)
 
     try:
         ctx.emu_dialog.create(
@@ -465,6 +454,7 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             and not _choose_extracted_file(ctx, exe, launch_id, emu_infos)):
         return
 
+    _suspend_music(ctx)
     media_paused = _pause_media(ctx)
 
     try:
@@ -517,8 +507,10 @@ def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - 
             _close_emu_dialog(ctx, 'shutdown')
     finally:
         ctx.set_emulator_running(False)
-        if media_paused and not ctx.detached:
-            _resume_media(ctx)
+        if not ctx.detached:
+            if media_paused:
+                _resume_media(ctx)
+            _resume_music(ctx)
     if ctx.detached:
         ctx.on_shutdown()
         return

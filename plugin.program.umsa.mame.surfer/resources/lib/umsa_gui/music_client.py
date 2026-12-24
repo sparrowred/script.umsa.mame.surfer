@@ -7,12 +7,15 @@ the shared window. Nothing is played in the frontend.
 
 from __future__ import annotations
 
+from umsa_core.logging import log
 from umsa_core.music.availability import any_kind_playable as core_any_kind_playable
 from umsa_core.window_properties import (
     MUSIC_COMMAND_PLAY_TUNES,
     MUSIC_COMMAND_PLAY_VGM,
     MUSIC_COMMAND_PLAY_VGM_ALBUM,
+    MUSIC_COMMAND_RESUME,
     MUSIC_COMMAND_STOP_ALL,
+    MUSIC_COMMAND_SUSPEND,
     MUSIC_COMMAND_TOGGLE_FAVORITE,
     VGM_ACTION_FAVORITE,
     VGM_ACTION_NEXT,
@@ -29,6 +32,10 @@ from umsa_core_kodi import (
 )
 
 from . import optional_plugins
+
+# the service ends the music in the background; an emulator start waits this long for it
+SUSPEND_WAIT_MS = 5000
+SUSPEND_POLL_MS = 100
 
 
 def any_kind_playable(settings):
@@ -82,6 +89,44 @@ def stop_all():
     """Stop every music; the service does not wait."""
 
     return send_music_command(MUSIC_COMMAND_STOP_ALL)
+
+
+def suspend(wait, kodi_player=False, paused=lambda: False):
+    """End the music for an emulator until :func:`resume` and wait until the service has ended it.
+
+    Waits at most ``SUSPEND_WAIT_MS``; after a timeout (logged) or a shutdown
+    the caller goes on.
+
+    Args:
+        wait: Abort-aware wait (``umsa_core.abort.Wait``).
+        kodi_player: Also end music in Kodi's own player, which RetroPlayer
+            needs; else that music plays on and the caller pauses it.
+        paused: Tells whether Kodi's player is paused. Music the user paused
+            there ends for good.
+    """
+
+    def plays():
+        return busy() and (kodi_player or not in_kodi_player())
+
+    was_playing = plays()
+    if kodi_player and in_kodi_player() and paused():
+        stop_all()
+    else:
+        send_music_command(MUSIC_COMMAND_SUSPEND, {'kodi_player': bool(kodi_player)})
+    waited = 0
+    while was_playing and plays():
+        if waited >= SUSPEND_WAIT_MS:
+            log('UMSA gui: the music did not end before the emulator launch', level='warning')
+            return
+        if wait(SUSPEND_POLL_MS):
+            return
+        waited += SUSPEND_POLL_MS
+
+
+def resume():
+    """Go on with the next title of the music :func:`suspend` ended, if any."""
+
+    return send_music_command(MUSIC_COMMAND_RESUME)
 
 
 def next_title():

@@ -44,6 +44,9 @@ class RetroplayerCtx:
     Attributes:
         rom_cache: The ``rom_cache`` setting; ``cache_layout`` holds the cache folders.
         wait: Abort-aware wait (``umsa_core.abort.Wait``); None means Core's default.
+        suspend_music: Ends the music of the service right before the start and
+            waits for it, also music in Kodi's player.
+        resume_music: Goes on with the music when the start failed.
         exit: Closes the add-on when Kodi shuts down during the start.
         game_client: Kodi game add-on id (libretro core) to start with; empty
             lets Kodi ask.
@@ -66,6 +69,8 @@ class RetroplayerCtx:
     game_client: str = ''
 
     stop_screensaver: Callable[[], None] = lambda: None
+    suspend_music: Callable[[], Any] = lambda: None
+    resume_music: Callable[[], Any] = lambda: None
     exit: Callable[[], None] = lambda: None
     on_started: Callable[[dict, str], None] = lambda emu_infos, playfile: None
     offer_rom_download: Callable[[Any], bool] = lambda machine: False
@@ -287,6 +292,7 @@ def run_retroplayer(ctx):
                 xbmc.log(f"UMSA gui: retroplayer: game client {ctx.game_client!r} is "
                          f"not installed or disabled, Kodi asks for a core",
                          xbmc.LOGWARNING)
+        ctx.suspend_music()
         if ctx.player.isPlaying():
             ctx.player.stop()
             xbmc.sleep(500)
@@ -295,6 +301,7 @@ def run_retroplayer(ctx):
         xbmc.log(f"UMSA gui: retroplayer: could not start {playfile!r}: {error}\n"
                  f"{traceback.format_exc()}", xbmc.LOGERROR)
         _fail(ctx, error=error)
+        ctx.resume_music()
         return
     # The window stays open: Kodi opens the game window over it and returns to
     # it when the game ends.

@@ -355,7 +355,7 @@ class UMSA(xbmcgui.WindowXML):
                  f"browser {browser_available()}")
 
     def _after_retroplayer_game(self):
-        """Record the play time and ask for the default emulator once a RetroPlayer game has ended.
+        """Finish a RetroPlayer game that has ended: music, play time, question for the default emulator.
 
         Kodi opens the game window over this one and runs ``onInit`` again
         when the game ends; while the player still plays nothing happens.
@@ -370,6 +370,7 @@ class UMSA(xbmcgui.WindowXML):
         if not watch.armed or self.services.player.isPlaying():
             return False
         emu_infos, seconds = watch.take()
+        music_client.resume()
         recorded = False
         if seconds > PLAYTIME_MIN_SECONDS:
             try:
@@ -729,8 +730,8 @@ class UMSA(xbmcgui.WindowXML):
     def run_emulator(self, emu_infos):
         """Prepare commandline options for emulator and start emulator."""
 
+        media_paused = functools.partial(xbmc.getCondVisibility, 'Player.Paused')
         if emu_infos.get('exe') == 'kodi':
-            music_client.stop_all()
             rp_ctx = RetroplayerCtx(
                 actset=self.software.actset,
                 emulation=self.services.emulation,
@@ -743,6 +744,10 @@ class UMSA(xbmcgui.WindowXML):
                 wait=self.services.abort_wait,
                 game_client=emu_infos.get('game_client', ''),
                 stop_screensaver=screensaver_vgm.stop_screensaver,
+                suspend_music=functools.partial(
+                    music_client.suspend, self.services.abort_wait, kodi_player=True,
+                    paused=media_paused),
+                resume_music=music_client.resume,
                 exit=self.exit,
                 on_started=self.retroplayer_watch.arm,
                 offer_rom_download=functools.partial(
@@ -763,9 +768,9 @@ class UMSA(xbmcgui.WindowXML):
             emulation_start=self.settings.core.emulation_start,
             keep_video=bool(self.software.already_playing),
             stop_screensaver=screensaver_vgm.stop_screensaver,
-            stop_music=music_client.stop_all,
-            music_busy=music_client.busy,
-            media_paused=functools.partial(xbmc.getCondVisibility, 'Player.Paused'),
+            suspend_music=functools.partial(music_client.suspend, self.services.abort_wait),
+            resume_music=music_client.resume,
+            media_paused=media_paused,
             set_emulator_running=set_emulator_running,
             search_snaps=functools.partial(
                 artwork_presenter.search_snaps, self.ctx.artwork_presenter),
