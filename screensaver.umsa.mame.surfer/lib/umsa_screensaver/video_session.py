@@ -3,7 +3,8 @@
 One loop drives the video mode inside ``Saver.onInit`` and is the only place
 that waits (``kodi.sleep``): Kodi delivers the player callbacks and actions
 there. The callbacks only queue events; the loop takes them, feeds the
-playlist, fades the labels and checks Kodi's abort request on every pass.
+playlist, starts it anew when Kodi dropped it, fades the labels and checks
+Kodi's abort request on every pass.
 """
 
 from time import monotonic
@@ -21,7 +22,21 @@ WAIT_POLL_INTERVAL = 250
 # Seconds the label fading waits for the duration of a video.
 VIDEO_STARTUP_TIMEOUT = 15.0
 
+# Videos that wait behind the playing one.
+WAITING_VIDEOS = 3
+
+# Seconds until a search that found no playable video is repeated.
+SEARCH_PAUSE = 5.0
+
+# Seconds without a playing video after which the loop starts the next one.
+SILENCE_LIMIT = 2.0
+
+# Restarts in a row without a picture after which the video mode is given up.
+MAX_RESTARTS = 5
+
 EVENT_STARTED = 'started'
+# The stream of the started video is open, Kodi shows it.
+EVENT_SHOWN = 'shown'
 EVENT_ENDED = 'ended'
 
 
@@ -147,27 +162,31 @@ class VideoSession:
         self.saver = saver
         self.kodi = kodi
         self.next_mode = None
+        self._clock = clock
+        self._search_at = 0.0
+        self._silent_since = None
+        self._restarts = 0
         self._labels = VideoLabels(saver, saver.parent.player, kodi, clock)
 
     def _start(self):
-        """Queue two videos and start the playback.
+        """Queue a video and start the playback; the loop fetches the following ones.
 
         Returns ``False`` when no video was available at all.
+
+        Raises:
+            ShutdownRequested: Kodi asked the script to end; nothing was started.
         """
 
         saver = self.saver
-        # A video mode entered by the timed mode switch must not replay old videos.
-        saver.playlist.clear()
-        saver._video_playlist_urls = []
-        queued = 0
-        while queued < 2 and self._queue_video():
-            queued += 1
-        if queued == 0:
+        saver.clear_videos()
+        if not self._queue_video():
             self.kodi.log("UMSA SSaver: no screensaver videos available", self.kodi.LOGWARNING)
             return False
+        if saver.abort_requested():
+            raise ShutdownRequested("shutdown during the search for the first video")
         saver.own_video_playback()
         saver.mute_videos()
-        saver.parent.player.play(saver.playlist)
+        saver.play_waiting_video()
         saver.mark_video_start()
         return True
 
@@ -218,25 +237,78 @@ class VideoSession:
         if saver.video_drain_done():
             self.next_mode = saver.end_video_drain()
             return
-        if saver.video_mode_expired() and saver.start_video_drain():
-            # Queue nothing: the video Kodi just started is the last.
-            return
-        self.kodi.log("UMSA SSaver Player: add video to playlist", self.kodi.LOGINFO)
-        if not self._queue_video():
-            if saver.rotate_modes:
-                self._leave_failed_mode()
-            else:
-                self._fall_back(tr(S.NO_VIDEOS_FOUND))
+        if saver.video_mode_expired():
+            saver.start_video_drain()
 
     def _handle(self, event):
         kind, instance, _playing_file = event
         if kind == EVENT_STARTED:
+            self.saver.note_video_position()
             self._labels.start(instance)
+        elif kind == EVENT_SHOWN:
+            self._restarts = 0
         elif kind == EVENT_ENDED:
             self._playback_ended(instance)
 
+    def _give_up(self, message):
+        """Leave the video mode: no video can be played."""
+
+        if self.saver.rotate_modes:
+            self._leave_failed_mode()
+        else:
+            self._fall_back(message)
+
+    def _feed(self):
+        """Keep videos waiting behind the playing one; one search per pass.
+
+        A search without a result ends nothing: videos still play or wait,
+        and the storage may answer again later. A mode that runs out fetches
+        a video only for the user's "next".
+        """
+
+        saver = self.saver
+        if saver.video_drain_done() and not saver.video_skip_requested:
+            return
+        wanted = len(saver.waiting_videos()) < WAITING_VIDEOS
+        if wanted and self._clock() >= self._search_at and not self._queue_video():
+            self._search_at = self._clock() + SEARCH_PAUSE
+        if saver.video_skip_requested and saver.next_video_queued():
+            saver.skip_video()
+
+    def _watch_playback(self):
+        """Go on when Kodi plays nothing any more.
+
+        Its playlist ends when the last video is over before the next one was
+        fetched, and breaks off at a video it cannot open.
+        """
+
+        saver = self.saver
+        if saver.parent.player.isPlaying():
+            self._silent_since = None
+            saver.note_video_position()
+            return
+        now = self._clock()
+        if self._silent_since is None:
+            self._silent_since = now
+        if now - self._silent_since < SILENCE_LIMIT:
+            return
+        self._silent_since = None
+        if saver.video_drain_done():
+            self.next_mode = saver.end_video_drain()
+        elif self._restarts >= MAX_RESTARTS or not (
+                saver.waiting_videos() or self._queue_video()):
+            self.kodi.log("UMSA SSaver: no video can be played", self.kodi.LOGWARNING)
+            self._give_up(tr(S.NO_VIDEOS_FOUND))
+        else:
+            self._restarts += 1
+            self.kodi.log(
+                "UMSA SSaver: Kodi plays no video, starting the next one", self.kodi.LOGINFO)
+            saver.play_waiting_video()
+
     def _active(self):
-        return self.saver.running == MODE_VIDEOS and self.next_mode is None
+        saver = self.saver
+        return (saver.running == MODE_VIDEOS and self.next_mode is None
+                and not saver.video_teardown)
 
     def run(self):
         """Run the video mode until it is left."""
@@ -247,12 +319,8 @@ class VideoSession:
         try:
             kodi.log("UMSA SSaver: screensaver: video", kodi.LOGDEBUG)
             player.take_events()
-            saver.take_video_fallback_request()
             if not self._start():
-                if saver.rotate_modes:
-                    self._leave_failed_mode()
-                else:
-                    self._fall_back(tr(S.NO_VIDEOS))
+                self._give_up(tr(S.NO_VIDEOS))
                 return
             while self._active():
                 if saver.abort_requested():
@@ -262,11 +330,11 @@ class VideoSession:
                     self._handle(event)
                     if not self._active():
                         break
+                if self._active():
+                    self._watch_playback()
                 if not self._active():
                     break
-                if saver.take_video_fallback_request():
-                    self._fall_back(tr(S.NO_VIDEOS_FOUND))
-                    break
+                self._feed()
                 self._labels.tick()
                 kodi.sleep(WAIT_POLL_INTERVAL)
         except ShutdownRequested:

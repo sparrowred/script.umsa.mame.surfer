@@ -21,9 +21,12 @@ class MusicBackend(Protocol):
     Attributes:
         external_stop: Whether something else than the session can end a
             tune (Kodi's stop key ends its own player).
+        end_grace: Seconds a tune may play past its length before the
+            session ends it: the time the player gets to end it by itself.
     """
 
     external_stop: bool
+    end_grace: float
 
     def start(self, collection, tune: int, max_seconds: float, single: bool = False) -> None:
         """Play ``tune`` of ``collection``; raise when the player cannot start."""
@@ -59,6 +62,7 @@ class ProcessMusicBackend:
     """
 
     external_stop = False
+    end_grace = 0.0
 
     def __init__(self, process_player, exe_getter):
         self._player = process_player

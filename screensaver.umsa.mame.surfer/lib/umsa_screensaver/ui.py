@@ -21,10 +21,12 @@ from umsa_core import ShutdownRequested
 from umsa_core.artwork import local_media_path
 from umsa_core.window_properties import VGM_ACTION_STOP
 from umsa_core_kodi import (
+    VIDEO_PLAYLIST_ID,
     execute_jsonrpc,
     get_core_settings,
     is_emulator_running,
     music_active,
+    remove_playlist_item,
     send_music_command,
     set_screensaver_manual,
     vgm_in_kodi_player,
@@ -189,7 +191,10 @@ class Saver(xbmcgui.WindowXMLDialog):
         # Guards against dispatching one ContextMenu twice.
         self.opening = False
         self._dynamic_controls = []
-        self._video_playlist_urls = []
+        # Address and list item of every entry of Kodi's playlist, in its order.
+        self._video_items = []
+        self._video_position = -1
+        self.video_skip_requested = False
         self.video_teardown = False
         self._playback_owned = False
         # The list of known broken images depends on the Pillow support.
@@ -198,7 +203,6 @@ class Saver(xbmcgui.WindowXMLDialog):
         # Start of the current video mode on the monotonic clock.
         self._video_started = None
         self._pending_mode = None
-        self._video_fallback_requested = False
         self._aborting = False
         self._unfiltered_artwork = False
         self._automatic_mode_candidates = []
@@ -229,15 +233,12 @@ class Saver(xbmcgui.WindowXMLDialog):
     def onAction(self, action):
         """Kodi onAction."""
 
-        try:
-            actions.handle_action(
-                self, action, kodi=xbmc,
-                music_active=music_active,
-                send_music_command=send_music_command,
-                can_start_vgm=self.can_start_vgm,
-                music_in_kodi_player=vgm_in_kodi_player)
-        except ShutdownRequested:
-            self.abort_screensaver('action')
+        actions.handle_action(
+            self, action, kodi=xbmc,
+            music_active=music_active,
+            send_music_command=send_music_command,
+            can_start_vgm=self.can_start_vgm,
+            music_in_kodi_player=vgm_in_kodi_player)
 
     def leave_key(self):
         """Take a key that is no command of an image mode.
@@ -563,14 +564,18 @@ class Saver(xbmcgui.WindowXMLDialog):
             ShutdownRequested: Kodi asked the script to end during the copy.
         """
 
-        return local_media_path(
+        path = local_media_path(
             art, art, source_roots, self.parent.umsa.archive_cache, self.abort_wait)
+        if not xbmcvfs.exists(path):
+            # Kodi would report the video to the user and break the playlist off.
+            raise FileNotFoundError(path)
+        return path
 
     def add_video_to_playlist(self):
         """Add a random video to the playlist.
 
-        Candidates whose file cannot be provided (e.g. a damaged eXoDOS archive)
-        are skipped, with a bounded number of attempts.
+        Candidates whose file is missing or cannot be provided (e.g. a damaged
+        eXoDOS archive) are skipped, with a bounded number of attempts.
 
         Returns:
             ``True`` when a video was queued, ``False`` when none was found.
@@ -609,7 +614,7 @@ class Saver(xbmcgui.WindowXMLDialog):
             video_item = video_playlist.build_video_item(
                 rand_vid, machine_pic, snapshot, xbmcgui)
             self.playlist.add(url=filename, listitem=video_item)
-            self._video_playlist_urls.append(filename)
+            self._video_items.append((filename, video_item))
             xbmc.log(f"UMSA SSaver: playlist size {self.playlist.size()}, pos {self.playlist.getposition()}",
                      xbmc.LOGDEBUG)
             return True
@@ -621,6 +626,64 @@ class Saver(xbmcgui.WindowXMLDialog):
         """Return whether a video waits behind the playing one."""
 
         return 0 <= self.playlist.getposition() < self.playlist.size() - 1
+
+    def clear_videos(self):
+        """Empty the playlist: a new video mode must not replay old videos."""
+
+        self.playlist.clear()
+        self._video_items = []
+        self._video_position = -1
+        self.video_skip_requested = False
+
+    def note_video_position(self):
+        """Remember the video Kodi is at; Kodi forgets it when the playlist ends."""
+
+        position = self.playlist.getposition()
+        if position >= 0:
+            self._video_position = position
+
+    def waiting_videos(self):
+        """Return the ``(address, list item)`` pairs of the videos that were not started yet."""
+
+        return self._video_items[self._video_position + 1:]
+
+    def play_waiting_video(self):
+        """Start the first waiting video in a new playlist; the others stay behind it.
+
+        A playlist of one entry always plays in fullscreen. With more, Kodi
+        does that only for the first video of its playlist player, which keeps
+        its state after a video it could not open.
+        """
+
+        waiting = self.waiting_videos()
+        self.clear_videos()
+        # The message Kodi shows for a video it could not open.
+        xbmc.executebuiltin("Dialog.Close(okdialog)")
+        for url, item in waiting:
+            self.playlist.add(url=url, listitem=item)
+            self._video_items.append((url, item))
+            if self._video_position < 0:
+                # Returns when Kodi has taken the start, so the next ones may follow.
+                self.parent.player.play(self.playlist)
+                self._video_position = 0
+
+    def drop_waiting_videos(self):
+        """Remove the waiting videos: the one Kodi plays becomes the last."""
+
+        self.note_video_position()
+        for position in range(len(self._video_items) - 1, self._video_position, -1):
+            remove_playlist_item(VIDEO_PLAYLIST_ID, position)
+        del self._video_items[self._video_position + 1:]
+
+    def skip_video(self):
+        """Play the next video; with none waiting the video loop skips once it has one.
+
+        Kodi would stop the video and report that its playlist has no next item.
+        """
+
+        self.video_skip_requested = not self.next_video_queued()
+        if not self.video_skip_requested:
+            self.parent.player.playnext()
 
     def stop_video_playback(self):
         """Stop the video playback, but only when the screensaver started it."""
@@ -737,23 +800,6 @@ class Saver(xbmcgui.WindowXMLDialog):
         xbmc.log(f"UMSA SSaver: switched to the {mode} mode", xbmc.LOGINFO)
         return mode
 
-    def request_video_fallback(self):
-        """Ask the video loop to leave the video mode: no video was found.
-
-        Called from an action. Only a flag is set, so no render loop starts
-        inside a Kodi callback.
-        """
-
-        xbmc.log(
-            "UMSA SSaver: no screensaver video found while running",
-            xbmc.LOGWARNING)
-        self._video_fallback_requested = True
-
-    def take_video_fallback_request(self):
-        requested = getattr(self, '_video_fallback_requested', False)
-        self._video_fallback_requested = False
-        return requested
-
     def abort_requested(self):
         """Return whether Kodi asked this script to end.
 
@@ -805,14 +851,15 @@ class Saver(xbmcgui.WindowXMLDialog):
 
         self.video_teardown = False
         self._playback_owned = False
-        self._video_playlist_urls = []
+        self._video_items = []
+        self._video_position = -1
+        self.video_skip_requested = False
         self.running = MODE_NONE
         self.art_types = None
         self.current_software_id = None
         self.opening = False
         self._video_started = None
         self._pending_mode = None
-        self._video_fallback_requested = False
         self._aborting = False
         self._unfiltered_artwork = False
         self._automatic_mode_candidates = []
@@ -875,26 +922,23 @@ class Saver(xbmcgui.WindowXMLDialog):
     def start_video_drain(self):
         """Let the video mode run out when its mode time is up.
 
-        Called at the end of a video. No further video is queued: the one
-        Kodi just started is the last. When it ends, Kodi resets its
-        playlist player, which the next fullscreen start needs; stopping
-        that video early would leave the reset out and every later video
-        would play in the small video window of the skin.
-
-        Returns:
-            ``False`` when no other mode is available: the videos continue
-            and their mode time starts again.
+        Called at the end of a video. The waiting videos go and no further one
+        is queued: the one Kodi just started is the last. When it ends, Kodi
+        resets its playlist player; stopping that video early would leave the
+        reset out.
+        Without another mode the videos continue and their mode time starts
+        again.
         """
 
         next_mode = self.next_rotation_mode()
         if next_mode is None or next_mode == MODE_VIDEOS:
             self.mark_video_start()
-            return False
+            return
         self._pending_mode = next_mode
+        self.drop_waiting_videos()
         xbmc.log(
-            f"UMSA SSaver: video time is up, {next_mode} follows after the last queued video",
+            f"UMSA SSaver: video time is up, {next_mode} follows after the running video",
             xbmc.LOGINFO)
-        return True
 
     def video_drain_done(self):
         return self._pending_mode is not None
@@ -1049,6 +1093,7 @@ class Player(xbmc.Player):
         """
 
         try:
+            self.events.append((video_session.EVENT_SHOWN, self._playback_instance, None))
             self._end_image_mode_for_video()
             history.record_video_playback(
                 self, self._history, kodi=xbmc,

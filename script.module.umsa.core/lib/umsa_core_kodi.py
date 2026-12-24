@@ -35,6 +35,7 @@ from umsa_core.music.playlist import (
     NOTICE_NOTHING_FOUND,
     NOTICE_STARTING,
 )
+from umsa_core.sid_tunes import play_seconds
 from umsa_core.spc_tunes import spc_members
 from umsa_core.window_properties import (
     EMULATOR_RUNNING_PROPERTY,
@@ -394,54 +395,112 @@ def make_abort_wait(monitor=None):
     return wait
 
 
-def _tune_item(collection, tune: int) -> "xbmcgui.ListItem":
-    """Return the playlist item of one tune with its music info tag."""
+def _describe_tune(item: "xbmcgui.ListItem", collection, tune: int) -> None:
+    """Give a playlist item the path, the label and the music info tag of ``tune``."""
 
-    item = xbmcgui.ListItem(collection.label_of(tune), path=collection.kodi_url(tune))
+    item.setPath(collection.kodi_url(tune))
+    item.setLabel(collection.label_of(tune))
     tag = item.getMusicInfoTag()
     tag.setTitle(collection.title_of(tune))
     tag.setArtist(collection.artist)
     length = collection.length_of(tune)
     if length:
         tag.setDuration(round(length))
+
+
+def _tune_item(collection, tune: int) -> "xbmcgui.ListItem":
+    """Return the playlist item of one tune with its music info tag."""
+
+    item = xbmcgui.ListItem(path=collection.kodi_url(tune))
+    _describe_tune(item, collection, tune)
     return item
 
 
-# JSON-RPC id of Kodi's music playlist (``xbmc.PLAYLIST_MUSIC``).
-_MUSIC_PLAYLIST_ID = 0
+# JSON-RPC ids of Kodi's playlists (``xbmc.PLAYLIST_MUSIC``, ``xbmc.PLAYLIST_VIDEO``).
+MUSIC_PLAYLIST_ID = 0
+VIDEO_PLAYLIST_ID = 1
+
+# Kodi 20 takes only the ending .m3u for a playlist, not .m3u8.
+_START_M3U = "special://temp/umsa-music-start.m3u"
+_NEXT_M3U = "special://temp/umsa-music-next.m3u"
+# Kodi lists a playlist file as a folder only with more than one entry; it drops
+# this one, which is no music file.
+_M3U_FILLER = "umsa-end.txt"
+# Kodi adds the items of Playlist.Add in its main loop, after the answer.
+_ADD_POLLS = 40
+_ADD_POLL_MS = 50
 
 
-def _remove_music_playlist_item(position: int) -> bool:
-    """Remove the item at ``position`` of the music playlist; return whether Kodi did.
+def remove_playlist_item(playlist_id: int, position: int) -> bool:
+    """Let Kodi remove the item at ``position`` of a playlist; return whether it accepted that.
 
-    JSON-RPC ``Playlist.Remove`` goes through Kodi's playlist player, which
-    moves its current position along and never removes the playing item;
+    The item goes in Kodi's main loop, after the answer. JSON-RPC
+    ``Playlist.Remove`` goes through Kodi's playlist player, which moves its
+    current position along and never removes the playing item;
     ``xbmc.PlayList.remove`` would leave the position pointing one item too far.
     """
 
     answer = execute_jsonrpc(
-        "Playlist.Remove", {"playlistid": _MUSIC_PLAYLIST_ID, "position": position})
+        "Playlist.Remove", {"playlistid": playlist_id, "position": position})
     if answer.get("result") == "OK":
         return True
-    log(f"UMSA kodi: music playlist item {position} not removed: {answer.get('error')}",
-        level='warning')
+    log(f"UMSA kodi: item {position} of playlist {playlist_id} not removed: "
+        f"{answer.get('error')}", level='warning')
     return False
+
+
+def _write_m3u(url: str, collection, tunes, max_seconds: float, filler: bool = False) -> str:
+    """Write the ``tunes`` with their end times as an M3U file.
+
+    ``#EXT-KX-OFFSET:<start>,<end>`` (milliseconds) is the only way to give
+    Kodi's player an end time; a ``ListItem`` takes none.
+
+    Args:
+        url: Kodi path of the file; an old one is replaced.
+        filler: Whether to add the entry that lets Kodi list the file as a folder.
+
+    Returns:
+        The path of the file, ``''`` when it could not be written.
+    """
+
+    lines = ["#EXTM3U"]
+    for tune in tunes:
+        seconds = play_seconds(collection.length_of(tune), max_seconds)
+        title = " ".join(collection.title_of(tune).split())
+        lines += [f"#EXTINF:{round(seconds)},{title}",
+                  f"#EXT-KX-OFFSET:0,{round(seconds * 1000)}",
+                  collection.kodi_url(tune)]
+    if filler:
+        lines.append(_M3U_FILLER)
+    path = xbmcvfs.translatePath(url)
+    try:
+        with open(path, "w", encoding="utf-8", newline="\n") as m3u:
+            m3u.write("\n".join(lines) + "\n")
+    except (OSError, UnicodeError) as error:
+        log(f"UMSA kodi: could not write {path}: {error}", level='warning')
+        return ''
+    return path
 
 
 class KodiMusicBackend:
     """Play tunes of the music session through Kodi's player (for a SID: ``audiodecoder.sidplay``).
 
     All tunes go into the music playlist, so Kodi's own keys move between
-    them. The decoder plays every tune 4 minutes; the ticker of the session
-    stops it earlier. Kodi's stop key ends its playback without the session
-    asking for it (``external_stop``).
+    them. The decoder plays every tune 4 minutes, so each item carries its
+    end time: Kodi then opens the next one ahead and changes without its busy
+    dialog, which ``playnext()`` shows while a file opens. An item Kodi did
+    not take with an end time plays on until the session asks for the next.
+    Kodi's stop key ends its playback without the session asking for it
+    (``external_stop``).
     """
 
     external_stop = True
+    end_grace = 3.0
 
     def __init__(self, player: "xbmc.Player", playlist_factory: Callable[[int], "xbmc.PlayList"]):
         self._player = player
         self._playlist_factory = playlist_factory
+        self._max_seconds = 0.0
         # start() refills the playlist that append() extends (ticker thread).
         self._lock = threading.Lock()
 
@@ -452,27 +511,68 @@ class KodiMusicBackend:
         """
 
         with self._lock:
+            self._max_seconds = max_seconds
             playlist = self._playlist_factory(xbmc.PLAYLIST_MUSIC)
-            playlist.clear()
-            numbers = [tune] if single else range(1, collection.songs + 1)
-            for number in numbers:
-                playlist.add(collection.kodi_url(number), _tune_item(collection, number))
+            numbers = [tune] if single else list(range(1, collection.songs + 1))
+            if not self._load(playlist, collection, numbers):
+                playlist.clear()
+                for number in numbers:
+                    playlist.add(collection.kodi_url(number), _tune_item(collection, number))
             self._player.play(playlist, startpos=0 if single else tune - 1)
+
+    def _load(self, playlist, collection, tunes) -> bool:
+        """Replace the playlist by ``tunes`` with their end times; return whether that worked."""
+
+        path = _write_m3u(_START_M3U, collection, tunes, self._max_seconds)
+        try:
+            if not path or not playlist.load(path) or playlist.size() != len(tunes):
+                return False
+        except RuntimeError as error:
+            log(f"UMSA kodi: music playlist not loaded: {error}", level='warning')
+            return False
+        for position, tune in enumerate(tunes):
+            _describe_tune(playlist[position], collection, tune)
+        return True
 
     def append(self, collection, tune: int) -> None:
         """Add ``tune`` to the end of the music playlist; the playing item goes on.
 
-        The items before the playing one are removed first, so the playlist
-        holds only the playing and the queued tune: a skip back plays no old
-        title the session no longer knows.
+        The items before the playing one are removed, so the playlist holds
+        only the playing and the queued tune: a skip back plays no old title
+        the session no longer knows.
         """
 
         with self._lock:
             playlist = self._playlist_factory(xbmc.PLAYLIST_MUSIC)
+            if not self._append_with_end(playlist, collection, tune):
+                playlist.add(collection.kodi_url(tune), _tune_item(collection, tune))
+            # Kodi removes later too: done first, it would spoil the wait for the new item.
             for _ in range(max(0, playlist.getposition())):
-                if not _remove_music_playlist_item(0):
+                if not remove_playlist_item(MUSIC_PLAYLIST_ID, 0):
                     break
-            playlist.add(collection.kodi_url(tune), _tune_item(collection, tune))
+
+    def _append_with_end(self, playlist, collection, tune: int) -> bool:
+        """Add ``tune`` with its end time; return whether it arrived in the playlist.
+
+        ``xbmc.PlayList.load`` would clear the playlist under the playing
+        item; JSON-RPC ``Playlist.Add`` only adds.
+        """
+
+        path = _write_m3u(_NEXT_M3U, collection, [tune], self._max_seconds, filler=True)
+        if not path:
+            return False
+        size = playlist.size()
+        answer = execute_jsonrpc(
+            "Playlist.Add", {"playlistid": MUSIC_PLAYLIST_ID, "item": {"directory": path}})
+        if answer.get("result") == "OK":
+            for _ in range(_ADD_POLLS):
+                if playlist.size() > size:
+                    _describe_tune(playlist[size], collection, tune)
+                    return True
+                xbmc.sleep(_ADD_POLL_MS)
+        log(f"UMSA kodi: tune not queued with its end time: {answer.get('error')}",
+            level='warning')
+        return False
 
     def playing_tune(self, collection) -> Optional[int]:
         """Return the tune of ``collection`` that Kodi plays, ``None`` for any other file."""

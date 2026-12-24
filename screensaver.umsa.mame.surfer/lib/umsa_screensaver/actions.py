@@ -113,11 +113,11 @@ def _handle_video_action(saver, action_id, kodi, music_active, send_music_comman
                          music_in_kodi_player, can_start_vgm):
     """Dispatch an action of the video mode.
 
-    Kodi skips, fast-forwards and stops the video itself, so next-item only
-    refills the playlist (112 is ignored by Kodi's player: it also skips) and
-    fast forward is no music key. Stop is still sent to the music; the saver
-    then falls back as at any video end. Without music Number1 starts the
-    random music.
+    Kodi skips, fast-forwards and stops the video itself, so next-item needs
+    nothing here (112 is ignored by Kodi's player: it skips) and fast forward
+    is no music key; the video loop refills the playlist. Stop is still sent
+    to the music; the loop then starts the next video. Without music Number1
+    starts the random music.
     """
 
     music = music_active()
@@ -126,17 +126,10 @@ def _handle_video_action(saver, action_id, kodi, music_active, send_music_comman
         # swallow the next real wake-up after a switch to an image mode.
         saver.parent.vgmaction = False
     elif action_id in ACTION_MOVEMENT_RIGHT or action_id == ACTION_PLAY_NEXTITEM[1]:
-        # Fetching a video may take long, so a waiting one starts before that.
-        queued = saver.next_video_queued()
-        if queued:
-            saver.parent.player.playnext()
-        if not saver.add_video_to_playlist():
-            saver.request_video_fallback()
-        elif not queued:
-            saver.parent.player.playnext()
+        saver.skip_video()
     elif action_id == ACTION_PLAY_NEXTITEM[0]:
-        if not saver.add_video_to_playlist():
-            saver.request_video_fallback()
+        # Kodi skips by itself.
+        pass
     elif action_id in ACTION_CONTEXT:
         s_id = video_playlist.read_software_id(saver.parent.player.getVideoInfoTag())
         if s_id is None:
@@ -193,7 +186,7 @@ def handle_action(saver, action, kodi, music_active, send_music_command,
     playlist (no emulator runs), ``music_in_kodi_player`` whether the
     music plays in Kodi's player. While music plays Up sends next title and
     Down favourite. In the video mode the right key skips the video, next-item
-    only refills the playlist and the other transport keys belong to Kodi;
+    and the other transport keys belong to Kodi;
     in the image modes next-item, Right and Number1 send next title, fast
     forward and Number0 favourite. Without music next-item (image modes) and
     Number1 (all modes) start the random playlist. Any other key ends the

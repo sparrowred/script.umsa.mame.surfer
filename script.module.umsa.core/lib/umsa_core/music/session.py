@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import threading
 from dataclasses import dataclass
+from time import monotonic
 from typing import Protocol
 
 from umsa_core.abort import Wait
@@ -26,6 +27,13 @@ END_SLACK_SECONDS = 3.0
 # ticks to wait for Kodi to leave a tune after ``next`` before asking again; a second
 # ``playnext`` right away would skip the following item while Kodi still opens it
 NEXT_RETRY_TICKS = 5
+# Kodi plays nothing for a moment while it changes to the queued tune, and the change can
+# fall between two looks at the playing file; only after these polls the run has ended
+CHANGE_POLLS = 8
+CHANGE_POLL_SECONDS = 0.25
+# Kodi asks for the next item 5 s before the end of a tune; one that is appended later is
+# started after the end and dropped at once, so the caller has to start it
+QUEUE_LEAD_SECONDS = 7.0
 
 
 class TuneCollection(Protocol):
@@ -140,6 +148,9 @@ class MusicSession:
         self._ended_naturally = False
         self._start_failed = False
         self._queued = None
+        # the play length of the tune of a single run and when it began
+        self._length = 0.0
+        self._began = 0.0
 
     @property
     def active(self):
@@ -197,8 +208,8 @@ class MusicSession:
         reaches it (its own end, its skip key or :meth:`next`) the run goes on
         with it: ``on_advance()`` is called by the ticker instead of ``on_end``
         and ``on_end`` replaces the callback of the run. Returns ``False``
-        when nothing was queued; the caller then starts the tune after the
-        end of the run.
+        when nothing was queued, also when the playing tune is about to end;
+        the caller then starts the tune after the end of the run.
         """
 
         with self._lock:
@@ -206,6 +217,10 @@ class MusicSession:
                     and self._queued is None and not self._same_file(collection, tune)):
                 return False
             token = self._token
+            length, began = self._length, self._began
+        # right after a change of tune Kodi can still report the time of the old one
+        if length - min(self._kodi.elapsed(), monotonic() - began) < QUEUE_LEAD_SECONDS:
+            return False
         try:
             self._kodi.append(collection, tune)
         except Exception as error:  # noqa: BLE001 - player call; the caller starts the tune itself
@@ -287,11 +302,19 @@ class MusicSession:
         self._queued = None
         return self._token, previous
 
+    def _begin_tune(self, collection, tune, max_seconds):
+        """Note length and begin of the tune a single run plays now (lock held)."""
+
+        self._length = play_seconds(collection.length_of(tune), max_seconds)
+        self._began = monotonic()
+
     def _launch(self, token, previous, run, tune):
         """Start ``tune`` of ``run`` and its ticker; the caller handles an error."""
 
         if previous is not None and previous is not run.backend:
             previous.stop()
+        with self._lock:
+            self._begin_tune(run.collection, tune, run.max_seconds)
         run.backend.start(run.collection, tune, run.max_seconds, single=run.single)
         threading.Thread(
             target=self._run, args=(token, run), name="umsa-music-ticker",
@@ -315,7 +338,7 @@ class MusicSession:
                 self._take_end()
 
     def _run(self, token, run):
-        """Ticker thread: show the info and stop the tune at its length."""
+        """Ticker thread: show the info and end the tune at its length."""
 
         ended = False
         started = None
@@ -373,9 +396,10 @@ class MusicSession:
         """Update the info once per second until the run ends or something else plays.
 
         A run that is not ``single`` goes on with the next tune at a tune's
-        length. Returns whether the run ended on its own (its length reached, a
-        process that ended, a ``next`` request) and not by a stop, a foreign
-        player or an abort.
+        length; a backend that ends a tune by itself gets ``end_grace``
+        seconds more for it. Returns whether the run ended on its own (its
+        length reached, a process that ended, a ``next`` request) and not by a
+        stop, a foreign player or an abort.
         """
 
         backend, collection = run.backend, run.collection
@@ -383,12 +407,19 @@ class MusicSession:
         remaining = None
         # tune for which ``next`` was asked, and the ticks since
         asked, waited = None, 0
+        silent = 0
         while token == self._token:
             followed = self._follow_queued(token, run)
             if followed is not None:
                 run, collection = followed, followed.collection
                 seen = remaining = asked = None
             tune = backend.playing_tune(collection)
+            if tune is None and self._queued is not None and silent < CHANGE_POLLS:
+                silent += 1
+                if self._wait(_ms(CHANGE_POLL_SECONDS)):
+                    return False
+                continue
+            silent = 0
             if tune is None:
                 ended = self._ended_on_its_own(backend, remaining)
                 if not (ended and self._advance_process(run)):
@@ -409,7 +440,7 @@ class MusicSession:
                 self._current = (collection, tune)
             run.on_info(info)
             # right after a change of tune the time can still be the old one
-            if remaining <= 0 and tune == seen:
+            if remaining <= -backend.end_grace and tune == seen:
                 if run.single and self._queued is None:
                     backend.stop()
                     return True
@@ -450,6 +481,7 @@ class MusicSession:
             self._on_end = queued.on_end
             self._collection = queued.collection
             self._current = (queued.collection, queued.tune)
+            self._begin_tune(queued.collection, queued.tune, run.max_seconds)
         queued.on_advance()
         return _Run(run.backend, queued.collection, run.on_info, run.max_seconds, True)
 
