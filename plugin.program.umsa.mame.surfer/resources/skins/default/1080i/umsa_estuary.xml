@@ -353,11 +353,12 @@
       <viewtype>icon</viewtype>
       <orientation>horizontal</orientation>
       <itemlayout width="180" height="135">
+        <!-- the photo: smaller than the tile, otherwise it touches the border -->
         <control type="image">
-          <posx>3</posx>
-          <posy>2</posy>
-          <width>174</width>
-          <height>132</height>
+          <posx>9</posx>
+          <posy>7</posy>
+          <width>162</width>
+          <height>121</height>
           <align>center</align>
           <aspectratio align="center">keep</aspectratio>
           <info>ListItem.Icon</info>
@@ -410,11 +411,12 @@
         </control>
       </itemlayout>
       <focusedlayout width="180" height="135">
+        <!-- the photo: smaller than the tile, otherwise it touches the border -->
         <control type="image">
-          <posx>3</posx>
-          <posy>2</posy>
-          <width>174</width>
-          <height>132</height>
+          <posx>9</posx>
+          <posy>7</posy>
+          <width>162</width>
+          <height>121</height>
           <align>center</align>
           <aspectratio align="center">keep</aspectratio>
           <info>ListItem.Icon</info>
