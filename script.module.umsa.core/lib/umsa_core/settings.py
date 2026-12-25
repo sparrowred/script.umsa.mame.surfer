@@ -1,7 +1,8 @@
 """Typed access to the UMSA settings, which all live in the Core add-on.
 
 ``SharedSettings.from_settings`` builds the settings from the typed getters of
-the host, ``read_settings_file`` from the file Kodi stores them in; the resolve
+the host, ``read_settings_file`` from the file Kodi stores them in and
+``write_setting`` changes such a file of a program without Kodi; the resolve
 helpers derive the effective MAME paths. Callers pass the getters and the file
 checks, so this module needs no Kodi.
 """
@@ -10,6 +11,7 @@ import os
 import shutil
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, fields
+from typing import Dict, Sequence
 
 from .archive_cache import (  # noqa: F401 - the MEDIA_CACHE_* constants are part of this module's API
     MEDIA_CACHE_ALWAYS,
@@ -51,6 +53,21 @@ COUNTRIES = (
 )
 # Value of the "None" entry of the second and third region: Kodi segfaults on an empty <option>.
 NO_COUNTRY = "none"
+
+# The values of the settings with a choice or a range; every other value means the default.
+_ALLOWED: Dict[str, Sequence] = {
+    "emulation_start": EMULATION_START_MODES,
+    "vgm_port": range(1024, 65536),
+    "vgm_max_duration": range(20, 301),
+    "vgm_intro_duration": range(31),
+    "vgm_backend": VGM_BACKENDS,
+    "media_cache_mode": MEDIA_CACHE_MODES,
+    "media_cache_mb": range(100, 20001),
+    "pref_country": COUNTRIES,
+    "pref_country2": (*COUNTRIES, NO_COUNTRY),
+    "pref_country3": (*COUNTRIES, NO_COUNTRY),
+    "aspect_ratio": tuple(ASPECT_RATIOS),
+}
 
 # Filter category names shown in the UI; must match the status.db filter mappings.
 FILTER_CATEGORIES = [
@@ -131,27 +148,9 @@ class SharedSettings:
                 value = _read_setting(get_string, field.name, str, default).strip()
             values[field.name] = value if value != "" else default
 
-        if values["emulation_start"] not in EMULATION_START_MODES:
-            values["emulation_start"] = defaults.emulation_start
-        if not 1024 <= values["vgm_port"] <= 65535:
-            values["vgm_port"] = defaults.vgm_port
-        if not 20 <= values["vgm_max_duration"] <= 300:
-            values["vgm_max_duration"] = defaults.vgm_max_duration
-        if not 0 <= values["vgm_intro_duration"] <= 30:
-            values["vgm_intro_duration"] = defaults.vgm_intro_duration
-        if values["media_cache_mode"] not in MEDIA_CACHE_MODES:
-            values["media_cache_mode"] = defaults.media_cache_mode
-        if values["vgm_backend"] not in VGM_BACKENDS:
-            values["vgm_backend"] = defaults.vgm_backend
-        if not 100 <= values["media_cache_mb"] <= 20000:
-            values["media_cache_mb"] = defaults.media_cache_mb
-        if values["pref_country"] not in COUNTRIES:
-            values["pref_country"] = defaults.pref_country
-        for name in ("pref_country2", "pref_country3"):
-            if values[name] not in COUNTRIES:
-                values[name] = NO_COUNTRY
-        if values["aspect_ratio"] not in ASPECT_RATIOS:
-            values["aspect_ratio"] = defaults.aspect_ratio
+        for name, allowed in _ALLOWED.items():
+            if values[name] not in allowed:
+                values[name] = getattr(defaults, name)
         return cls(**values)
 
     @property
@@ -230,14 +229,30 @@ def read_settings_file(path) -> SharedSettings:
         OSError: The file cannot be read.
     """
 
+    return _from_texts({
+        setting.get("id"): setting.text or "" for setting in _parse_file(path).iter("setting")
+        if setting.get("default") != "true"})
+
+
+def _parse_file(path):
+    """Return the root element of a settings file, an empty one when the file is missing.
+
+    Raises:
+        ValueError: The file is no XML.
+        OSError: The file cannot be read.
+    """
+
     try:
-        root = ET.parse(path).getroot()
+        return ET.parse(path).getroot()
     except FileNotFoundError:
-        return SharedSettings()
+        return ET.Element("settings", version="2")
     except ET.ParseError as error:
         raise ValueError(f"{path} is no settings file: {error}") from error
-    texts = {setting.get("id"): setting.text or "" for setting in root.iter("setting")
-             if setting.get("default") != "true"}
+
+
+def _from_texts(texts) -> SharedSettings:
+    """Return the settings of ``{id: text of the file}``; a missing or unusable text gives the default."""
+
     defaults = SharedSettings()
 
     def getter(convert):
@@ -246,6 +261,76 @@ def read_settings_file(path) -> SharedSettings:
 
     return SharedSettings.from_settings(
         getter({"true": True, "false": False}.__getitem__), getter(int), getter(str))
+
+
+def path_settings() -> tuple:
+    """Return the ids of the settings that hold a file or a folder.
+
+    These are the text settings without a default.
+    """
+
+    return tuple(field.name for field in fields(SharedSettings) if field.default == "")
+
+
+def write_setting(path, name: str, text: str) -> None:
+    """Change one setting in the ``settings.xml`` of a profile that no Kodi uses.
+
+    Kodi keeps its settings in memory and overwrites a change of its own file.
+    ``text`` is the value as the file holds it (``true``, ``180``); an empty
+    one brings the default back. All other entries stay, a missing file is
+    created. A failure leaves the file as it was.
+
+    Raises:
+        KeyError: There is no setting ``name``.
+        ValueError: The value is not allowed, or the file is no XML.
+        OSError: The file cannot be read or written.
+    """
+
+    text = text.strip()
+    if name not in {field.name for field in fields(SharedSettings)}:
+        raise KeyError(name)
+    if text and not _accepts(name, text):
+        raise ValueError(f"{name} does not take {text!r}, allowed: {_allowed_text(name)}")
+    root = _parse_file(path)
+    for setting in root.findall("setting"):
+        if setting.get("id") == name:
+            root.remove(setting)
+    if text:
+        ET.SubElement(root, "setting", id=name).text = text
+    root.text = "\n    "
+    for setting in root:
+        setting.tail = "\n    "
+    if len(root):
+        root[-1].tail = "\n"
+    data = ET.tostring(root, encoding="utf-8")
+    try:
+        ET.fromstring(data)
+    except ET.ParseError as error:
+        raise ValueError(f"{name}: {text!r} cannot be stored") from error
+    part = f"{path}.part"
+    try:
+        with open(part, "wb") as stream:
+            stream.write(data)
+        os.replace(part, path)
+    finally:
+        if os.path.exists(part):
+            os.unlink(part)
+
+
+def _accepts(name, text) -> bool:
+    """Return whether the setting ``name`` keeps the value ``text`` instead of its default."""
+
+    value = getattr(_from_texts({name: text}), name)
+    return str(value).lower() == text if isinstance(value, bool) else str(value) == text
+
+
+def _allowed_text(name) -> str:
+    """Describe the values of the setting ``name`` for a message."""
+
+    allowed = _ALLOWED.get(name, ())
+    if isinstance(allowed, range):
+        return f"{allowed[0]} to {allowed[-1]}"
+    return ", ".join(map(str, allowed)) or "true, false"
 
 
 def _is_windows(platform):
