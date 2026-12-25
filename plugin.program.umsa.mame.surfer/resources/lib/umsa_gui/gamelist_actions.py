@@ -95,9 +95,9 @@ from .constants import (
     KIND_VGM_TRACKS,
     LISTMODE_MENU,
     M_CAT,
+    M_COMPANY,
     M_FAVORITES,
     M_MACHINE,
-    M_MAKER,
     M_MEDIA,
     M_PLAYERS,
     M_SEARCH,
@@ -136,7 +136,7 @@ TRACK_LIST_KINDS = (KIND_VGM_TRACKS, KIND_SID_TUNES, KIND_SPC_TRACKS, KIND_ALL_T
 SELECT_QUERIES = {
     M_SWL: 'get_by_swl',
     M_CAT: 'get_by_cat',
-    M_MAKER: 'get_by_maker',
+    M_COMPANY: 'get_by_company',
     M_YEAR: 'get_by_year',
     M_PLAYERS: 'get_by_players',
 }

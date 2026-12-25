@@ -46,7 +46,7 @@ msgid "Series ({0})"
 msgstr ""
 
 msgctxt "#32302"
-msgid "Maker"
+msgid "Company"
 msgstr ""
 
 msgctxt "#32303"
@@ -2035,4 +2035,8 @@ msgstr ""
 
 msgctxt "#32866"
 msgid "There you find Settings, Update (artwork and ROM scan) and Help with all controls."
+msgstr ""
+
+msgctxt "#32867"
+msgid "already up to date"
 msgstr ""

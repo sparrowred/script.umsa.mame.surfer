@@ -176,12 +176,12 @@ class ArtworkQueries:
 
         art_info = self._execute(
             "SELECT sets.name, swl.name as swl_name, sets.gamename, \
-                    year.name as year, maker.name as maker, sets.softwarelink_id as s_id, \
+                    year.name as year, company.name as company, sets.softwarelink_id as s_id, \
                     swl.system_id as swl_system_id, swl.system_abbr, "
             f"{MACHINE_TYPE_COLUMNS} "
             "FROM sets \
              JOIN year ON sets.year_id = year.id \
-             JOIN maker ON sets.publisher_id = maker.id \
+             JOIN company ON sets.publisher_id = company.id \
              JOIN swl ON sets.swllink_id = swl.id \
              JOIN category ON sets.classification_id = category.id "
             f"{PARENT_CATEGORY_JOINS}"

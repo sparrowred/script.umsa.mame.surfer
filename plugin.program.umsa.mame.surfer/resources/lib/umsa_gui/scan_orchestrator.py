@@ -105,6 +105,16 @@ def _show_new_filter_entries(ctx, before):
     ctx.services.dialog.textviewer(tr(S.DB_NEW_FILTER_ENTRIES_TITLE), "[CR]".join(lines))
 
 
+def _report_database(ctx, installed, before):
+    """Show the new filter entries of a new umsa.db, else tell that it is up to date."""
+
+    if installed:
+        _show_new_filter_entries(ctx, before)
+    else:
+        ctx.services.dialog.notification(
+            tr(S.DB_TITLE), tr(S.DB_UP_TO_DATE), xbmcgui.NOTIFICATION_INFO, 5000)
+
+
 def update_database(ctx):
     """Download umsa.db again; refused while a scan runs (it uses umsa.db)."""
 
@@ -163,7 +173,7 @@ def _report_result(ctx, what, title, result):
 def _update_cabinets(ctx, core_data_paths, progress_dialog, progress):
     """Fetch the cabinet pack if the server has another one.
 
-    The new umsa.db is already open: a cancel or a failure here only keeps
+    umsa.db is already open: a cancel or a failure here only keeps
     the installed pack and is reported.
     """
 
@@ -182,14 +192,16 @@ def _update_cabinets(ctx, core_data_paths, progress_dialog, progress):
         error_notify.notify_error(ctx.services.dialog, S.CABINETS_TITLE, error=error)
 
 
-def update(ctx, what, core_data_paths):
+def update(ctx, what, core_data_paths, force=False):
     """Update the UMSA database, the artwork, the support files or the found ROM sets.
 
-    For ``what == 'db'`` it returns True when the new umsa.db is open and False
-    when the download failed or was cancelled. In that case the previous
+    For ``what == 'db'`` it returns True when the current umsa.db is open and
+    False when the download failed or was cancelled. The download is skipped,
+    and the user told so, when the server has no other umsa.db; ``force``
+    downloads it anyway. After a failure or a cancel the previous
     umsa.db (left untouched by the Core download) is reopened if there was one;
     on a first start ``ctx.services.ggdb`` stays None. The cabinet pack follows
-    the new umsa.db; its failure does not change the result.
+    umsa.db, new or not; its failure does not change the result.
     """
 
     settings_folder = core_data_paths.filters_dir
@@ -219,8 +231,10 @@ def update(ctx, what, core_data_paths):
 
         cancelled = False
         failure = None
+        installed = False
         try:
-            download_and_update_umsa_db(core_data_paths.data_dir, progress)
+            installed = download_and_update_umsa_db(
+                core_data_paths.data_dir, progress, force=force)
         except _DownloadCancelled:
             xbmc.log("UMSA gui: update: umsa.db download cancelled", xbmc.LOGINFO)
             cancelled = True
@@ -260,7 +274,7 @@ def update(ctx, what, core_data_paths):
 
         _update_cabinets(ctx, core_data_paths, progress_dialog, progress)
         progress_dialog.close()
-        _show_new_filter_entries(ctx, before)
+        _report_database(ctx, installed, before)
         return True
 
     elif what in ('dat', 'exo', 'gb64', 'art', 'rom'):

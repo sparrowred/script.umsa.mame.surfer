@@ -36,7 +36,7 @@ _SERIES_FROM_WHERE = (
     "FROM series_seq "
     "JOIN software ON software.id = series_seq.software_id "
     "LEFT JOIN year ON year.id = software.year_id "
-    "LEFT JOIN maker ON maker.id = software.developer_id "
+    "LEFT JOIN company ON company.id = software.developer_id "
     "WHERE series_seq.series_id = ? "
     "AND software.id IN (SELECT softwarelink_id FROM sets)"
 )
@@ -49,10 +49,10 @@ def _dict_or_none(row):
 
 # Columns of :func:`_set_info_from_row`; callers append ``AND <condition>``.
 _SET_INFO_QUERY = (
-    "SELECT v.id, v.gamename, y.name, m.name, s.id, swl.name, swl.description "
-    "FROM software s, sets v, swl, year y, maker m "
+    "SELECT v.id, v.gamename, y.name, co.name, s.id, swl.name, swl.description "
+    "FROM software s, sets v, swl, year y, company co "
     "WHERE s.id = v.softwarelink_id AND v.swllink_id = swl.id "
-    "AND y.id = v.year_id AND m.id = v.publisher_id"
+    "AND y.id = v.year_id AND co.id = v.publisher_id"
 )
 
 
@@ -63,7 +63,7 @@ def _set_info_from_row(row) -> dict:
         'set_id'        : row[0],
         'name'          : row[1],
         'year'          : row[2],
-        'maker'         : row[3],
+        'company'       : row[3],
         'swl'           : row[5],
         'swl_description': row[6],
         'label'         : f"{row[2]} - {row[1]}, {row[3]}",
@@ -120,10 +120,10 @@ class GameRepository:
         finally:
             cursor.close()
 
-    def get_maker(self) -> list:
-        """Return the makers (clones excluded) as ``{'id', 'name'}``, ordered by name."""
+    def get_company(self) -> list:
+        """Return the companies (clones excluded) as ``{'id', 'name'}``, ordered by name."""
         return self._fetch_dicts(
-            "SELECT name as id, name FROM maker "
+            "SELECT name as id, name FROM company "
             "WHERE cloneof_id IS NULL ORDER BY name"
         )
 
@@ -205,7 +205,7 @@ class GameRepository:
     def get_set_info_by_id(self, set_id) -> dict | None:
         """Return the info dict of a set, or ``None`` if it does not exist.
 
-        Keys: ``software_id``, ``set_id``, ``name``, ``year``, ``maker``,
+        Keys: ``software_id``, ``set_id``, ``name``, ``year``, ``company``,
         ``label``.
         """
         if not set_id:
@@ -348,17 +348,17 @@ class GameRepository:
         machines), then one named exactly ``my_search``, then a parent, then
         the first software by name: the clone ``Donkey Kong (Spanish bootleg
         of Crazy Kong)`` must not turn ``Donkey Kong`` into ``Crazy Kong``.
-        The dict has ``id``, ``name``, ``year`` and ``maker``; ``None`` if
+        The dict has ``id``, ``name``, ``year`` and ``company``; ``None`` if
         none.
         """
         cursor = self._conn.cursor()
         try:
             cursor.execute(
                 "SELECT software.id, software.name, "
-                "year.name as year, maker.name as maker "
+                "year.name as year, company.name as company "
                 "FROM software "
                 "JOIN year ON software.year_id = year.id "
-                "JOIN maker ON software.developer_id = maker.id "
+                "JOIN company ON software.developer_id = company.id "
                 "JOIN sets ON software.id = sets.softwarelink_id "
                 "JOIN swl ON swl.id = sets.swllink_id "
                 "WHERE sets.gamename LIKE ? "
@@ -392,17 +392,17 @@ class GameRepository:
         return self.get_series_entries(series_ids[0]['series_id'])
 
     def get_series_entries(self, series_id):
-        """Return the software entries (``id``, ``name``, ``year``, ``maker``) of a series.
+        """Return the software entries (``id``, ``name``, ``year``, ``company``) of a series.
 
         Ordered by ``seqno``, then year; ``[]`` for an unknown series id. Only
         software that has a set is listed (the others cannot be opened); a
-        software without a year or maker row stays, with ``None`` there.
+        software without a year or company row stays, with ``None`` there.
         """
         cursor = self._conn.cursor()
         try:
             cursor.execute(
                 "SELECT software.id, software.name, year.name AS year, "
-                "maker.name AS maker " + _SERIES_FROM_WHERE +
+                "company.name AS company " + _SERIES_FROM_WHERE +
                 " ORDER BY series_seq.seqno, year.name",
                 (series_id,),
             )
@@ -444,11 +444,16 @@ class GameRepository:
     def has_software(self) -> bool:
         """Return whether umsa.db holds any software with a set.
 
-        False for a database without rows (a broken download); the GUI then
-        fetches umsa.db again.
+        False for a database without rows (a broken download) or of an older
+        schema without the table ``company``; the GUI then fetches umsa.db
+        again.
         """
         cursor = self._conn.cursor()
         try:
+            cursor.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'company'")
+            if cursor.fetchone() is None:
+                return False
             cursor.execute(
                 "SELECT 1 FROM sets JOIN software "
                 "ON software.id = sets.softwarelink_id LIMIT 1")
@@ -556,7 +561,7 @@ class GameRepository:
 
         Each machine is a dict with ``id``, ``name``, ``label2``, ``setname``,
         ``detail``, ``fullname``, ``status``, ``filter``, ``year``, ``source``
-        (driver file), ``maker``, ``category`` and ``display_type`` (``''``
+        (driver file), ``company``, ``category`` and ``display_type`` (``''``
         when unknown). ``pos`` is the index whose set name equals
         ``machine``, else 0.
         """
@@ -565,13 +570,13 @@ class GameRepository:
             cursor.execute(
                 "SELECT DISTINCT "
                 "   s.id, s.name, s.gamename, s.source, "
-                "   y.name as year, m.name as maker, ss.status, ss.filtr, "
+                "   y.name as year, co.name as company, ss.status, ss.filtr, "
                 "   c.name as category, s.display_type "
                 "FROM "
                 "   sets s JOIN swl_status ss ON s.id = ss.system_id "
                 "   JOIN swl sw ON sw.id = ss.swl_id "
                 "   JOIN year y ON y.id = s.year_id "
-                "   JOIN maker m ON m.id = s.publisher_id "
+                "   JOIN company co ON co.id = s.publisher_id "
                 "   LEFT JOIN category c ON c.id = s.classification_id "
                 "WHERE "
                 "   sw.name = ? "
@@ -595,7 +600,7 @@ class GameRepository:
                         'filter'   : db_result['filtr'],
                         'year'     : db_result['year'],
                         'source'   : db_result['source'],
-                        'maker'    : db_result['maker'],
+                        'company'  : db_result['company'],
                         'category' : db_result['category'] or '',
                         'display_type': db_result['display_type'] or '',
                     }
@@ -608,7 +613,7 @@ class GameRepository:
             cursor.close()
 
     def get_software_for_sets(self, set_ids) -> dict:
-        """Return ``{set id: {'id', 'name', 'year', 'maker'}}`` of each set's software.
+        """Return ``{set id: {'id', 'name', 'year', 'company'}}`` of each set's software.
 
         Set ids without software are missing. The ids are queried in blocks
         below SQLite's variable limit.
@@ -622,10 +627,10 @@ class GameRepository:
                 placeholders = ",".join(["?"] * len(block))
                 cursor.execute(
                     "SELECT sets.id AS set_id, software.id, software.name, "
-                    "       year.name AS year, maker.name AS maker "
+                    "       year.name AS year, company.name AS company "
                     "FROM software "
                     "   JOIN year ON software.year_id = year.id "
-                    "   JOIN maker ON software.developer_id = maker.id "
+                    "   JOIN company ON software.developer_id = company.id "
                     "   JOIN sets ON software.id = sets.softwarelink_id "
                     f"WHERE sets.id IN ({placeholders})",
                     block,
@@ -635,7 +640,7 @@ class GameRepository:
                         'id': row["id"],
                         'name': row["name"],
                         'year': row["year"],
-                        'maker': row["maker"],
+                        'company': row["company"],
                     }
             return result
         finally:
@@ -678,7 +683,7 @@ class GameRepository:
             cursor.execute(
                 "SELECT "
                 "   sets.id, sets.name, sets.gamename, sets.source, "
-                "   year.name as year, maker.name as maker, swl.name as swl, swl.system_abbr, swl.system_id, "
+                "   year.name as year, company.name as company, swl.name as swl, swl.system_abbr, swl.system_id, "
                 "   swl.description as swl_description, "
                 f"   {self._machine_display_columns()}, "
                 f"   {MACHINE_TYPE_COLUMNS}, "
@@ -687,7 +692,7 @@ class GameRepository:
                 f"   {self._set_column('system_set', 'emulation_status')} as system_emulation_status "
                 "FROM sets "
                 "JOIN year ON sets.year_id = year.id "
-                "JOIN maker ON sets.publisher_id = maker.id "
+                "JOIN company ON sets.publisher_id = company.id "
                 "JOIN swl ON sets.swllink_id = swl.id "
                 "JOIN category ON sets.classification_id = category.id "
                 "JOIN nplayers ON sets.nplayers_id = nplayers.id "
@@ -800,11 +805,11 @@ def parse_recommended_games(rec_text, games):
     """Parse the 'Rec' DAT field into popup entries; return ``(rec_list, pos)``.
 
     Separator entries (names starting with ``-``) are
-    ``{'name', 'id': 0, 'year', 'maker'}``; found games are
-    ``{'id', 'name', 'year', 'maker'}``, under the software name, or under the
+    ``{'name', 'id': 0, 'year', 'company'}``; found games are
+    ``{'id', 'name', 'year', 'company'}``, under the software name, or under the
     DAT name when only a shortened name found them (see
     :func:`_find_recommended_game`). Games not found are
-    ``{'name', 'id': 0, 'year': '', 'maker': '', 'missing': True}``.
+    ``{'name', 'id': 0, 'year': '', 'company': '', 'missing': True}``.
     ``pos`` is the first game; ``0`` without a game.
     """
 
@@ -813,15 +818,15 @@ def parse_recommended_games(rec_text, games):
         if rec_gamename == '':
             continue
         if rec_gamename[0] == '-':
-            rec_list.append({'name': rec_gamename, 'id': 0, 'year': '', 'maker': ''})
+            rec_list.append({'name': rec_gamename, 'id': 0, 'year': '', 'company': ''})
             continue
         found, shortened = _find_recommended_game(games, rec_gamename)
         if found is None:
-            rec_list.append({'name': rec_gamename, 'id': 0, 'year': '', 'maker': '',
+            rec_list.append({'name': rec_gamename, 'id': 0, 'year': '', 'company': '',
                              'missing': True})
             continue
         rec_list.append({'id': found['id'],
                          'name': rec_gamename if shortened else found['name'],
-                         'year': found['year'], 'maker': found['maker']})
+                         'year': found['year'], 'company': found['company']})
     games_at = [index for index, entry in enumerate(rec_list) if not entry['name'].startswith('-')]
     return rec_list, games_at[0] if games_at else 0

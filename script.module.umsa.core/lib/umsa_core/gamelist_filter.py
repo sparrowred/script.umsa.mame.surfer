@@ -29,7 +29,7 @@ _RANDOM_ID_CACHE_SIZE = 4
 _ORDER_SQL = {
     "name": "software.name, software.id",
     "year": "year.name, software.name, software.id",
-    "publisher": "maker.name, software.name, software.id",
+    "publisher": "company.name, software.name, software.id",
 }
 _ORDER_FALLBACK = "software.name"
 _FALLBACK_KEYS = ("software.name", "software.id")
@@ -37,7 +37,7 @@ _FALLBACK_KEYS = ("software.name", "software.id")
 _ORDER_KEYS = {
     "name": ("software.name", "software.id"),
     "year": ("year.name", "software.name", "software.id"),
-    "publisher": ("maker.name", "software.name", "software.id"),
+    "publisher": ("company.name", "software.name", "software.id"),
 }
 # Rows per Prev/Next page.
 PAGE_SIZE = 100
@@ -220,31 +220,31 @@ def define_filter(connection: sqlite3.Connection, filter_lists: dict | None):
 
 # Sort keys of the boundary row (software of the current set).
 _BOUNDARY_SELECT = (
-    "SELECT software.name, year.name, maker.name, software.id FROM software "
+    "SELECT software.name, year.name, company.name, software.id FROM software "
     "JOIN year ON year.id = software.year_id "
-    "JOIN maker ON maker.id = software.developer_id")
+    "JOIN company ON company.id = software.developer_id")
 # The complete list reads software directly (one row per software, the name
 # order follows ix_software_name) instead of DISTINCT over all sets.
 _COMPLETE_FROM = (
     "FROM software JOIN year ON year.id = software.year_id "
-    "JOIN maker ON maker.id = software.developer_id")
+    "JOIN company ON company.id = software.developer_id")
 _COMPLETE_SELECT = (
-    "SELECT software.id, software.name, year.name as year, maker.name as maker "
+    "SELECT software.id, software.name, year.name as year, company.name as company "
     + _COMPLETE_FROM)
 
 
 def _prev_row():
     """Return the Prev sentinel row."""
-    return {'id': "prev", 'name': "", 'year': "<<<", 'maker': '<<<'}
+    return {'id': "prev", 'name': "", 'year': "<<<", 'company': '<<<'}
 
 
 def _next_row():
     """Return the Next sentinel row."""
-    return {'id': "next", 'name': "", 'year': ">>>", 'maker': '>>>'}
+    return {'id': "next", 'name': "", 'year': ">>>", 'company': '>>>'}
 
 
 def _fetch_boundary(cursor, set_id, software_id):
-    """Return ``(name, year, maker, software id)`` of the current software."""
+    """Return ``(name, year, company, software id)`` of the current software."""
 
     if set_id:
         cursor.execute(
@@ -273,7 +273,7 @@ def _key_values(keys, boundary):
     """Return the values of the sort ``keys`` of a boundary row."""
 
     values = {"software.name": boundary[0], "year.name": boundary[1],
-              "maker.name": boundary[2], "software.id": boundary[3]}
+              "company.name": boundary[2], "software.id": boundary[3]}
     return [values[k] for k in keys]
 
 
@@ -460,7 +460,7 @@ def execute_statement(connection: sqlite3.Connection, state: GamelistFilter,  # 
                       set_id=None, software_id=None, prevnext=None):
     """Run one game list query for ``state``; return ``(slist, pos, result_count)``.
 
-    Rows are dicts with ``id``/``name``/``year``/``maker``, plus the
+    Rows are dicts with ``id``/``name``/``year``/``company``, plus the
     ``prev``/``next`` sentinel rows. An unknown ``state.order`` is reset in
     place to the fallback, so :class:`Gamelist` can take it over. An active
     filter that leaves nothing is retried once without it. The complete list
@@ -554,11 +554,11 @@ def execute_statement(connection: sqlite3.Connection, state: GamelistFilter,  # 
                 i_order = page_order
                 limit = page_limit
             select_statement = f"SELECT DISTINCT \
-                    software.id, software.name, year.name as year, maker.name as maker \
+                    software.id, software.name, year.name as year, company.name as company \
                 FROM sets \
                     JOIN software ON software.id = sets.softwarelink_id \
                     JOIN year ON year.id = software.year_id \
-                    JOIN maker ON maker.id = software.developer_id \
+                    JOIN company ON company.id = software.developer_id \
                 {i_where} ORDER BY {i_order} {limit}"
             cursor.execute(select_statement, i_params)
             slist = [dict(row) for row in cursor.fetchall()]
@@ -656,37 +656,37 @@ def swl_query(swl_name):
     return 'JOIN swl ON swl.id = sets.swllink_id', 'swl.name = ?', [swl_name]
 
 
-def maker_query(connection: sqlite3.Connection, maker):
-    """Return the selector of a maker name, including its clone family.
+def company_query(connection: sqlite3.Connection, company):
+    """Return the selector of a company name, including its clone family.
 
-    The family is the parent maker and its direct ``cloneof_id`` children;
+    The family is the parent company and its direct ``cloneof_id`` children;
     deeper descendants are not included.
     """
 
     cursor = connection.cursor()
     try:
-        # An unknown maker has no row: no ids, the name match finds nothing.
-        cursor.execute("SELECT id, cloneof_id FROM maker WHERE maker.name = ?", (maker,))
+        # An unknown company has no row: no ids, the name match finds nothing.
+        cursor.execute("SELECT id, cloneof_id FROM company WHERE company.name = ?", (company,))
         row = cursor.fetchone()
         cloneof_id = None
         if row is not None:
             cloneof_id = row['cloneof_id'] or row['id']
-        all_maker_ids = []
+        all_company_ids = []
         if cloneof_id:
-            cursor.execute("SELECT id FROM maker \
+            cursor.execute("SELECT id FROM company \
                 WHERE cloneof_id = ? OR id = ?", (cloneof_id, cloneof_id))
             for i in cursor.fetchall():
-                all_maker_ids.append(str(i['id']))
+                all_company_ids.append(str(i['id']))
     finally:
         cursor.close()
-    join = 'JOIN maker ON maker.id = sets.publisher_id'
-    if all_maker_ids:
-        where = 'maker.id IN ({})'.format(
-            ",".join("?" * len(all_maker_ids)))
-        params = all_maker_ids
+    join = 'JOIN company ON company.id = sets.publisher_id'
+    if all_company_ids:
+        where = 'company.id IN ({})'.format(
+            ",".join("?" * len(all_company_ids)))
+        params = all_company_ids
     else:
-        where = 'maker.name = ?'
-        params = [maker]
+        where = 'company.name = ?'
+        params = [company]
     return join, where, params
 
 
@@ -845,9 +845,9 @@ class Gamelist:
         self.join, self.where, self.where_params = players_query(players)
         return self.execute_statement(set_id)
 
-    def get_by_maker(self, maker, set_id):
-        self.join, self.where, self.where_params = maker_query(
-            self._get_connection(), maker)
+    def get_by_company(self, company, set_id):
+        self.join, self.where, self.where_params = company_query(
+            self._get_connection(), company)
         return self.execute_statement(set_id)
 
     def get_by_swl(self, swl_name, set_id):

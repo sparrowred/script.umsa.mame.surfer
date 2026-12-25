@@ -128,9 +128,9 @@ def show_spc_tracks(ctx, pos=0):
 
     spc = ctx.gamelist.listing.spc_set
     labels = track_labels(ctx.services, spc)
-    rows = [{'id': f"{ENTRY_SPC_TRACK}::{number}", 'name': label, 'year': '', 'maker': ''}
+    rows = [{'id': f"{ENTRY_SPC_TRACK}::{number}", 'name': label, 'year': '', 'company': ''}
             for number, label in enumerate(labels, start=1)]
-    rows.append({'id': f"{ENTRY_ALBUM}::1", 'name': tr(S.LIST_PLAY_ALBUM), 'year': '', 'maker': ''})
+    rows.append({'id': f"{ENTRY_ALBUM}::1", 'name': tr(S.LIST_PLAY_ALBUM), 'year': '', 'company': ''})
     gamelist_workflows.popup_gamelist(
         ctx.gamelist, rows, tr(S.LIST_SPC_TRACKS, spc.gamename),
         pos=pos, kind=KIND_SPC_TRACKS)

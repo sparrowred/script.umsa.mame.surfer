@@ -19,10 +19,10 @@ from umsa_gui.constants import (
     ENTRY_SERIES,
     M_ALL,
     M_CAT,
+    M_COMPANY,
     M_FAVORITES,
     M_LSSAVER,
     M_MACHINE,
-    M_MAKER,
     M_PLAYERS,
     M_PLAYSTAT,
     M_REC,
@@ -47,7 +47,7 @@ def _action_row(action, name):
     """Return a list row that starts ``action`` when clicked."""
 
     return {'id': f"{ENTRY_ACTION}::{action}", 'name': name,
-            'year': ">>>", 'maker': "<<<"}
+            'year': ">>>", 'company': "<<<"}
 
 
 def all_games(ctx):
@@ -117,10 +117,10 @@ def players(ctx):
     return results, pos, gl_label, gl_options
 
 
-def maker(ctx):
+def company(ctx):
     """Return the sets of the publisher of the selected software."""
 
-    results, pos, count = ctx.db.gamelist.get_by_maker(
+    results, pos, count = ctx.db.gamelist.get_by_company(
         ctx.actset['publisher'],
         ctx.actset['id']
     )
@@ -191,12 +191,12 @@ def machine(ctx):
         for row in temp_results:
             row['text'] = _machine_text(row, dats.get(row['id'], {}).get(DAT_HISTORY))
         results.extend(temp_results)
-        results.append({'id': 0, 'name': "----------", 'year': '', 'maker': ''})
+        results.append({'id': 0, 'name': "----------", 'year': '', 'company': ''})
         gl_label = tr(S.LIST_MACHINES_FOR, swl_label(ctx.actset, with_system=True),
                       len(temp_results))
     for i in emus:
         results.append({'id': f"emu_conn::{i['emu_conn_id']}",
-                        'name': i['name'], 'year': '', 'maker': ''})
+                        'name': i['name'], 'year': '', 'company': ''})
     if ctx.actset['swl_name'] == 'exodos':
         results.append(_action_row(ACTION_START_EXODOS, tr(S.START_EXODOS)))
         results.append(_action_row(
@@ -240,7 +240,7 @@ def last_saver(ctx):
             {'name': set_info['name'],
              'id': str(software_id),
              'year': set_info['year'],
-             'maker': set_info['maker'],
+             'company': set_info['company'],
             }
         )
     return results, 0, tr(S.LIST_SAVER_SESSION), ()
@@ -261,7 +261,7 @@ def favorite_rows(rows, order):
         if swl_title != heading:
             heading = swl_title
             result.append({'id': '0', 'name': f"[B]{swl_title}[/B]",
-                           'year': '', 'maker': ''})
+                           'year': '', 'company': ''})
         result.append(row)
     return result
 
@@ -306,10 +306,10 @@ def _search_rows(found_rows):
                     'id': f"{ENTRY_SERIES}::{row['series_id']}",
                     'name': tr(S.LIST_SERIES_ROW, row['series_name'],
                                len(members[row['series_id']])),
-                    'year': '', 'maker': ''})
+                    'year': '', 'company': ''})
             continue
         set_rows.append({'id': row['id'], 'name': row['set_name'],
-                         'year': row['year'], 'maker': row['maker'],
+                         'year': row['year'], 'company': row['company'],
                          'set_id': row['set_id']})
     return series_rows + set_rows
 
@@ -333,7 +333,7 @@ GAMELIST_STRATEGIES = {
     M_CAT: category,
     M_YEAR: year,
     M_PLAYERS: players,
-    M_MAKER: maker,
+    M_COMPANY: company,
     M_PLAYSTAT: play_status,
     M_MACHINE: machine,
     M_SOURCE: source,

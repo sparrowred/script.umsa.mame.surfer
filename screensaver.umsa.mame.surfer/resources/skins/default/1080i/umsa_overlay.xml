@@ -11,7 +11,7 @@
      Every part stands 24 px from the edges of the screen (MARGIN of left_art.py),
      so that the artwork stays free; the zoom of Kodi's video calibration is the
      remedy for a TV that cuts the edges. The game info is 76 high: 42 (name) and
-     34 (maker), with the machine picture beside it. The left artwork gets a frame
+     34 (company), with the machine picture beside it. The left artwork gets a frame
      of the same plate: a bordertexture follows the size of the picture and is
      missing without one. The machine picture lies centered in a plate of a fixed
      size, always as high as the two texts. Text and machine plate touch at x 1770,
@@ -105,7 +105,7 @@
                 <align>right</align>
                 <itemgap>0</itemgap>
                 <control type="button" id="108">
-                    <description>maker (category)</description>
+                    <description>company (category)</description>
                     <width min="1" max="1350">auto</width>
                     <height>34</height>
                     <visible>!String.IsEmpty(Control.GetLabel(108))</visible>

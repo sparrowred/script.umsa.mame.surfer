@@ -36,6 +36,7 @@ from .constants import (
     M_ALL,
     M_ASETTINGS,
     M_CAT,
+    M_COMPANY,
     M_EXIT,
     M_FAVORITES,
     M_FILTER,
@@ -43,7 +44,6 @@ from .constants import (
     M_HELP,
     M_LSSAVER,
     M_MACHINE,
-    M_MAKER,
     M_MEDIA,
     M_PLAY_MUSIC,
     M_PLAYERS,
@@ -133,7 +133,7 @@ def build_sublist_menu(ctx, select):
     if series:
         list_items.append(_menu_item(tr(S.MENU_SERIES, series), str(M_SERIES)))
 
-    list_items.append(_menu_item(tr(S.MENU_MAKER), str(M_MAKER)))
+    list_items.append(_menu_item(tr(S.MENU_COMPANY), str(M_COMPANY)))
     list_items.append(_menu_item(tr(S.MENU_CATEGORY), str(M_CAT)))
 
     if any(find_recommended(set_dats) for set_dats in ctx.software.all_dat.values()):

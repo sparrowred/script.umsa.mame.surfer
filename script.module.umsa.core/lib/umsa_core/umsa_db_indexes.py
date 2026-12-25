@@ -9,12 +9,11 @@ import time
 
 from .logging import log
 
-# (index name, table, indexed expression) - the indexes of the umsa.info
-# build of 2026-11-15 on tables that are still read
+# (index name, table, indexed expression)
 UMSA_INDEXES = (
     ('ix_compilations_compilation_id', 'compilations', 'compilation_id'),
     ('ix_compilations_software_id', 'compilations', 'software_id'),
-    ('ix_maker_cloneof_id', 'maker', 'cloneof_id'),
+    ('ix_company_cloneof_id', 'company', 'cloneof_id'),
     ('ix_series_seq_series_id', 'series_seq', 'series_id'),
     ('ix_series_seq_software_id', 'series_seq', 'software_id'),
     ('ix_sets_classification_id', 'sets', 'classification_id'),

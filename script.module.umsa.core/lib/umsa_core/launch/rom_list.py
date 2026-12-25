@@ -101,7 +101,7 @@ class _Resolver:
         self.first_line: dict[str, int] = {}
         self._series: list | None = None
 
-    def entry(self, mark, software_id, name, year, maker, line) -> ReviewEntry | None:
+    def entry(self, mark, software_id, name, year, company, line) -> ReviewEntry | None:
         """Return the entry of a software, ``None`` when it has no arcade set.
 
         A software listed under an earlier line becomes a duplicate entry.
@@ -115,7 +115,7 @@ class _Resolver:
             return ReviewEntry(MARK_DUPLICATE, key, f'(line {self.first_line[key]})')
         self.first_line[key] = line
         present = sum(1 for row in sets if self.available(row['name']))
-        credit = ', '.join(part for part in (maker, year) if part)
+        credit = ', '.join(part for part in (company, year) if part)
         label = f'{name} ({credit})' if credit else name
         return ReviewEntry(
             mark, key, f'{label} {_DASH} {len(sets)} sets, {present} in collection')
@@ -131,7 +131,7 @@ class _Resolver:
         except TypeError:
             return None
         entry = self.entry(MARK_COPY, info['software_id'], info['name'],
-                           info['year'], info['maker'], line)
+                           info['year'], info['company'], line)
         if entry is None:
             return None
         return ReviewBlock(name, f"set {match.group(2).strip()}", [entry])
@@ -167,7 +167,7 @@ class _Resolver:
             entries = []
             for row in self.games.get_series_entries(series['id']):
                 entry = self.entry(MARK_COPY, row['id'], row['name'],
-                                   row['year'], row['maker'], line)
+                                   row['year'], row['company'], line)
                 if entry is not None:
                     entries.append(entry)
             if entries:
@@ -196,7 +196,7 @@ class _Resolver:
         entries = []
         for row in chosen:
             entry = self.entry(mark, row['id'], row['name'], row['year'],
-                               row['maker'], line)
+                               row['company'], line)
             if entry is not None:
                 entries.append(entry)
         return ReviewBlock(term, note, entries) if entries else None

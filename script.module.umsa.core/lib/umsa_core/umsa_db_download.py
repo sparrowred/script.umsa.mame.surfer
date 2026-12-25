@@ -3,8 +3,9 @@
 Only the ``umsa.db`` member is extracted to a temporary file, checked, given
 its indexes and moved into place with ``os.replace``; a failed download never
 touches the existing ``umsa.db`` or any other file of the profile. When the
-server publishes ``umsa_db.zip.sha256``, the archive is verified against it
-before it is opened. :mod:`umsa_core.cabinet_pack` uses the same steps.
+server publishes ``umsa_db.zip.sha256``, an archive that is already installed
+is not downloaded again, and a new one is verified before it is opened.
+:mod:`umsa_core.cabinet_pack` uses the same steps.
 """
 
 import hashlib
@@ -14,6 +15,7 @@ import shutil
 import sqlite3
 import tempfile
 import zipfile
+from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 from urllib.error import HTTPError
@@ -22,6 +24,7 @@ from . import umsa_db_indexes
 from .http_fetch import open_url
 from .logging import log
 from .media_files import damaged_member_as_bad_zip
+from .sqlite import connect_sqlite_readonly
 
 UMSA_DB_URL = "https://umsa.info/umsa_db.zip"
 UMSA_DB_NAME = "umsa.db"
@@ -114,6 +117,36 @@ def _expected_sha256():
     except (OSError, http.client.HTTPException) as error:
         log(f"UMSA db: checksum not available ({error})", level="warning")
         return None
+
+
+def _installed_sha256(path):
+    """Return the SHA-256 of the archive the database ``path`` came from.
+
+    ``None`` when there is no database or it does not say.
+    """
+
+    try:
+        with closing(connect_sqlite_readonly(path)) as connection:
+            row = connection.execute("SELECT archive_sha256 FROM umsa_download").fetchone()
+    except sqlite3.Error:
+        return None
+    return row[0] if row else None
+
+
+def _store_sha256(path, archive_sha256):
+    """Note the archive the database file ``path`` came from in the file itself.
+
+    The indexes change the file, so its own hash says nothing about the archive.
+    """
+
+    try:
+        with closing(sqlite3.connect(os.fspath(path))) as connection:
+            connection.execute("CREATE TABLE umsa_download (archive_sha256 TEXT NOT NULL)")
+            connection.execute("INSERT INTO umsa_download VALUES (?)", (archive_sha256,))
+            connection.commit()
+    except sqlite3.Error as error:
+        raise UmsaDbDownloadError(
+            f"writing the checksum to {UMSA_DB_NAME} failed: {error}") from error
 
 
 def verify_checksum(data, expected):
@@ -212,8 +245,13 @@ def remove_stale_parts(data_dir, name):
             level="info")
 
 
-def download_and_update_umsa_db(data_dir, progress, title='Updating UMSA database'):
+def download_and_update_umsa_db(data_dir, progress, title='Updating UMSA database',
+                                force=False):
     """Download the UMSA database archive and replace ``data_dir/umsa.db``.
+
+    Nothing is downloaded when the installed ``umsa.db`` came from the
+    published archive, unless ``force`` is set. Without a published checksum
+    the archive is always downloaded.
 
     ``progress`` is called as ``progress(percent, title, message)``; ``message``
     is ``None`` for the plain percentage updates during download (only sent
@@ -227,6 +265,9 @@ def download_and_update_umsa_db(data_dir, progress, title='Updating UMSA databas
     ``.part`` file is removed. Network errors (``OSError``) and exceptions
     raised by ``progress`` propagate as they are.
 
+    Returns:
+        Whether a new ``umsa.db`` was installed.
+
     Raises:
         UmsaDbDownloadError: When the download is incomplete, the checksum
             file is not a hash or the archive differs from it, the archive is
@@ -237,9 +278,14 @@ def download_and_update_umsa_db(data_dir, progress, title='Updating UMSA databas
 
     data_dir = Path(data_dir)
     data_dir.mkdir(parents=True, exist_ok=True)
+    target = data_dir / UMSA_DB_NAME
+
+    expected = _expected_sha256()
+    if expected is not None and not force and _installed_sha256(target) == expected:
+        log("UMSA db: the installed database is current", level="info")
+        return False
 
     data = download_archive(UMSA_DB_URL, progress, title)
-    expected = _expected_sha256()
     if expected is not None:
         verify_checksum(data, expected)
 
@@ -256,7 +302,10 @@ def download_and_update_umsa_db(data_dir, progress, title='Updating UMSA databas
         _build_indexes(
             tmp_db,
             lambda index, total: progress(99, title, 'building indexes...'))
-        os.replace(tmp_db, data_dir / UMSA_DB_NAME)
+        if expected is not None:
+            _store_sha256(tmp_db, expected)
+        os.replace(tmp_db, target)
     finally:
         if tmp_db.exists():
             tmp_db.unlink()
+    return True

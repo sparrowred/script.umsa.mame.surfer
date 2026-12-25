@@ -2,7 +2,7 @@
 
 Metadata contract of a queued video: set id and software id travel as the
 unique ids ``umsa_set_id`` and ``umsa_software_id``; the machine picture as
-trailer, the left picture as first director and ``"<year>, <maker>"`` (plus
+trailer, the left picture as first director and ``"<year>, <company>"`` (plus
 `` · <system>`` when known) as first genre (Kodi has no free fields).
 """
 
@@ -117,7 +117,7 @@ def build_video_item(art, machine_pic, snapshot, gui):
     video_item = gui.ListItem(art['gamename'])
     video_tag = video_item.getVideoInfoTag()
     video_tag.setTitle(art['gamename'])
-    genre = f"{art['year']}, {art['maker']}"
+    genre = f"{art['year']}, {art['company']}"
     if art.get('system_abbr'):
         genre = f"{genre} \u00b7 {art['system_abbr']}"
     video_tag.setGenres([genre])

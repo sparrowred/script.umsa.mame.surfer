@@ -115,9 +115,9 @@ def show_sid_tunes(ctx, pos=0):
     listing = ctx.gamelist.listing
     sid = listing.sid_tune
     labels = tune_labels(ctx.services, sid, listing.sid_start)
-    rows = [{'id': f"sidtune::{tune}", 'name': label, 'year': '', 'maker': ''}
+    rows = [{'id': f"sidtune::{tune}", 'name': label, 'year': '', 'company': ''}
             for tune, label in enumerate(labels, start=1)]
-    rows.append({'id': f"{ENTRY_ALBUM}::1", 'name': tr(S.LIST_PLAY_ALBUM), 'year': '', 'maker': ''})
+    rows.append({'id': f"{ENTRY_ALBUM}::1", 'name': tr(S.LIST_PLAY_ALBUM), 'year': '', 'company': ''})
     gamelist_workflows.popup_gamelist(
         ctx.gamelist, rows, tr(S.LIST_SID_TUNES, f"{sid.name} - {sid.gamename}"),
         pos=pos, kind=KIND_SID_TUNES)

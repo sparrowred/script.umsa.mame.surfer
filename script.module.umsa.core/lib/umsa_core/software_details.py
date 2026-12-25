@@ -352,7 +352,7 @@ class SoftwareDetails:
     def get_favorites(self, order=FAVORITE_DEFAULT):
         """Return the favourite sets as game list rows.
 
-        Rows are ``{'id': software id, 'set_id', 'name', 'year', 'maker',
+        Rows are ``{'id': software id, 'set_id', 'name', 'year', 'company',
         'swl', 'swl_description'}``. ``order`` is one of
         :data:`FAVORITE_ORDERS`: ``name``, ``year`` and ``publisher``
         ascending, ``swl`` by software list description (short name when it
@@ -377,7 +377,7 @@ class SoftwareDetails:
                 continue
             rows.append({'id': info['software_id'], 'set_id': set_id,
                          'name': info['name'], 'year': info['year'],
-                         'maker': info['maker'], 'swl': info['swl'],
+                         'company': info['company'], 'swl': info['swl'],
                          'swl_description': info['swl_description']})
 
         def by_name(row):
@@ -389,7 +389,7 @@ class SoftwareDetails:
         elif order == 'swl':
             rows.sort(key=lambda row: (row['swl_description'] or row['swl'] or '').casefold())
         elif order == 'publisher':
-            rows.sort(key=lambda row: (row['maker'] or '').casefold())
+            rows.sort(key=lambda row: (row['company'] or '').casefold())
         elif order == 'last_played':
             status = self._status.get_status_for_sets(row['set_id'] for row in rows)
 
@@ -434,7 +434,7 @@ class SoftwareDetails:
                     "play_count": i['play_count'],
                     "name": software['name'],
                     "year": software['year'],
-                    "maker": software['maker'],
+                    "company": software['company'],
                 }
         ordered = sorted(software_dict.items(), key=lambda t: t[1][order])
         for software_id, status in ordered[::-1]:
@@ -453,8 +453,8 @@ class SoftwareDetails:
                 last = f"{time_played}, {status['play_count']}x"
                 first = last_nice
 
-            name = f"{status['name']} ({status['year']}, {status['maker']})"
-            results.append({'id': software_id, 'name': name, 'year': first, 'maker': last,})
+            name = f"{status['name']} ({status['year']}, {status['company']})"
+            results.append({'id': software_id, 'name': name, 'year': first, 'company': last,})
 
         return results, 0
 
@@ -648,7 +648,7 @@ class SoftwareDetails:
                     'source': machine['source'],
                     'driver': set_drivers[machine['id']],
                     'year': machine['year'],
-                    'publisher': machine['maker'],
+                    'publisher': machine['company'],
                     'swl_name': machine['swl'],
                     **type_fields,
                     'swl_description': machine['swl_description'],

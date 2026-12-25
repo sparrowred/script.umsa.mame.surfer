@@ -307,7 +307,7 @@ class SoftwareSearch:
                 'id': software_id,
                 'name': detail['name'],
                 'year': detail['year'] or '',
-                'maker': detail['maker'] or '',
+                'company': detail['company'] or '',
                 'set_id': candidate['id'],
                 'set_name': candidate['gamename'],
                 'rank': key[0],
@@ -318,7 +318,7 @@ class SoftwareSearch:
 
     @staticmethod
     def _details(connection, software_ids):
-        """Return ``(details, series)``: name/year/maker and first series per software."""
+        """Return ``(details, series)``: name/year/company and first series per software."""
 
         if not software_ids:
             return {}, {}
@@ -327,9 +327,9 @@ class SoftwareSearch:
         try:
             cursor.execute(
                 "SELECT software.id, software.name, year.name AS year, "
-                "maker.name AS maker FROM software "
+                "company.name AS company FROM software "
                 "LEFT JOIN year ON year.id = software.year_id "
-                "LEFT JOIN maker ON maker.id = software.developer_id "
+                "LEFT JOIN company ON company.id = software.developer_id "
                 f"WHERE software.id IN ({marks})", software_ids)
             details = {row['id']: dict(row) for row in cursor.fetchall()}
             cursor.execute(

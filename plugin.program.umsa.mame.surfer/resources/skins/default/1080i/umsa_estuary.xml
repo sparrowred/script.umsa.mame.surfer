@@ -222,18 +222,18 @@
       <posy>62</posy>
       <width>795</width>
       <height>38</height>
-      <label>$INFO[Container(4003).ListItem.Property(Year)]  •  $INFO[Container(4003).ListItem.Property(Maker)]</label>
+      <label>$INFO[Container(4003).ListItem.Property(Year)]  •  $INFO[Container(4003).ListItem.Property(Company)]</label>
       <font>font13</font>
       <textcolor>FF91C98A</textcolor>
       <visible>!Control.HasFocus(4000)</visible>
     </control>
     <control type="label">
-      <description>Year and maker, bright while the software title has focus</description>
+      <description>Year and company, bright while the software title has focus</description>
       <posx>75</posx>
       <posy>62</posy>
       <width>795</width>
       <height>38</height>
-      <label>$INFO[Container(4003).ListItem.Property(Year)]  •  $INFO[Container(4003).ListItem.Property(Maker)]</label>
+      <label>$INFO[Container(4003).ListItem.Property(Year)]  •  $INFO[Container(4003).ListItem.Property(Company)]</label>
       <font>font13</font>
       <textcolor>FF35F04E</textcolor>
       <visible>Control.HasFocus(4000)</visible>

@@ -112,10 +112,10 @@ def _default(name, is_default):
     return tr(S.XML_DEFAULT_MARK, name) if is_default else name
 
 
-def _name_line(name, year, maker):
-    """Return ``<name> (c) <year> <maker>`` with the parts that exist."""
+def _name_line(name, year, company):
+    """Return ``<name> (c) <year> <company>`` with the parts that exist."""
 
-    rest = ' '.join(part for part in (year, maker) if part)
+    rest = ' '.join(part for part in (year, company) if part)
     return tr(S.DAT_NAME_LINE, name, rest) if rest else name
 
 

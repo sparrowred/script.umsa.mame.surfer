@@ -207,20 +207,20 @@ def _marp_entries(ctx, set_info):
     media = ctx.services.ggdb.status.get_further_media(set_info['id'])
     if not (media and media['marp']):
         return [{'name': _heading_label(S.MEDIA_REPLAYS_SEARCH), 'id': MARP_SEARCH_ID,
-                 'year': '', 'maker': ''}]
+                 'year': '', 'company': ''}]
     stored = parse_stored(media['marp'])
     if not stored.valid:
         xbmc.log(f"UMSA gui: stored replays of set {set_info['id']} are unreadable",
                  xbmc.LOGWARNING)
-    rows = [{'name': _heading_label(S.MEDIA_REPLAYS), 'id': MARP_SEARCH_ID, 'year': '', 'maker': ''}]
+    rows = [{'name': _heading_label(S.MEDIA_REPLAYS), 'id': MARP_SEARCH_ID, 'year': '', 'company': ''}]
     for replay in stored.replays:
         rows.append({
             'name': f"{replay['player']} ({replay['percentage']} - {replay['points']})",
             'id': f"{replay['set_name']}::{replay['download']}",
-            'year': replay['rank'], 'maker': replay['version']})
+            'year': replay['rank'], 'company': replay['version']})
     if stored.more:
         rows.append({'name': tr(S.MEDIA_REPLAYS_MORE), 'id': MARP_MORE_ID,
-                     'year': '', 'maker': ''})
+                     'year': '', 'company': ''})
     return rows
 
 
@@ -251,7 +251,7 @@ def _sid_entry(ctx, art):
         xbmc.log(f"UMSA gui: SID tunes could not be read: {error}", xbmc.LOGWARNING)
         lengths = None
     name = tr(S.SID_ENTRY, stem, len(lengths)) if lengths else tr(S.SID_ENTRY_PLAIN, stem)
-    return {'name': name, 'id': f"{ENTRY_SID}::{art['art_id']}", 'year': '', 'maker': ''}
+    return {'name': name, 'id': f"{ENTRY_SID}::{art['art_id']}", 'year': '', 'company': ''}
 
 
 def _sorted_titles(names, titles):
@@ -285,7 +285,7 @@ def _add_media_files(ctx, video, manual, music, extras):
                 groups[group].append(
                     {'name': _file_label(set_info, art, group),
                      'id': f"{ENTRY_MEDIA_FILE}::{art['art_id']}",
-                     'year': '', 'maker': ''})
+                     'year': '', 'company': ''})
 
 
 def exodos_youtube_id(services, actset):
@@ -309,7 +309,7 @@ def _exodos_youtube_entry(ctx):
     if video_id is None:
         return None
     return {'name': ctx.software.actset['gamename'], 'id': f"yt::{video_id}",
-            'year': '', 'maker': ''}
+            'year': '', 'company': ''}
 
 
 def _heading_label(string_id):
@@ -322,7 +322,7 @@ def _heading(string_id, group):
     """Return the heading row of a media group: ``group::<group>``."""
 
     return {'name': _heading_label(string_id), 'id': f"{ENTRY_GROUP}::{group}",
-            'year': '', 'maker': ''}
+            'year': '', 'company': ''}
 
 
 def _artwork_entries(software):
@@ -350,7 +350,7 @@ def _artwork_entries(software):
 def _artwork_row(key, name):
     """Return the slideshow row ``artwork::<key>`` of the artwork group."""
 
-    return {'name': name, 'id': f"{ENTRY_ARTWORK}::{key}", 'year': '', 'maker': ''}
+    return {'name': name, 'id': f"{ENTRY_ARTWORK}::{key}", 'year': '', 'company': ''}
 
 
 def choose_media(ctx):
@@ -366,11 +366,11 @@ def choose_media(ctx):
     if ctx.software.vgms:
         # show the title, keep the short set name as id for playback
         for title, vgmitem in _sorted_titles(ctx.software.vgms, ctx.software.vgm_titles):
-            music.append({'name': title, 'id': "vgm::" + vgmitem, 'year': '', 'maker': ''})
+            music.append({'name': title, 'id': "vgm::" + vgmitem, 'year': '', 'company': ''})
     if ctx.software.spcs and optional_plugins.music_players(ctx.settings.music).spc_playable():
         for title, spcitem in _sorted_titles(ctx.software.spcs, ctx.software.spc_titles):
             music.append({'name': tr(S.SPC_ENTRY, title), 'id': f"{ENTRY_SPC}::{spcitem}",
-                        'year': '', 'maker': ''})
+                        'year': '', 'company': ''})
     xbmc.log(f"UMSA gui: choose media - vgmlist {music}", xbmc.LOGDEBUG)
     _add_media_files(ctx, video, manual, music, extras)
     media = ctx.services.ggdb.status.get_further_media(ctx.software.actset['id'])
@@ -380,10 +380,10 @@ def choose_media(ctx):
         hits = youtube_scrape.parse_stored(media['youtube'] if media else None)
         heading = S.MEDIA_YOUTUBE if hits else S.MEDIA_YOUTUBE_SEARCH
         yt_list = [{'name': _heading_label(heading), 'id': YOUTUBE_SEARCH_ID,
-                    'year': '', 'maker': ''}]
+                    'year': '', 'company': ''}]
         for video_id, title in hits:
             yt_list.append(
-                {'name': title, 'id': f"yt::{video_id}", 'year': '', 'maker': ''})
+                {'name': title, 'id': f"yt::{video_id}", 'year': '', 'company': ''})
 
     exodos_video = _exodos_youtube_entry(ctx)
     if exodos_video and yt_list:
@@ -490,9 +490,9 @@ def show_vgm_tracks(ctx, set_name, pos=0):
 
     tracks = vgm_track_lengths(vgm_archive(ctx.services.emulation, set_name))
     labels = vgm_track_labels(ctx, set_name, tracks)
-    rows = [{'id': f"{ENTRY_VGM_TRACK}::{number}", 'name': label, 'year': '', 'maker': ''}
+    rows = [{'id': f"{ENTRY_VGM_TRACK}::{number}", 'name': label, 'year': '', 'company': ''}
             for number, label in enumerate(labels, start=1)]
-    rows.append({'id': f"{ENTRY_ALBUM}::1", 'name': tr(S.LIST_PLAY_ALBUM), 'year': '', 'maker': ''})
+    rows.append({'id': f"{ENTRY_ALBUM}::1", 'name': tr(S.LIST_PLAY_ALBUM), 'year': '', 'company': ''})
     ctx.gamelist.listing.vgm_set = set_name
     title = ctx.software.vgm_titles.get(set_name) or set_name
     gamelist_workflows.popup_gamelist(
@@ -663,10 +663,10 @@ def show_loaded_tracks(ctx, pos=1):
     rows = []
     for index, loaded in enumerate(ctx.gamelist.listing.all_tracks, start=1):
         rows.append({'id': f"{ENTRY_ALL_TRACK_SET}::{index}",
-                     'name': f"[B]{loaded.title}[/B]", 'year': '', 'maker': ''})
+                     'name': f"[B]{loaded.title}[/B]", 'year': '', 'company': ''})
         for number, label in enumerate(_track_labels(ctx, loaded), start=1):
             rows.append({'id': f"{ENTRY_ALL_TRACK}::{loaded.kind}|{loaded.key}|{number}",
-                         'name': label, 'year': '', 'maker': ''})
+                         'name': label, 'year': '', 'company': ''})
     gamelist_workflows.popup_gamelist(
         ctx.gamelist, rows, tr(S.LIST_ALL_TRACKS), pos=pos, kind=KIND_ALL_TRACKS)
 

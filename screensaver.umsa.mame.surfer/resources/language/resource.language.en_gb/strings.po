@@ -70,7 +70,7 @@ msgid "Show game info"
 msgstr ""
 
 msgctxt "#30156"
-msgid "Show name, year and maker of the game at the bottom of the screen and a small picture on the left."
+msgid "Show name, year and company of the game at the bottom of the screen and a small picture on the left."
 msgstr ""
 
 msgctxt "#30076"

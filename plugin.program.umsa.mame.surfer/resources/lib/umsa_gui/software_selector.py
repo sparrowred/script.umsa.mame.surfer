@@ -126,7 +126,7 @@ def fill_set_list(ctx, pos):
         list_item = xbmcgui.ListItem(label, offscreen=True)
         list_item.setProperty('Titel', gamename)
         list_item.setProperty('Year', set_info['year'])
-        list_item.setProperty('Maker', set_info['publisher'])
+        list_item.setProperty('Company', set_info['publisher'])
         list_item.setProperty('Machine', set_info['machine_label'])
         upper, lower = marker_names(set_info.get('emulation_status'),
                                     set_info.get('system_emulation_status'))

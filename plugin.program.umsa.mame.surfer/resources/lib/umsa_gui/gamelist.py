@@ -36,10 +36,10 @@ from .constants import (
     LABEL_STATUS,
     LISTMODE_MENU,
     M_CAT,
+    M_COMPANY,
     M_FAVORITES,
     M_LSSAVER,
     M_MACHINE,
-    M_MAKER,
     M_MEDIA,
     M_PLAYERS,
     M_PLAYSTAT,
@@ -61,7 +61,7 @@ UNFILTERED_LISTS = (
     M_SOURCE, M_MACHINE, M_SERIES, M_REC, M_FAVORITES, M_LSSAVER, M_PLAYSTAT)
 
 # "Select ..." lists shown page by page, by menu code
-PAGED_SELECT_LISTS = (M_MAKER, M_SOURCE, M_SWL, M_CAT)
+PAGED_SELECT_LISTS = (M_COMPANY, M_SOURCE, M_SWL, M_CAT)
 
 # text of the GAME_LIST_OPTIONS entries, by option key; other keys show as is
 OPTION_LABELS = {
@@ -113,7 +113,7 @@ def _label_list(value):
 
 
 def list_items(rows):
-    """Game-list entries for ``rows`` (``name``, ``id``, optional ``year``/``maker``).
+    """Game-list entries for ``rows`` (``name``, ``id``, optional ``year``/``company``).
 
     label2 carries the id the click and move handlers dispatch on. A row
     with ``set_id`` (search results) carries it as the list item property
@@ -128,10 +128,10 @@ def list_items(rows):
             continue
         item = xbmcgui.ListItem(row['name'], str(row['id']), offscreen=True)
         if 'year' in row:
-            # the skin shows year and maker as ListItem.Writer / ListItem.Studio
+            # the skin shows year and company as ListItem.Writer / ListItem.Studio
             tag = item.getVideoInfoTag()
             tag.setWriters(_label_list(row['year']))
-            tag.setStudios(_label_list(row['maker']))
+            tag.setStudios(_label_list(row['company']))
         if row.get('set_id') is not None:
             # the set a click selects (search results)
             item.setProperty('set_id', str(row['set_id']))
@@ -608,14 +608,14 @@ def gamelist_switch_filter(ctx):
 
 
 def show_fulllist(ctx, what, label):
-    """Show full list of maker, cat, year...
+    """Show full list of company, cat, year...
 
     Menu entries without such a list (Show all, Series, Recommended,
     Favourites, Screensaver session, Play Status) are ignored.
     """
 
-    if what == M_MAKER:
-        my_list = ctx.services.ggdb.games.get_maker()
+    if what == M_COMPANY:
+        my_list = ctx.services.ggdb.games.get_company()
     elif what == M_SWL:
         my_list = ctx.services.ggdb.games.get_swl()
     elif what == M_SOURCE:

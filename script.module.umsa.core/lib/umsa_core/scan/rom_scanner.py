@@ -631,8 +631,8 @@ class _ScanRun(ScanRunBase):
         conn = connect_sqlite_readonly(self._scanner._db_paths.umsa_db)
         try:
             return dict(conn.execute(
-                "SELECT sets.id, maker.name FROM sets JOIN swl ON sets.swllink_id = swl.id "
-                "JOIN maker ON sets.publisher_id = maker.id WHERE swl.name LIKE ?",
+                "SELECT sets.id, company.name FROM sets JOIN swl ON sets.swllink_id = swl.id "
+                "JOIN company ON sets.publisher_id = company.id WHERE swl.name LIKE ?",
                 (WHDLOAD_PREFIX + '%',)))
         finally:
             conn.close()

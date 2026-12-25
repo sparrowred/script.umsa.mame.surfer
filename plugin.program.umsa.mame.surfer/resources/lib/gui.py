@@ -487,12 +487,13 @@ class UMSA(xbmcgui.WindowXML):
         if CORE_DATA_PATHS.umsa_db.is_file():
             self.services.ggdb = open_library(
                 CORE_DATA_PATHS, core, self.services.archive_cache)
-            # a umsa.db without software (broken download) is fetched again,
-            # once, before the default filter is created from it
+            # a umsa.db without software (broken download) or of an older schema
+            # is fetched again, once, before the default filter is created from it
             if not self.services.ggdb.games.has_software():
-                xbmc.log("UMSA gui: onInit: umsa.db holds no software, "
-                         "downloading it again", xbmc.LOGWARNING)
-                if not scan_orchestrator.update(self.ctx.scan_orchestrator, 'db', CORE_DATA_PATHS):
+                xbmc.log("UMSA gui: onInit: umsa.db holds no software or is of an "
+                         "older schema, downloading it again", xbmc.LOGWARNING)
+                if not scan_orchestrator.update(
+                        self.ctx.scan_orchestrator, 'db', CORE_DATA_PATHS, force=True):
                     xbmc.log("UMSA gui: onInit: download failed, closing",
                              xbmc.LOGERROR)
                     self.close()
