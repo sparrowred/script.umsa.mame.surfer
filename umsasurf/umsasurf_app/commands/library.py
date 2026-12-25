@@ -9,6 +9,7 @@ from umsa_core.software_details import FAVORITE_DEFAULT, FAVORITE_ORDERS
 from ..arguments import add_profile_option
 from ..completion import values
 from ..library.find import filter_selections
+from ..library.search import search_games
 from ..terminal.output import say, usage_error
 
 
@@ -61,14 +62,12 @@ def _search_profile(args, home) -> int:
         gamelist = profile.gamelist
         if args.filter is not None:
             gamelist.define_filter(filter_selections(profile, args.filter))
-        found = gamelist.search(args.query)
-        if not found.rows:
-            say(f'No game found for {args.query!r}')
-            gamelist.set_filter_enabled(False)
-            hidden = gamelist.search(args.query)
-            if hidden.rows and not hidden.fuzzy:
-                say(f'{hidden.count} hidden by the filter {args.filter!r}')
-            return 1
+        found = search_games(gamelist, args.query)
+    if not found.rows:
+        say(f'No game found for {args.query!r}')
+        if found.hidden:
+            say(f'{found.hidden} hidden by the filter {args.filter!r}')
+        return 1
     if found.fuzzy:
         say(f'nothing matches {args.query!r}, similar names:')
     for row in found.rows:

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from umsa_core.music_lists import visible_machines
 
@@ -17,10 +17,12 @@ class Game:
         machines: One list of set infos per machine, also the music sets the
             frontend hides; ``media`` of a set are its artwork rows.
         actset: The set that was named; for an ID the one the frontend would open.
+        visible: ``machines`` without the music sets the frontend hides; empty for a named set.
     """
 
     machines: list
     actset: dict
+    visible: list = field(default_factory=list)
 
 
 def find_game(profile, args, show_music: bool) -> Game:
@@ -36,11 +38,21 @@ def find_game(profile, args, show_music: bool) -> Game:
         info = _set_by_name(profile.games, args.set)
         machines, pos_machine, pos_set = _machines(profile, info['software_id'], info['set_id'])
         return Game(machines, machines[pos_machine][pos_set])
-    machines, pos_machine, pos_set = _machines(profile, args.software_id)
+    return open_game(profile, args.software_id, None, show_music)
+
+
+def open_game(profile, software_id: int, set_id: int | None, show_music: bool) -> Game:
+    """Return the game ``software_id`` with the set ``set_id``, else the one the frontend would open.
+
+    Raises:
+        UsageError: There is no such game.
+    """
+
+    machines, pos_machine, pos_set = _machines(profile, software_id, set_id)
     if not machines:
-        raise UsageError(f'there is no game with the ID {args.software_id}')
+        raise UsageError(f'there is no game with the ID {software_id}')
     visible, pos_machine, pos_set = visible_machines(machines, pos_machine, pos_set, show_music)
-    return Game(machines, visible[pos_machine][pos_set])
+    return Game(machines, visible[pos_machine][pos_set], visible)
 
 
 def _machines(profile, software_id, set_id=None) -> tuple:

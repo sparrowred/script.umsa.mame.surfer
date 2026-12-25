@@ -101,22 +101,37 @@ def _report(result, name: str, reason: str, interrupted: bool) -> int:
 
 
 def _run(args, home, interrupt) -> int:
-    """Start the game of the command line, wait for its end and return the exit code.
+    """Start the game of the command line, wait for its end and return the exit code."""
+
+    def choose(profile, settings, mame_available):
+        actset = find_game(profile, args, settings.vgm_show_machine_list).actset
+        return actset, _choose_emulator(
+            actset, profile.emulators, args.emulator, mame_available)
+
+    return run_game(home.host(), choose, interrupt, args.verbose)
+
+
+def run_game(host, choose, interrupt, verbose: bool = False) -> int:
+    """Start a game, wait for its end and return the exit code; everything is told in the terminal.
+
+    Args:
+        host: The ``PythonHost`` of the data.
+        choose: ``choose(profile, settings, mame_available)`` returns the set
+            and the emulator.
+        interrupt: The ``Interrupt`` of Ctrl+C.
+        verbose: Show the log of the start.
 
     Raises:
-        UsageError: The arguments or the settings do not allow the start.
+        UsageError: ``choose`` or the settings do not allow the start.
         ProfileError: A database cannot be used.
     """
 
-    host = home.host()
     settings = read_settings(host)
     paths = EmulationPaths.from_core(settings, sys.platform, str(Path.home()))
     try:
-        with CoreLog(say if args.verbose else None) as log, open_profile(
+        with CoreLog(say if verbose else None) as log, open_profile(
                 host.paths, settings.region_preferences, write_status=True) as profile:
-            actset = find_game(profile, args, settings.vgm_show_machine_list).actset
-            emulator = _choose_emulator(
-                actset, profile.emulators, args.emulator, bool(paths.mame_exe))
+            actset, emulator = choose(profile, settings, bool(paths.mame_exe))
             ui = TerminalUi(interrupt)
             emulation = Emulation.from_settings(
                 settings, paths, str(host.paths.dat_db), ui.choose_system)

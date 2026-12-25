@@ -2,6 +2,7 @@ umsasurf - the UMSA game database on the command line
 
 Needs Python 3.10 or later, nothing else.
 
+  python3 umsasurf.py                   the UI for the terminal
   python3 umsasurf.py --help            all commands
   python3 umsasurf.py config list       which data are in use, all settings
 
@@ -16,8 +17,18 @@ it uses its own data in the folder "data":
   python3 umsasurf.py --portable search "metal slug"
   python3 umsasurf.py --portable start mslug
 
-Music plays until the command ends. VGM needs MAME, SID sidplayfp, SPC ffplay
-or mpv. SIDs come from GameBase64 (setting gb64_dir):
+The UI plays random music, searches while you type, shows favourites and
+history, starts games and plays the tracks of a game. ? shows its keys, the
+first ones: space plays, Tab goes to the next page, / searches, q ends. It
+needs a window of 40 x 10 characters, better 80 x 24. --no-live-search turns
+the search while typing off (F2 does it in the UI), then only Enter searches.
+
+The Python for Windows needs one more package for the UI, the commands do not:
+
+  py -m pip install windows-curses
+
+Music of a command plays until the command ends. VGM needs MAME, SID sidplayfp,
+SPC ffplay or mpv. SIDs come from GameBase64 (setting gb64_dir):
 
   python3 umsasurf.py scan gb64
   python3 umsasurf.py music play --kinds vgm,sid

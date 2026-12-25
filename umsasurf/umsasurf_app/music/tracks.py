@@ -11,12 +11,19 @@ from umsa_core.music.track_list import LoadedSet, listed_sets, music_sets
 from umsa_core.music.vgm_favorites import favorite_tracks
 from umsa_core.music_lists import SPCSETS_LIST, VGMPLAY_LIST
 
-# what a format that cannot play needs
-MISSING_PLAYER = {
+_MISSING_PLAYER = {
     KIND_VGM: 'VGM needs MAME: set mame_exe',
     KIND_SID: 'SID needs sidplayfp: install it or set sidplay_exe',
     KIND_SPC: 'SPC needs ffplay or mpv: install one or set spcplay_exe',
 }
+
+
+def why_not(kind, settings) -> str:
+    """Return what the format ``kind``, which cannot play, needs; ``settings`` of the ``MusicPlayer``."""
+
+    if kind == KIND_SID and settings.sidplay_exe:
+        return 'there are no SIDs: run "umsasurf scan gb64"'
+    return _MISSING_PLAYER[kind]
 
 
 @dataclass(frozen=True)

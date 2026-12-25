@@ -2,6 +2,7 @@
 
 import argparse
 import sqlite3
+import sys
 
 from umsa_core.library import ProfileError
 
@@ -34,12 +35,15 @@ def build_parser() -> tuple:
     # an abbreviation of --portable would only be ignored
     parser = argparse.ArgumentParser(
         prog='umsasurf', allow_abbrev=False,
-        description='Works with the UMSA add-ons of an installed Kodi, else with its own data.')
+        description='Works with the UMSA add-ons of an installed Kodi, else with its own data. '
+                    'Without a command the UI for the terminal starts.')
     # both are taken out of the arguments before Core is loaded
     parser.add_argument('--portable', action='store_true',
                         help='use the own data also when Kodi has the UMSA add-ons')
     parser.add_argument('--kodi', metavar='DIR', help='folder of the Kodi to use')
-    commands = parser.add_subparsers(dest='command', required=True)
+    parser.add_argument('--no-live-search', action='store_true',
+                        help='UI: search only with Enter, not while typing')
+    commands = parser.add_subparsers(dest='command')
     for module in _COMMAND_MODULES:
         module.add_commands(commands)
     return parser, tuple(commands.choices)
@@ -53,8 +57,14 @@ def _normalize(argv, commands) -> list:
     return list(argv)
 
 
+def _start_ui(args, home) -> int:
+    # the commands do without curses
+    from .ui.app import run_ui
+    return run_ui(home, live_search=not args.no_live_search)
+
+
 def main(argv, home) -> int:
-    """Run the command ``argv`` names on the data of ``home``.
+    """Run the command ``argv`` names on the data of ``home``, without one the UI.
 
     The old form ``umsasurf <umsa.db> <query>`` is ``search``.
 
@@ -66,6 +76,12 @@ def main(argv, home) -> int:
 
     parser, commands = build_parser()
     args = parser.parse_args(_normalize(argv, commands))
+    if args.command is None:
+        if not all(stream is not None and stream.isatty() for stream in (sys.stdin, sys.stdout)):
+            parser.error('the following arguments are required: command')
+        args.handler = _start_ui
+    elif args.no_live_search:
+        parser.error('--no-live-search does not go with a command')
     if getattr(args, 'profile', None) is not None:
         home = home.with_profile(args.profile)
     try:

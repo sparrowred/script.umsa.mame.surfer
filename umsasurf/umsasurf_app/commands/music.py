@@ -19,7 +19,7 @@ from ..completion import values
 from ..library.find import Game, filter_selections, find_game
 from ..library.settings import read_settings
 from ..music.playback import Playback
-from ..music.tracks import MISSING_PLAYER, GameTracks, favourite_lines, track_lines
+from ..music.tracks import GameTracks, favourite_lines, track_lines, why_not
 from ..terminal.interrupt import END_SIGNALS, Interrupt
 from ..terminal.output import ProgressLine, UsageError, say
 
@@ -89,19 +89,11 @@ def _play(args, home) -> int:
         missing = [kind for kind in args.kinds or KINDS if kind not in available]
         if missing and (args.kinds or not available):
             raise UsageError('\n  '.join(['cannot play:', *(
-                _why_not(kind, player.settings) for kind in missing)]))
+                why_not(kind, player.settings) for kind in missing)]))
         played = playback.run(player, lambda: player.handle(
             MUSIC_COMMAND_PLAY_PLAYLIST, kinds=args.kinds or available, jingles=args.jingles,
             favorites=args.favourites, filter=selections), Interrupt(END_SIGNALS))
     return _result(played, log)
-
-
-def _why_not(kind, settings) -> str:
-    """Return what the format ``kind`` needs to play."""
-
-    if kind == KIND_SID and settings.sidplay_exe:
-        return 'there are no SIDs: run "umsasurf scan gb64"'
-    return MISSING_PLAYER[kind]
 
 
 def _result(played, log) -> int:
@@ -125,7 +117,7 @@ def _load_tracks(args, settings, profile, player) -> tuple[Game, GameTracks]:
     finally:
         line.end()
     for kind in tracks.missing:
-        say(f'left out: {_why_not(kind, player.settings)}')
+        say(f'left out: {why_not(kind, player.settings)}')
     for title, reason in tracks.failed:
         say(f'left out: {title}: {reason}')
     if not tracks.count:
