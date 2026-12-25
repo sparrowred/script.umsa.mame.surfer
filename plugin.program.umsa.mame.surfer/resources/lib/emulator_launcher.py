@@ -1,29 +1,30 @@
-"""GUI-side emulator launch workflow: preparation, run, status and notifications."""
+"""Start of an emulator in the frontend: dialogs, texts, music and media around the Core launch.
+
+What is prepared, asked and recorded is ``umsa_core.launch.workflow``. The
+music and the media of Kodi rest during the run, and one place turns the
+result into what the user sees.
+"""
 
 from __future__ import annotations
 
-import os
 import time
-import traceback
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
-from uuid import uuid4
 
-from umsa_core import ShutdownRequested, log
-from umsa_core.background_call import CallCancelled, run_in_background
+from umsa_core import log
 from umsa_core.game_labels import make_time_nice
-from umsa_core.launch.emulation import CHDExtractionCancelled
-from umsa_core.launch.emurun import new_emurun
-from umsa_core.launch.preparer import RomNotFoundError
+from umsa_core.launch import workflow
 from umsa_core.launch.rom_cache import CacheCopyCancelled
-from umsa_core.launch.savestates import list_savestates, with_savestate
 from umsa_gui import error_notify
 from umsa_gui import strings as S
 from umsa_gui.strings import tr
 
-# a shorter run is not counted as played (status.db play time and count)
-PLAYTIME_MIN_SECONDS = 60
+# progress of the preparation steps: percent, text
+_STEPS = {
+    workflow.STEP_SEARCH_SCRIPT: (10, S.RUN_SEARCHING_SHELLSCRIPT),
+    workflow.STEP_DOWNLOAD_REPLAY: (20, S.RUN_DOWNLOAD_REPLAY),
+}
 
 
 @dataclass
@@ -33,7 +34,6 @@ class LaunchCtx:
     Attributes:
         wait: Abort-aware wait (``umsa_core.abort.Wait``); True when Kodi shuts down.
         on_shutdown: Called once after a shutdown request ended the launch.
-        detached: Set when Kodi shut down while the emulator ran; it keeps running.
         keep_video: A video that played before UMSA started is paused, not stopped.
         media_paused: Tells whether the media in Kodi's player are paused.
         suspend_music: Ends the music of the service right before the run and
@@ -43,11 +43,7 @@ class LaunchCtx:
             the text list after a recorded run.
         offer_default: Called once after a finished run with the emulator, the
             run time in seconds and whether the run succeeded.
-        offer_rom_download: Called with the MAME machine of a software-list
-            start with MAME (else ``None``) and ``set_found``: when no file of
-            the set was found, and for MAME also when only its parent, BIOS or
-            device sets may be missing; ``True`` when a download runs or the
-            user cancelled it, and the launch ends here.
+        offer_rom_download: ``LaunchUi.offer_download``.
     """
 
     actset: dict = None
@@ -74,70 +70,8 @@ class LaunchCtx:
     sleep: Callable[[int], None] = lambda ms: None
     wait: Callable[[int], bool] = lambda ms: False
     on_shutdown: Callable[[], None] = lambda: None
-    detached: bool = False
     offer_default: Callable[[dict, int, bool], None] = lambda emu, seconds, ok: None
     offer_rom_download: Callable[..., bool] = lambda machine, set_found=False: False
-
-
-def _close_emu_dialog(ctx: LaunchCtx, reason: str) -> None:
-    try:
-        ctx.emu_dialog.close()
-    except Exception as error:  # noqa: BLE001 - a dialog failure must not block the shutdown
-        log(
-            f'UMSA gui: could not close emulator dialog after {reason}: '
-            f'{error}', level='warning')
-
-
-def _end_failed_launch(ctx: LaunchCtx) -> None:
-    """Stop the screensaver and close the dialog of a failed launch.
-
-    The caller logged the error and tells the user next.
-    """
-
-    ctx.stop_screensaver()
-    _close_emu_dialog(ctx, 'launch failure')
-
-
-def _average_speed(out: str) -> str:
-    """Return the emulation speed of the MAME output, or ``''`` at full speed."""
-
-    if "Average speed:" not in out:
-        return ''
-    # MAME prints: "Average speed: 97.51% (12 seconds)"; the text is read
-    # backwards to take the last occurrence.
-    rev = out[::-1]
-    percent = rev[rev.find('( %') + 2:rev.find(' :deeps')][::-1]
-    return '' if percent == "100.00%" else percent
-
-
-def _choose_savestate(ctx: LaunchCtx) -> bool:
-    """Offer the save states of the set before a MAME start.
-
-    Adds ``-state <slot>`` to ``emurun.args`` for a chosen state.
-    Returns False when the user cancelled the selection (no start).
-    """
-
-    emurun = ctx.emulation.emurun
-    states = list_savestates(
-        getattr(ctx.emulation, 'state_directory', ''), emurun.state_subdir)
-    if not states:
-        return True
-    labels = [tr(S.RUN_START_WITHOUT_SAVESTATE)] + [
-        tr(S.RUN_SAVESTATE_ENTRY, state.slot,
-           time.strftime('%Y-%m-%d %H:%M', time.localtime(state.mtime)))
-        for state in states]
-    try:
-        choice = ctx.dialog.select(tr(S.RUN_SELECT_SAVESTATE), labels)
-    except Exception as error:  # noqa: BLE001 - a dialog failure starts without a state
-        log(f'UMSA gui: save state selection failed: {error}', level='warning')
-        return True
-    if choice < 0:
-        return False
-    if choice > 0:
-        slot = states[choice - 1].slot
-        emurun.args = with_savestate(emurun.args, slot)
-        log(f'UMSA gui: loading save state {slot!r}', level='debug')
-    return True
 
 
 def choose_cache_system(dialog, systems) -> str:
@@ -153,141 +87,18 @@ def choose_cache_system(dialog, systems) -> str:
     return systems[choice]
 
 
-def _choose_disc(ctx: LaunchCtx, launch_id, emu_infos) -> bool:
-    """Let the user choose the CHD to start when the set has several.
-
-    The chosen one becomes ``emurun.disc``. MAME and MARP get no selection: it
-    does not change their command line.
-
-    Returns:
-        ``False`` when the launch ends: the selection was cancelled (silent)
-        or the dialog failed (one notification).
-    """
-
-    emurun = ctx.emulation.emurun
-    names = [disk['disk'] for disk in emurun.disks or [] if disk['disk']]
-    if len(names) < 2 or emu_infos.get('exe') in ('mame', 'marp'):
-        return True
+def _progress(ctx: LaunchCtx, percent: int, text_id: int) -> None:
     try:
-        picked = ctx.dialog.select(tr(S.RUN_SELECT_CHD), names)
-    except Exception as error:  # noqa: BLE001 - Kodi dialog; the launch ends with a notification
-        log(f'UMSA gui: CHD selection failed: {error}', level='warning')
-        _end_failed_launch(ctx)
-        error_notify.notify_error(
-            ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''), error=error)
-        return False
-    if picked < 0:
-        log(f'UMSA gui: launch={launch_id} CHD selection cancelled', level='debug')
-        ctx.stop_screensaver()
-        _close_emu_dialog(ctx, 'CHD selection')
-        return False
-    emurun.disc = names[picked]
-    return True
+        ctx.emu_dialog.update(percent, tr(text_id))
+    except Exception as error:  # noqa: BLE001 - a dialog that only shows progress
+        log(f'UMSA gui: could not update emulator progress: {error}', level='debug')
 
 
-def _choose_extracted_file(ctx: LaunchCtx, exe: str, launch_id, emu_infos) -> bool:
-    """Let the user choose the file to start when there are several.
-
-    Offers the files of the extraction, or the archive and the files of its
-    existing temp folder when the archive is started.
-
-    Returns:
-        ``False`` when the launch ends: the selection was cancelled (silent)
-        or the dialog failed (one notification).
-    """
-
-    emurun = ctx.emulation.emurun
-    # FS-UAE gets every disk on its command line: nothing to choose.
-    if 'fs-uae' in exe.lower():
-        return True
-    choices = list(emurun.archive_choices or [])
-    archive = isinstance(emurun.args, str) and bool(choices)
-    if archive:
-        choices.insert(0, os.path.basename(emurun.args))
-    elif emurun.extract_files is not None and len(emurun.extract_files) > 1:
-        choices = emurun.extract_files
-    else:
-        return True
+def _close_emu_dialog(ctx: LaunchCtx) -> None:
     try:
-        which_file = ctx.dialog.select(tr(S.RUN_SELECT_FILE), choices)
-    except Exception as error:  # noqa: BLE001 - Kodi dialog; the launch ends with a notification
-        log(f'UMSA gui: extracted file selection failed: {error}', level='warning')
-        _end_failed_launch(ctx)
-        error_notify.notify_error(
-            ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''), error=error)
-        return False
-    if which_file < 0:
-        log(f'UMSA gui: launch={launch_id} extracted file selection cancelled',
-            level='debug')
-        ctx.stop_screensaver()
-        _close_emu_dialog(ctx, 'file selection')
-        return False
-    if archive and which_file == 0:
-        return True
-    try:
-        emurun.args = os.path.join(emurun.folder, choices[which_file])
-    except (KeyError, IndexError, TypeError) as error:
-        log(f'UMSA gui: could not select extracted file: {error}', level='warning')
-    return True
-
-
-def _mame_machine(actset: dict) -> Any:
-    """Return the MAME machine of a software-list set, ``None`` for an arcade or GB64 set."""
-
-    swl_name = actset.get('swl_name') or ''
-    if swl_name == 'mame' or swl_name.startswith('gb64_'):
-        return None
-    return actset.get('machine_name')
-
-
-def _rom_download_started(ctx: LaunchCtx, launch_id, machine, dependencies=False) -> bool:
-    """Offer the download of the missing files of the set; True ends the launch.
-
-    Without a file of the set the download of the set is offered;
-    ``dependencies`` (MAME) also offers missing parent, BIOS and device sets
-    of a set whose own file is there. The start goes on as before when
-    nothing can be downloaded.
-    """
-
-    emurun = ctx.emulation.emurun
-    set_found = bool(emurun.zips or emurun.chds)
-    if set_found and not dependencies:
-        return False
-    if not ctx.offer_rom_download(machine, set_found=set_found):
-        return False
-    missing = 'parent/BIOS sets' if set_found else 'ROM'
-    log(f'UMSA gui: launch={launch_id} no {missing} of {emurun.swl_name!r}/'
-        f'{emurun.set_name!r}, start ends with the offered download', level='info')
-    ctx.stop_screensaver()
-    _close_emu_dialog(ctx, 'ROM download')
-    return True
-
-
-def _mame_ready(ctx: LaunchCtx, launch_id) -> bool:
-    """Offer the download of a missing set or its parent/BIOS, then the save states; False ends the launch."""
-
-    if _rom_download_started(ctx, launch_id, _mame_machine(ctx.actset), dependencies=True):
-        return False
-    if not _choose_savestate(ctx):
-        log(f'UMSA gui: launch={launch_id} save state selection cancelled', level='debug')
-        ctx.stop_screensaver()
-        _close_emu_dialog(ctx, 'save state selection')
-        return False
-    return True
-
-
-def _end_without_rom(ctx: LaunchCtx, launch_id, emu_infos) -> None:
-    """End a launch without a file of the set: its download runs, else tell the user."""
-
-    if _rom_download_started(ctx, launch_id, None):
-        return
-    log(f'UMSA gui: launch={launch_id} emulator preparation stopped: '
-        f'ROM/CHD not found for {ctx.actset.get("swl_name")!r}/'
-        f'{ctx.actset.get("name")!r}', level='warning')
-    _end_failed_launch(ctx)
-    error_notify.notify_error(
-        ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''),
-        reason_id=S.RUN_ROM_NOT_FOUND)
+        ctx.emu_dialog.close()
+    except Exception as error:  # noqa: BLE001 - a dialog failure must not block the shutdown
+        log(f'UMSA gui: could not close emulator dialog: {error}', level='warning')
 
 
 def _suspend_music(ctx: LaunchCtx) -> None:
@@ -344,303 +155,143 @@ def _resume_media(ctx: LaunchCtx) -> None:
             level='warning')
 
 
-def _show_emulator_output(ctx: LaunchCtx, out: str, err: str, exit_code: int) -> None:
-    """Show command line, exit code and captured output of a failed run in the text list."""
+class _KodiUi(workflow.LaunchUi):
+    """Dialogs, progress, music and media of Kodi during a launch."""
 
-    try:
-        emurun = ctx.emulation.emurun
-        args = [emurun.args] if isinstance(emurun.args, str) else list(emurun.args or [])
-        if emurun.emu_exe:
-            args.insert(0, emurun.emu_exe)
-        ctx.add_or_update_emu_output(out or '', err or '', int(exit_code), args)
-    except Exception as error:  # noqa: BLE001 - output window is optional; must not hide the run result
-        log(
-            f'UMSA gui: could not show emulator output: {error}',
-            level='warning')
+    def __init__(self, ctx: LaunchCtx) -> None:
+        self._ctx = ctx
+        self._media_paused = False
+        self.progress = ctx.emu_dialog
 
+    def _select(self, heading, options):
+        picked = self._ctx.dialog.select(heading, options)
+        return None if picked < 0 else picked
 
-def _launch_emulator(ctx: LaunchCtx) -> None:  # noqa: C901, PLR0912, PLR0915 - one branch per launch kind
-    """Run the launch workflow of every emulator except RetroPlayer."""
+    def step(self, name):
+        _progress(self._ctx, *_STEPS[name])
 
-    emu_infos = ctx.emu_infos or {}
-    launch_id = uuid4().hex[:8]
+    def choose_disc(self, names):
+        return self._select(tr(S.RUN_SELECT_CHD), names)
 
-    try:
-        ctx.emu_dialog.create(
-            tr(S.RUN_TITLE, emu_infos.get('name', '')), tr(S.RUN_WARM_UP))
-    except Exception as error:  # noqa: BLE001 - a dialog that only shows progress
-        log(
-            f'UMSA gui: could not create emulator progress dialog: {error}',
-            level='warning')
-    ctx.stop_screensaver()
+    def choose_file(self, names):
+        return self._select(tr(S.RUN_SELECT_FILE), names)
 
-    ctx.emulation.emurun = new_emurun(
-        ctx.actset, ctx.ggdb.games if ctx.ggdb else None, ctx.emulation_start,
-        ctx.mame_dir, launch_id, dats=ctx.ggdb.dats if ctx.ggdb else None,
-        hash_paths=ctx.emulation.mame_ini.get('hashpath', []))
-    log(
-        f'UMSA gui: launch={launch_id} selected emulator='
-        f'{emu_infos.get("name", "")!r} exe={emu_infos.get("exe", "")!r} '
-        f'swl={ctx.actset.get("swl_name")!r} set={ctx.actset.get("name")!r} '
-        f'description={ctx.actset.get("gamename")!r} '
-        f'mode={ctx.emulation_start} zip_setting={emu_infos.get("zip")!r}',
-        level='debug',
-    )
-
-    exe = emu_infos.get('exe', '') or ''
-    if (exe in ('mame', 'marp')
-            and not (getattr(ctx.emulation, 'mame_exe', '') or '').strip()):
-        log(f'UMSA gui: launch={launch_id} MAME executable not configured and '
-            f'not found; set mame_exe in the Core settings', level='error')
-        _end_failed_launch(ctx)
-        error_notify.notify_error(
-            ctx.dialog, S.RUN_START_FAILED, emu_infos.get('name', ''),
-            reason_id=S.REASON_MAME_MISSING)
-        return
-
-    if not _choose_disc(ctx, launch_id, emu_infos):
-        return
-
-    # A preparation failure is reported here and ends the launch.
-    try:
-        if 'exodos' in exe:
-            try:
-                ctx.emu_dialog.update(10, tr(S.RUN_SEARCHING_SHELLSCRIPT))
-            except Exception as dialog_error:  # noqa: BLE001 - a dialog that only shows progress
-                log(
-                    f'UMSA gui: could not update emulator progress: {dialog_error}',
-                    level='debug')
-            ctx.emulation.prepare_exodos_run(emu_infos)
-        elif exe == "marp":
-            try:
-                ctx.emu_dialog.update(20, tr(S.RUN_DOWNLOAD_REPLAY))
-            except Exception as dialog_error:  # noqa: BLE001 - a dialog that only shows progress
-                log(
-                    f'UMSA gui: could not update emulator progress: {dialog_error}',
-                    level='debug')
-            run_in_background(
-                lambda: ctx.emulation.prepare_marp_run(emu_infos),
-                wait=ctx.wait, is_cancelled=ctx.emu_dialog.iscanceled)
-        elif exe == "mame":
-            ctx.emulation.prepare_mame_run(
-                ctx.ggdb, ctx.actset, dialog=ctx.emu_dialog, wait=ctx.wait)
-        else:
-            ctx.emulation.other_emulator(
-                emu_infos, sleep=ctx.sleep, dialog=ctx.emu_dialog,
-                wait=ctx.wait)
-    except ShutdownRequested:
-        log(
-            f'UMSA gui: launch={launch_id} Kodi shuts down, emulator '
-            f'preparation stopped', level='warning')
-        _close_emu_dialog(ctx, 'shutdown')
-        ctx.on_shutdown()
-        return
-    except (CHDExtractionCancelled, CacheCopyCancelled, CallCancelled):
-        log(
-            f'UMSA gui: launch={launch_id} extraction, cache copy or download cancelled for '
-            f'{ctx.actset.get("swl_name")!r}/{ctx.actset.get("name")!r}',
-            level='debug')
-        ctx.stop_screensaver()
-        _close_emu_dialog(ctx, 'cancellation')
-        return
-    except RomNotFoundError:
-        _end_without_rom(ctx, launch_id, emu_infos)
-        return
-    except Exception as prepare_error:  # noqa: BLE001 - reported to the user
-        log(
-            f'UMSA gui: launch={launch_id} emulator preparation failed '
-            f'for {ctx.actset.get("swl_name")!r}/'
-            f'{ctx.actset.get("name")!r} with '
-            f'{emu_infos.get("name", "")!r}: {prepare_error}\n'
-            f'{traceback.format_exc()}',
-            level='error')
-        _end_failed_launch(ctx)
-        error_notify.notify_error(
-            ctx.dialog, S.RUN_PREPARE_FAILED, emu_infos.get('name', ''),
-            error=prepare_error)
-        return
-
-    if exe == "mame":
-        if not _mame_ready(ctx, launch_id):
-            return
-    elif ('exodos' not in exe and exe != "marp"
-            and not _choose_extracted_file(ctx, exe, launch_id, emu_infos)):
-        return
-
-    _suspend_music(ctx)
-    media_paused = _pause_media(ctx)
-
-    try:
-        ctx.emu_dialog.update(50, tr(S.RUN_RUNNING))
-    except Exception as error:  # noqa: BLE001 - a dialog that only shows progress
-        log(
-            f'UMSA gui: could not update emulator progress: {error}',
-            level='debug')
-    ctx.sleep(100)
-    emurun = ctx.emulation.emurun
-    uses_process_runner = emurun.emulation_start in (0, 1)
-    ctx.set_emulator_running(True)
-    out = ''
-    err = ''
-    start = time.time()
-    try:
+    def choose_savestate(self, states):
+        labels = [tr(S.RUN_START_WITHOUT_SAVESTATE)] + [
+            tr(S.RUN_SAVESTATE_ENTRY, state.slot,
+               time.strftime('%Y-%m-%d %H:%M', time.localtime(state.mtime)))
+            for state in states]
         try:
-            log(
-                f'UMSA gui: launch={launch_id} starting emulator='
-                f'{emu_infos.get("name", "")!r} '
-                f'mode={emurun.emulation_start}',
-                level='debug')
-            if uses_process_runner:
-                ctx.emulation.start_managed_process(
-                    capture_output=(emurun.emulation_start == 1)
-                )
-            else:
-                ctx.emulation.run()
-        except Exception as error:  # noqa: BLE001 - reported to the user
-            # ProcessLaunchError (reason) and e.g. a TypeError of the terminal
-            log(
-                f'UMSA gui: launch={launch_id} '
-                f'{emu_infos.get("name", "")} launch failed: {error}\n'
-                f'{traceback.format_exc()}',
-                level='error')
-            _end_failed_launch(ctx)
-            error_notify.notify_error(
-                ctx.dialog, S.RUN_START_FAILED, emu_infos.get('name', ''),
-                error=error)
-            return
-        try:
-            out, err = ctx.emulation.wait_for_completion(
-                dialog=ctx.emu_dialog, sleep=ctx.sleep, wait=ctx.wait)
-        except ShutdownRequested:
-            # the emulator keeps running; nothing is recorded or shown
-            ctx.detached = True
-            log(
-                f'UMSA gui: launch={launch_id} Kodi shuts down, emulator '
-                f'{emu_infos.get("name", "")!r} left running', level='warning')
-            _close_emu_dialog(ctx, 'shutdown')
-    finally:
+            return self._select(tr(S.RUN_SELECT_SAVESTATE), labels)
+        except Exception as error:  # noqa: BLE001 - a dialog failure starts without a state
+            log(f'UMSA gui: save state selection failed: {error}', level='warning')
+            return 0
+
+    def offer_download(self, machine, set_found):
+        return self._ctx.offer_rom_download(machine, set_found=set_found)
+
+    def before_run(self):
+        ctx = self._ctx
+        _suspend_music(ctx)
+        self._media_paused = _pause_media(ctx)
+        _progress(ctx, 50, S.RUN_RUNNING)
+        ctx.sleep(100)
+        ctx.set_emulator_running(True)
+
+    def after_run(self, shutdown):
+        ctx = self._ctx
         ctx.set_emulator_running(False)
-        if not ctx.detached:
-            if media_paused:
+        if not shutdown:
+            if self._media_paused:
                 _resume_media(ctx)
             _resume_music(ctx)
-    if ctx.detached:
-        ctx.on_shutdown()
-        return
 
-    end = time.time()
-    try:
-        ctx.emu_dialog.update(75, tr(S.RUN_STOPPED))
-    except Exception as error:  # noqa: BLE001 - a dialog that only shows progress
-        log(
-            f'UMSA gui: could not update emulator progress: {error}',
-            level='debug')
-    notif = tr(
-        S.RUN_PLAYED,
-        make_time_nice(end - start))
-    ctx.stop_screensaver()
 
-    percent = _average_speed(out)
-    if percent:
-        notif += f" - {percent}"
+def _refresh_set(ctx: LaunchCtx, recorded: bool) -> None:
+    """Show the new snapshots of a MAME run and the new play statistics."""
 
-    exit_code = None
-    if uses_process_runner:
+    if ctx.emu_infos.get('exe') == 'mame':
+        ctx.sleep(100)
         try:
-            st = ctx.emulation.managed_process_status()
-            exit_code = getattr(st, 'exit_code', None)
-        except Exception as error:  # noqa: BLE001 - exit status is optional; logged and treated as unknown
-            log(
-                f'UMSA gui: launch={launch_id} could not read emulator exit '
-                f'status: {error}',
+            ctx.actset['localsnaps'] = ctx.search_snaps(ctx.actset)
+        except Exception as error:  # noqa: BLE001 - snapshot refresh after the run; logged
+            log(f'UMSA gui: could not search snapshots after emulator run: {error}',
                 level='warning')
-            exit_code = None
-    log(
-        f'UMSA gui: launch={launch_id} emulator run completed: '
-        f'emulator={emu_infos.get("name", "")!r} '
-        f'swl={ctx.actset.get("swl_name")!r} set={ctx.actset.get("name")!r} '
-        f'mode={emurun.emulation_start} '
-        f'duration={end - start:.3f}s managed_exit_code={exit_code!r}',
-        level='debug')
+        try:
+            ctx.show_artwork('set')
+        except Exception as error:  # noqa: BLE001 - Kodi artwork call after the run; logged
+            log(f'UMSA gui: could not show artwork after emulator run: {error}',
+                level='warning')
+    if recorded:
+        try:
+            ctx.refresh_played()
+        except Exception as error:  # noqa: BLE001 - statistics display after the run; logged
+            log(f'UMSA gui: could not refresh the play statistics: {error}',
+                level='warning')
 
-    try:
-        if emu_infos.get('exe') != "marp":
-            recorded = False
-            if int(end - start) > PLAYTIME_MIN_SECONDS:
-                try:
-                    ctx.ggdb.status.write_status_after_play(ctx.actset.get('id'), int(end - start))
-                    recorded = True
-                except Exception as error:  # noqa: BLE001 - play time is optional; must not hide the run result
-                    log(
-                        f'UMSA gui: could not record emulator play time: {error}',
-                        level='warning')
-            if emu_infos.get('exe') == "mame":
-                ctx.sleep(100)
-                try:
-                    ctx.actset['localsnaps'] = ctx.search_snaps(ctx.actset)
-                except Exception as error:  # noqa: BLE001 - snapshot refresh after the run; logged
-                    log(
-                        f'UMSA gui: could not search snapshots after emulator '
-                        f'run: {error}', level='warning')
-                try:
-                    ctx.show_artwork('set')
-                except Exception as error:  # noqa: BLE001 - Kodi artwork call after the run; logged
-                    log(
-                        f'UMSA gui: could not show artwork after emulator run: '
-                        f'{error}', level='warning')
-            if recorded:
-                try:
-                    ctx.refresh_played()
-                except Exception as error:  # noqa: BLE001 - statistics display after the run; logged
-                    log(
-                        f'UMSA gui: could not refresh the play statistics: {error}',
-                        level='warning')
-    except Exception as error:  # noqa: BLE001 - post-run bookkeeping must not hide the run result
-        log(
-            f'UMSA gui: could not finalize emulator status: {error}',
-            level='warning')
 
-    if exit_code:
+def _show_finished(ctx: LaunchCtx, result: workflow.LaunchResult) -> None:
+    """Show a run that ended: new pictures and statistics, output of an error, the played time."""
+
+    _progress(ctx, 75, S.RUN_STOPPED)
+    ctx.stop_screensaver()
+    _refresh_set(ctx, result.recorded)
+    notif = tr(S.RUN_PLAYED, make_time_nice(result.seconds))
+    if result.speed:
+        notif += f" - {result.speed}"
+    if result.exit_code:
         # after the statistics: they fill the text list again
-        _show_emulator_output(ctx, out, err, exit_code)
+        try:
+            ctx.add_or_update_emu_output(
+                result.out, result.err, result.exit_code, list(result.command))
+        except Exception as error:  # noqa: BLE001 - output window is optional; must not hide the run result
+            log(f'UMSA gui: could not show emulator output: {error}', level='warning')
         notif += f"\n{tr(S.RUN_SEE_OUTPUT)}"
 
     try:
-        ctx.notify_final(notif, emu_infos.get('name', ''))
+        ctx.notify_final(notif, ctx.emu_infos.get('name', ''))
     except Exception as error:  # noqa: BLE001 - Kodi notification at the end of the run; logged
-        log(
-            f'UMSA gui: could not show final emulator notification: {error}',
+        log(f'UMSA gui: could not show final emulator notification: {error}',
             level='warning')
-
     try:
-        ctx.offer_default(emu_infos, int(end - start), exit_code in (0, None))
+        ctx.offer_default(ctx.emu_infos, int(result.seconds), result.exit_code in (0, None))
     except Exception as error:  # noqa: BLE001 - optional question after the run; logged
-        log(
-            f'UMSA gui: could not offer the default emulator: {error}',
-            level='warning')
+        log(f'UMSA gui: could not offer the default emulator: {error}', level='warning')
+
+
+def _show_result(ctx: LaunchCtx, result: workflow.LaunchResult) -> None:
+    """Close the progress dialog and report the launch: a failure in one notification, a cancelled one not at all."""
+
+    if result.state == workflow.FINISHED:
+        # closes the dialog with the final notification
+        _show_finished(ctx, result)
+        return
+    if result.state == workflow.SHUTDOWN:
+        _close_emu_dialog(ctx)
+        ctx.on_shutdown()
+        return
+    ctx.stop_screensaver()
+    _close_emu_dialog(ctx)
+    name = ctx.emu_infos.get('name', '')
+    if result.state == workflow.PREPARE_FAILED:
+        error_notify.notify_error(ctx.dialog, S.RUN_PREPARE_FAILED, name, error=result.error)
+    elif result.state == workflow.START_FAILED:
+        error_notify.notify_error(ctx.dialog, S.RUN_START_FAILED, name, error=result.error)
+    elif result.state == workflow.RUN_FAILED:
+        error_notify.notify_error(ctx.dialog, S.RUN_FAILED, name, error=result.error)
 
 
 def launch_emulator(ctx: LaunchCtx) -> None:
-    """Run the launch workflow and release launch-owned symlinks.
-
-    The symlinks are kept only when Kodi shut down while the emulator ran:
-    the emulator is left running and still uses them.
-    """
+    """Start every emulator except RetroPlayer, wait for its end and report the result."""
 
     try:
-        _launch_emulator(ctx)
-    finally:
-        if ctx.detached:
-            # the still running emulator uses the launch symlinks
-            log(
-                'UMSA gui: emulator left running at shutdown, launch '
-                'symlinks are kept', level='warning')
-        else:
-            cleanup = getattr(ctx.emulation, 'after_run', None)
-            if callable(cleanup):
-                # a cleanup failure must not hide the report of the launch
-                try:
-                    cleanup()
-                except Exception as error:  # noqa: BLE001 - only logged
-                    log(f'UMSA gui: cleanup after the emulator run failed: '
-                        f'{error}\n{traceback.format_exc()}', level='warning')
+        ctx.emu_dialog.create(
+            tr(S.RUN_TITLE, ctx.emu_infos.get('name', '')), tr(S.RUN_WARM_UP))
+    except Exception as error:  # noqa: BLE001 - a dialog that only shows progress
+        log(f'UMSA gui: could not create emulator progress dialog: {error}',
+            level='warning')
+    ctx.stop_screensaver()
+    job = workflow.LaunchJob(
+        emulation=ctx.emulation, db=ctx.ggdb, actset=ctx.actset, emu_infos=ctx.emu_infos,
+        mame_dir=ctx.mame_dir, emulation_start=ctx.emulation_start, wait=ctx.wait)
+    _show_result(ctx, workflow.launch(job, _KodiUi(ctx)))

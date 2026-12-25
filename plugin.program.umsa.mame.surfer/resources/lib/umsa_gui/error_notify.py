@@ -19,7 +19,8 @@ import xbmc
 import xbmcgui
 from umsa_core.launch.chd_extractor import CHDExtractionError, ChdmanMissingError
 from umsa_core.launch.cmdline import MissingXmlData
-from umsa_core.launch.preparer import QUERY_FAILED, EmulatorSetupError
+from umsa_core.launch.preparer import QUERY_FAILED, EmulatorSetupError, RomNotFoundError
+from umsa_core.launch.workflow import MameMissingError
 from umsa_core.process import (
     LAUNCH_PERMISSION_DENIED,
     LAUNCH_PROGRAM_MISSING,
@@ -63,6 +64,8 @@ REASONS = [
     (CHDExtractionError, S.REASON_CHD_FAILED),
     (MissingXmlData, _missing_xml_reason),
     (EmulatorSetupError, _setup_reason),
+    (RomNotFoundError, S.RUN_ROM_NOT_FOUND),
+    (MameMissingError, S.REASON_MAME_MISSING),
     ((UmsaDbDownloadError, URLError, socket.timeout, TimeoutError), S.REASON_NETWORK),
     (zipfile.BadZipFile, S.REASON_ARCHIVE_BROKEN),
     (sqlite3.Error, S.REASON_DATABASE),

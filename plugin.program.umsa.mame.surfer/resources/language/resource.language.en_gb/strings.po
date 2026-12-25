@@ -2040,3 +2040,7 @@ msgstr ""
 msgctxt "#32867"
 msgid "already up to date"
 msgstr ""
+
+msgctxt "#32868"
+msgid "{0}: error during the run"
+msgstr ""

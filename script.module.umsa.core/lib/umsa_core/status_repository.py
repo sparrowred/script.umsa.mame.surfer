@@ -17,6 +17,9 @@ from .sqlite import require_row_connection, write_savepoint
 PLAY_STATUS_ORDERS = ('time_played', 'last_played', 'play_count')
 PLAY_STATUS_DEFAULT = 'time_played'
 
+# A shorter run does not count as played.
+PLAYTIME_MIN_SECONDS = 60
+
 # Ids per ``IN (...)`` statement, below the 999-variable limit of older SQLite.
 _IN_BLOCK = 500
 
@@ -252,14 +255,19 @@ class StatusRepository:
             return None
         return row[0]
 
-    def write_status_after_play(self, set_id, played_seconds) -> None:
-        """Record one play session of ``played_seconds`` for ``set_id``.
+    def record_play(self, set_id, seconds: int) -> bool:
+        """Record a run of ``set_id`` that is longer than ``PLAYTIME_MIN_SECONDS``.
 
         Sets ``last_played`` (``%Y-%m-%d %H:%M``), adds to ``time_played``
         and increments ``play_count``, inserting the row if needed. The read
         and the write run in one savepoint.
+
+        Returns:
+            ``False`` when the run was too short and nothing was written.
         """
 
+        if seconds <= PLAYTIME_MIN_SECONDS:
+            return False
         date = time.strftime("%Y-%m-%d %H:%M")
 
         with write_savepoint(self._conn, "umsa_status_write") as cursor:
@@ -271,7 +279,7 @@ class StatusRepository:
             if set_fetch:
                 set_data = (
                     date,
-                    played_seconds + set_fetch[0],
+                    seconds + set_fetch[0],
                     set_fetch[1] + 1,
                     set_id,
                 )
@@ -282,12 +290,13 @@ class StatusRepository:
                     (set_data),
                 )
             else:
-                set_data = (set_id, date, played_seconds, 1)
+                set_data = (set_id, date, seconds, 1)
                 cursor.execute(
                     "INSERT INTO sets (id, last_played, time_played, play_count) "
                     "VALUES (?,?,?,?)",
                     (set_data),
                 )
+        return True
 
     def save_further_media(
         self, set_id, marp: str | None = None, youtube: str | None = None

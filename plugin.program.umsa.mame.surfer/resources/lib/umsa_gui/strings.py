@@ -237,6 +237,7 @@ ERR_SEE_LOG = 32562  # {0} - see kodi.log ({0}: one of the REASON_* texts)
 ERR_UNEXPECTED_TITLE = 32563
 RUN_START_FAILED = 32564  # {0} could not start
 RUN_PREPARE_FAILED = 32565  # {0}: preparation failed
+RUN_FAILED = 32868  # {0}: error during the run
 REASON_WORKING_DIR_MISSING = 32566
 REASON_PROGRAM_MISSING = 32567
 REASON_PERMISSION_DENIED = 32568

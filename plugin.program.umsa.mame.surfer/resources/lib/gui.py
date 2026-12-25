@@ -13,12 +13,7 @@ from threading import Lock, Thread
 
 import xbmc
 import xbmcgui
-from emulator_launcher import (
-    PLAYTIME_MIN_SECONDS,
-    LaunchCtx,
-    choose_cache_system,
-    launch_emulator,
-)
+from emulator_launcher import LaunchCtx, choose_cache_system, launch_emulator
 from retroplayer_cache import RetroplayerCtx, RetroplayerWatch, run_retroplayer
 from umsa_core import ShutdownRequested, set_log
 from umsa_core.artwork import HORIZONTAL_RATIO, VERTICAL_RATIO
@@ -377,14 +372,12 @@ class UMSA(xbmcgui.WindowXML):
         emu_infos, seconds = watch.take()
         music_client.resume()
         recorded = False
-        if seconds > PLAYTIME_MIN_SECONDS:
-            try:
-                self.services.ggdb.status.write_status_after_play(
-                    self.software.actset.get('id'), seconds)
-                recorded = True
-            except Exception as error:  # noqa: BLE001 - play time is optional; logged
-                xbmc.log(f"UMSA gui: could not record RetroPlayer play time: {error}",
-                         xbmc.LOGWARNING)
+        try:
+            recorded = self.services.ggdb.status.record_play(
+                self.software.actset.get('id'), seconds)
+        except Exception as error:  # noqa: BLE001 - play time is optional; logged
+            xbmc.log(f"UMSA gui: could not record RetroPlayer play time: {error}",
+                     xbmc.LOGWARNING)
         try:
             default_emulator.offer_default(
                 self.ctx.default_emulator, emu_infos, seconds, True)
