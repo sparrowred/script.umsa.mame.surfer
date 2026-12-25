@@ -20,8 +20,14 @@ _umsasurf() {
 complete -F _umsasurf umsasurf
 """
 
-ZSH_SCRIPT = r"""# Tab completion of umsasurf for zsh, in ~/.zshrc behind compinit:
+ZSH_SCRIPT = r"""# Tab completion of umsasurf for zsh, in ~/.zshrc, behind compinit when it is there:
 #   . <(umsasurf completion zsh)
+# macOS does not load the completion system by itself
+if (( ! $+functions[compdef] )); then
+    autoload -Uz compinit
+    # -i: a folder others can write to is left out, not asked about at every start
+    compinit -i
+fi
 _umsasurf() {
     local line word
     local -a answer full open

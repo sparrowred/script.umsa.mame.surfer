@@ -53,7 +53,7 @@ settings. Add the line of your shell:
 
   bash 4.4 or later, in ~/.bashrc:
     . <(umsasurf completion bash)
-  zsh, in ~/.zshrc below the line with compinit:
+  zsh, in ~/.zshrc, below the line with compinit or oh-my-zsh if there is one:
     . <(umsasurf completion zsh)
   fish, once in the shell, again after an update of umsasurf:
     umsasurf completion fish > ~/.config/fish/completions/umsasurf.fish
