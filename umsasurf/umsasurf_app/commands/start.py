@@ -11,17 +11,14 @@ from pathlib import Path
 from umsa_core.game_labels import make_time_nice
 from umsa_core.launch import workflow
 from umsa_core.launch.emulation import Emulation
-from umsa_core.launch.emulator_choice import (
-    BUILTIN_EMULATORS,
-    SCOPE_SOURCE,
-    default_emulator,
-    list_scope,
-)
+from umsa_core.launch.emulator_choice import BUILTIN_EMULATORS, default_emulator
 from umsa_core.library import open_profile
 from umsa_core.settings import EmulationPaths
 from umsa_core_python import CoreLog
 
 from ..arguments import add_game_arguments, add_profile_option
+from ..completion import values
+from ..library.emulators import usable_emulators
 from ..library.find import find_game
 from ..library.settings import read_settings
 from ..terminal.interrupt import Interrupt
@@ -45,7 +42,7 @@ def add_commands(commands) -> None:
     add_game_arguments(start)
     start.add_argument('--emulator', metavar='NAME',
                        help='mame, exodos, exodos_alt or a configured emulator '
-                            '(default: as in the frontend)')
+                            '(default: as in the frontend)').completer = values.emulators
     start.add_argument('--verbose', action='store_true', help='show the log of the start')
     add_profile_option(start)
     start.set_defaults(handler=_start)
@@ -62,12 +59,7 @@ def _choose_emulator(actset, emulators, name, mame_available: bool) -> dict:
         UsageError: ``name`` is unknown, or the emulator is RetroPlayer.
     """
 
-    linked = (emulators.get_emulators(source=actset['source'])
-              if list_scope(actset) == SCOPE_SOURCE
-              else emulators.get_emulators(swl_name=actset['swl_name']))
-    builtin = ['mame'] if mame_available else []
-    if actset['swl_name'] == 'exodos':
-        builtin += ['exodos', 'exodos_alt']
+    builtin, linked = usable_emulators(actset, emulators, mame_available)
     usable = ', '.join(builtin + [row['name'] for row in linked]) or 'none'
     if name is None:
         emulator, _scope = default_emulator(actset, emulators, mame_available)

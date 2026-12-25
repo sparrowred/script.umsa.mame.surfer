@@ -7,6 +7,7 @@ from umsa_core.library import open_catalog, open_profile
 from umsa_core.software_details import FAVORITE_DEFAULT, FAVORITE_ORDERS
 
 from ..arguments import add_profile_option
+from ..completion import values
 from ..library.find import filter_selections
 from ..terminal.output import say, usage_error
 
@@ -16,10 +17,13 @@ def add_commands(commands) -> None:
         'search', help='find games by the words of their name',
         description='Search the profile like the frontend. With DATABASE only the first game '
                     'whose name starts with QUERY is shown.')
-    search.add_argument('database', type=Path, nargs='?', help='path to a umsa.db')
+    database = search.add_argument('database', type=Path, nargs='?', help='path to a umsa.db')
+    # the first word is nearly always the query
+    database.completer = ()
     search.add_argument('query', help='words of the game name (quoted)')
     search.add_argument('--filter', metavar='NAME',
-                        help='only games of this saved filter (default: all games)')
+                        help='only games of this saved filter (default: all games)'
+                        ).completer = values.filters
     add_profile_option(search)
     search.set_defaults(handler=_search)
 

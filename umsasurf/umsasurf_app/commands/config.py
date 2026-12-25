@@ -6,6 +6,7 @@ from pathlib import Path
 
 from umsa_core.settings import SharedSettings, path_settings, read_settings_file
 
+from ..completion import values
 from ..home import KODI, PORTABLE
 from ..terminal.output import say, usage_error
 
@@ -16,14 +17,15 @@ def add_commands(commands) -> None:
     show = actions.add_parser('list', help='show the folders in use and all settings')
     show.set_defaults(handler=_list)
     get = actions.add_parser('get', help='print one setting')
-    get.add_argument('name', metavar='ID', help='name of the setting')
+    get.add_argument('name', metavar='ID', help='name of the setting').completer = values.settings
     get.set_defaults(handler=_get)
     change = actions.add_parser(
         'set', help='change a setting of the portable mode',
         description='Change a setting of the portable mode. The settings of Kodi are changed '
                     'in Kodi only.')
-    change.add_argument('name', metavar='ID', help='name of the setting')
-    change.add_argument('value', help='new value; "" restores the default')
+    change.add_argument('name', metavar='ID', help='name of the setting').completer = values.settings
+    change.add_argument(
+        'value', help='new value; "" restores the default').completer = values.setting_values
     change.set_defaults(handler=_set)
 
 

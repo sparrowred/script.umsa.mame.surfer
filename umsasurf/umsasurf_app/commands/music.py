@@ -15,6 +15,7 @@ from ..arguments import (
     add_track_arguments,
     track_number,
 )
+from ..completion import values
 from ..library.find import Game, filter_selections, find_game
 from ..library.settings import read_settings
 from ..music.playback import Playback
@@ -32,6 +33,13 @@ def _kinds(text: str) -> tuple:
     return kinds
 
 
+def _complete_kinds(request) -> list:
+    """Return the formats, behind a comma those that are not in the list yet."""
+
+    chosen = request.typed.split(',')[:-1]
+    return [(','.join([*chosen, kind]), '') for kind in KINDS if kind not in chosen]
+
+
 def add_commands(commands) -> None:
     music = commands.add_parser(
         'music', help='play random music or the music of a game',
@@ -41,11 +49,13 @@ def add_commands(commands) -> None:
 
     play = actions.add_parser('play', help='play random titles until q or Ctrl+C')
     play.add_argument('--kinds', type=_kinds, metavar='LIST',
-                      help='formats, for example vgm,sid (default: all that can play)')
+                      help='formats, for example vgm,sid (default: all that can play)'
+                      ).completer = _complete_kinds
     play.add_argument('--favourites', action='store_true', help='only favourite titles')
     play.add_argument('--jingles', action='store_true', help='also very short titles')
     play.add_argument('--filter', metavar='NAME',
-                      help='only SIDs and SPCs of the games in this saved filter')
+                      help='only SIDs and SPCs of the games in this saved filter'
+                      ).completer = values.filters
     add_profile_option(play)
     play.set_defaults(handler=_play)
 

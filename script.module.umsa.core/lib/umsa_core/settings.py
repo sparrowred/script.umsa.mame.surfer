@@ -272,6 +272,18 @@ def path_settings() -> tuple:
     return tuple(field.name for field in fields(SharedSettings) if field.default == "")
 
 
+def setting_choices(name: str) -> tuple:
+    """Return the values the setting ``name`` can have, as :func:`write_setting` takes them.
+
+    Empty for free text, for a number within a range and for an unknown name.
+    """
+
+    allowed = _ALLOWED.get(name)
+    if allowed is None:
+        return ("true", "false") if isinstance(getattr(SharedSettings(), name, None), bool) else ()
+    return () if isinstance(allowed, range) else tuple(map(str, allowed))
+
+
 def write_setting(path, name: str, text: str) -> None:
     """Change one setting in the ``settings.xml`` of a profile that no Kodi uses.
 
@@ -327,10 +339,10 @@ def _accepts(name, text) -> bool:
 def _allowed_text(name) -> str:
     """Describe the values of the setting ``name`` for a message."""
 
-    allowed = _ALLOWED.get(name, ())
+    allowed = _ALLOWED.get(name)
     if isinstance(allowed, range):
         return f"{allowed[0]} to {allowed[-1]}"
-    return ", ".join(map(str, allowed)) or "true, false"
+    return ", ".join(setting_choices(name))
 
 
 def _is_windows(platform):

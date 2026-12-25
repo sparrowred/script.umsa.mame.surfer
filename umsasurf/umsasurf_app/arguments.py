@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from .completion import values
 from .terminal.output import UsageError
 
 
@@ -49,7 +50,8 @@ def track_number(args) -> int:
 
 def _add_game(parser) -> None:
     parser.add_argument('set', nargs='?', metavar='SET',
-                        help='name of an arcade set (mslug) or LIST/SET of a software list (nes/smb)')
+                        help='name of an arcade set (mslug) or LIST/SET of a software list '
+                             '(nes/smb)').completer = values.games
     parser.add_argument('--id', type=int, dest='software_id', metavar='ID',
                         help='the ID shown by search and favourites')
 

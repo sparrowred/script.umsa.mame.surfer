@@ -36,3 +36,16 @@ A Kodi in another place: --kodi DIR, the folder with "addons" and "userdata".
 To call it as "umsasurf" on Linux and macOS:
 
   ln -s "$PWD/umsasurf.py" ~/.local/bin/umsasurf
+
+Then the Tab key can complete commands, options, games, filters, emulators and
+settings. Add the line of your shell:
+
+  bash 4.4 or later, in ~/.bashrc:
+    . <(umsasurf completion bash)
+  zsh, in ~/.zshrc below the line with compinit:
+    . <(umsasurf completion zsh)
+  fish, once in the shell, again after an update of umsasurf:
+    umsasurf completion fish > ~/.config/fish/completions/umsasurf.fish
+
+Names of games are completed from two letters on, "nes/" shows the games of a
+software list.

@@ -684,6 +684,26 @@ class GameRepository:
         finally:
             cursor.close()
 
+    def get_set_names(self, prefix, swl_name, limit) -> list:
+        """Return ``(name, gamename)`` of the sets of a list whose name starts with ``prefix``.
+
+        Ordered by name, at most ``limit``. When there are more, the last name
+        of all ends the list: so what the returned names have in common at their
+        start is common to all of them.
+        """
+        query = ("SELECT sets.name, sets.gamename FROM sets JOIN swl ON swl.id = sets.swllink_id "
+                 "WHERE swl.name = ? AND sets.name >= ? AND sets.name < ? ORDER BY sets.name")
+        params = (swl_name, prefix, f"{prefix}\U0010ffff")
+        cursor = self._conn.cursor()
+        try:
+            rows = cursor.execute(f"{query} LIMIT ?", (*params, limit + 1)).fetchall()
+            if len(rows) > limit:
+                last = cursor.execute(f"{query} DESC LIMIT 1", params).fetchone()
+                rows = [*rows[:limit - 1], last]
+            return [tuple(row) for row in rows]
+        finally:
+            cursor.close()
+
     def get_sets_for_software(self, software_id):
         """Return every set of a software with its joined display columns.
 

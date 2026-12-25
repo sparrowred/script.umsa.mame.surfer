@@ -28,6 +28,7 @@ from umsa_core.paths import load_batocera_mapping
 from umsa_core.settings import resolve_mame_setup
 
 from ..arguments import add_profile_option
+from ..completion.walk import FOLDERS
 from ..terminal.interrupt import Interrupt
 from ..terminal.output import say, usage_error
 
@@ -45,7 +46,7 @@ def add_commands(commands) -> None:
 
     export = commands.add_parser('export', help='copy the ROMs of a reviewed list')
     export.add_argument('review', type=Path, help='review list written by resolve')
-    export.add_argument('target', type=Path, help='folder to copy into')
+    export.add_argument('target', type=Path, help='folder to copy into').completer = FOLDERS
     export.add_argument('--layout', choices=('mame', 'batocera'), default='mame')
     export.add_argument('--dry-run', action='store_true', help='copy nothing, list what would happen')
     _add_folder_options(export)

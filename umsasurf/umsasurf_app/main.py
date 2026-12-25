@@ -5,11 +5,11 @@ import sqlite3
 
 from umsa_core.library import ProfileError
 
-from .commands import config, library, music, roms, scan, start, update
+from .commands import completion, config, library, music, roms, scan, start, update
 from .home import PORTABLE
 from .terminal.output import UsageError, say, usage_error
 
-_COMMAND_MODULES = (library, start, music, roms, config, update, scan)
+_COMMAND_MODULES = (library, start, music, roms, config, update, scan, completion)
 
 _PROBLEMS = {
     ProfileError.MISSING:
@@ -28,7 +28,7 @@ _PORTABLE_PROBLEMS = {
 }
 
 
-def _build_parser() -> tuple:
+def build_parser() -> tuple:
     """Return the parser and the names of the commands."""
 
     # an abbreviation of --portable would only be ignored
@@ -64,7 +64,7 @@ def main(argv, home) -> int:
         or scan, ``2`` usage error or a database that cannot be used.
     """
 
-    parser, commands = _build_parser()
+    parser, commands = build_parser()
     args = parser.parse_args(_normalize(argv, commands))
     if getattr(args, 'profile', None) is not None:
         home = home.with_profile(args.profile)
