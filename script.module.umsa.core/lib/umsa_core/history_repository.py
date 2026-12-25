@@ -281,13 +281,16 @@ class HistoryRepository:
         return result
 
     def save_filter_selections(
-        self, filter_name: str, filter_lists: dict[str, list[str]]
+        self, filter_name: str, filter_lists: dict[str, list[str]],
+        used: bool = False
     ) -> None:
         """Replace the stored selections of ``filter_name`` in one savepoint.
 
         ``filter_lists`` is keyed by public category name; missing categories
         are stored empty. The filter keeps its name even when all are empty.
-        An existing ``last_used`` stays; a new filter starts unused (0).
+        With ``used`` it also becomes the most recently used filter, in the
+        same savepoint; otherwise an existing ``last_used`` stays and a new
+        filter starts unused (0).
         """
         with write_savepoint(self._conn, "umsa_history_write") as cursor:
             cursor.execute(
@@ -317,21 +320,27 @@ class HistoryRepository:
                 "VALUES (?, 0)",
                 (filter_name,),
             )
+            if used:
+                self._mark_used(cursor, filter_name)
+
+    @staticmethod
+    def _mark_used(cursor: sqlite3.Cursor, filter_name: str) -> None:
+        cursor.execute(
+            "INSERT OR IGNORE INTO filter_usage (filter_name, last_used) "
+            "VALUES (?, 0)",
+            (filter_name,),
+        )
+        cursor.execute(
+            "UPDATE filter_usage SET last_used = "
+            "(SELECT COALESCE(MAX(last_used), 0) + 1 FROM filter_usage) "
+            "WHERE filter_name = ?",
+            (filter_name,),
+        )
 
     def mark_filter_used(self, filter_name: str) -> None:
         """Make ``filter_name`` the most recently used filter."""
         with write_savepoint(self._conn, "umsa_history_write") as cursor:
-            cursor.execute(
-                "INSERT OR IGNORE INTO filter_usage (filter_name, last_used) "
-                "VALUES (?, 0)",
-                (filter_name,),
-            )
-            cursor.execute(
-                "UPDATE filter_usage SET last_used = "
-                "(SELECT COALESCE(MAX(last_used), 0) + 1 FROM filter_usage) "
-                "WHERE filter_name = ?",
-                (filter_name,),
-            )
+            self._mark_used(cursor, filter_name)
 
     def rename_filter(self, old_name: str, new_name: str) -> None:
         """Rename a saved filter in both tables, keeping its ``last_used``.
@@ -368,8 +377,12 @@ class HistoryRepository:
                 (new_name,),
             )
 
-    def delete_filter(self, filter_name: str) -> None:
-        """Delete a saved filter from both tables (no protection of any name)."""
+    def delete_filter(self, filter_name: str, successor: str | None = None) -> None:
+        """Delete a saved filter from both tables (no protection of any name).
+
+        ``successor`` becomes the most recently used filter in the same
+        savepoint.
+        """
         with write_savepoint(self._conn, "umsa_history_write") as cursor:
             cursor.execute(
                 "DELETE FROM filter_selections WHERE filter_name = ?",
@@ -377,9 +390,14 @@ class HistoryRepository:
             )
             cursor.execute(
                 "DELETE FROM filter_usage WHERE filter_name = ?", (filter_name,))
+            if successor is not None:
+                self._mark_used(cursor, successor)
 
-    def last_used_filter(self) -> str | None:
-        """Return the existing filter with the highest ``last_used`` above 0, else ``None``."""
+    def last_used_filter(self, excluding: str | None = None) -> str | None:
+        """Return the existing filter with the highest ``last_used`` above 0, else ``None``.
+
+        The filter ``excluding`` does not count.
+        """
         cursor = self._conn.cursor()
         try:
             cursor.execute(
@@ -387,7 +405,9 @@ class HistoryRepository:
                 "WHERE u.last_used > 0 AND EXISTS ("
                 "SELECT 1 FROM filter_selections AS s "
                 "WHERE s.filter_name = u.filter_name) "
-                "ORDER BY u.last_used DESC LIMIT 1"
+                "AND u.filter_name IS NOT ? "
+                "ORDER BY u.last_used DESC LIMIT 1",
+                (excluding,),
             )
             row = cursor.fetchone()
             return None if row is None else row["filter_name"]

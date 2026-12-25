@@ -23,7 +23,7 @@ from retroplayer_cache import RetroplayerCtx, RetroplayerWatch, run_retroplayer
 from umsa_core import ShutdownRequested, set_log
 from umsa_core.artwork import HORIZONTAL_RATIO, VERTICAL_RATIO
 from umsa_core.browser import browser_available
-from umsa_core.default_filter import DEFAULT_FILTER_NAME
+from umsa_core.filter_session import FilterSession
 from umsa_core.launch.emulation import Emulation
 from umsa_core.library import activate_last_filter, apply_settings, open_library
 from umsa_core.mame_xml import mame_version
@@ -341,7 +341,7 @@ class UMSA(xbmcgui.WindowXML):
             self._initialized = True
         played = self._after_retroplayer_game()
         screensaver_vgm.apply_music_info_setting(self.ctx.screensaver_vgm)
-        self.getControl(FILTER_LABEL2).setLabel(tr(S.FILTER_NAME, self.filters.act_filter))
+        self.getControl(FILTER_LABEL2).setLabel(tr(S.FILTER_NAME, self.filters.session.name))
 
         if first_run and self.initial_software_id is not None:
             software_selector.remember_and_select(
@@ -426,7 +426,7 @@ class UMSA(xbmcgui.WindowXML):
 
         # the saved filters come from status.db: the first onInit fills the
         # list in _init_once, a later one here
-        if self.services.ggdb is not None:
+        if self.filters.session is not None:
             filter_ui.refresh_category_list(self.ctx.filter_ui)
         self.getControl(FILTER_OPTIONS).reset()
         self.getControl(FILTER_OPTIONS).addItems([
@@ -469,12 +469,6 @@ class UMSA(xbmcgui.WindowXML):
         self.vgm_monitor = VgmCommandMonitor(self)
         # abort-aware wait for long Core loops (emulator run, CHD, scans)
         self.services.abort_wait = make_abort_wait(self.vgm_monitor)
-
-        # filters are loaded from status.db after the database is open and the
-        # one-time legacy import has run (the migration runs when it opens)
-        # no filter until the stored one is loaded: an empty list would hide everything
-        self.filters.filter_lists = {}
-        self.filters.act_filter = DEFAULT_FILTER_NAME
 
         # scans write through their own connections; created before the
         # first start's DAT scan and kept when update('db') replaces ggdb
@@ -523,9 +517,9 @@ class UMSA(xbmcgui.WindowXML):
                 self._start_scan('dat')
 
         startup_import.run_startup_import(self.ctx.startup_import)
-        self.filters.act_filter, self.filters.filter_lists = activate_last_filter(
-            self.services.ggdb)
-        filter_ui.remember_saved(self.ctx.filter_ui)
+        # only now: the import above may bring filters of an older version
+        self.filters.session = FilterSession(
+            self.services.ggdb, *activate_last_filter(self.services.ggdb))
         filter_ui.refresh_category_list(self.ctx.filter_ui)
 
         software_selector.load_history(self.ctx.software_selector)

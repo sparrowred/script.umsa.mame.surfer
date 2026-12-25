@@ -14,7 +14,7 @@ from .artwork_queries import ArtworkQueries
 from .artwork_repository import ArtworkRepository, create_artwork_tables
 from .dat_repository import DatRepository, create_dat_tables
 from .data_paths import CoreDataPaths
-from .default_filter import ensure_default_filter
+from .default_filter import ensure_default_filter, reset_default_filter
 from .emulator_repository import EmulatorRepository
 from .game_repository import GameRepository
 from .gamelist_filter import Gamelist
@@ -25,6 +25,33 @@ from .software_details import SoftwareDetails
 from .sqlite import connect_sqlite, connect_sqlite_readonly
 from .status_migrations import apply_migrations
 from .status_repository import StatusRepository
+
+
+def attach_source_databases(cursor, paths):
+    """Attach artwork.db as ``art`` and dat.db as ``dat``, both read-only.
+
+    ``cursor`` belongs to a umsa.db connection opened with ``uri=True``,
+    ``paths`` are the :class:`~umsa_core.data_paths.CoreDataPaths` of the
+    profile.
+    """
+
+    for _alias, statement, params in _attach_statements(paths):
+        cursor.execute(statement, params)
+
+
+def _attach_statements(paths):
+    """Return ``(alias, statement, params)`` attaching artwork.db/dat.db read-only.
+
+    The URI is a bound parameter (the umsa.db connection is opened with
+    ``uri=True``, so ``mode=ro`` applies); the alias is part of the
+    statement text because identifiers cannot be bound.
+    """
+
+    statements = []
+    for alias, path in (('art', paths.artwork_db), ('dat', paths.dat_db)):
+        uri = f'file:{pathname2url(os.fspath(path))}?mode=ro'
+        statements.append((alias, f"ATTACH DATABASE ? AS {alias}", (uri,)))
+    return statements
 
 
 def _core_data_paths(db_path):
@@ -75,7 +102,7 @@ class DBMod:
         self.gdb = connect_sqlite_readonly(self.db_paths.umsa_db, row_factory=sqlite3.Row)
         self.gdbc = self.gdb.cursor()
 
-        self._attach_source_databases()
+        attach_source_databases(self.gdbc, self.db_paths)
 
         self.sdb = connect_sqlite(self.db_paths.status_db)
         self.sdb.row_factory = sqlite3.Row
@@ -116,7 +143,7 @@ class DBMod:
             gdb = connect_sqlite_readonly(self.db_paths.umsa_db, row_factory=sqlite3.Row)
             gdbc = gdb.cursor()
 
-            for alias, statement, params in self._source_attach_statements():
+            for alias, statement, params in _attach_statements(self.db_paths):
                 gdbc.execute(statement, params)
                 attached.add(alias)
 
@@ -238,27 +265,6 @@ class DBMod:
             finally:
                 conn.close()
 
-    def _source_attach_statements(self):
-        """Return ``(alias, statement, params)`` attaching artwork.db/dat.db read-only.
-
-        The URI is a bound parameter (the umsa.db connection is opened with
-        ``uri=True``, so ``mode=ro`` applies); the alias is part of the
-        statement text because identifiers cannot be bound.
-        """
-
-        statements = []
-        for alias, path in (('art', self.db_paths.artwork_db),
-                            ('dat', self.db_paths.dat_db)):
-            uri = f'file:{pathname2url(os.fspath(path))}?mode=ro'
-            statements.append((alias, f"ATTACH DATABASE ? AS {alias}", (uri,)))
-        return statements
-
-    def _attach_source_databases(self):
-        """Attach artwork.db as 'art' and dat.db as 'dat' (read-only)."""
-
-        for _alias, statement, params in self._source_attach_statements():
-            self.gdbc.execute(statement, params)
-
     # Repositories are built per access, never cached: they can never hold a
     # connection that open_db() has replaced, and they never own or close it.
 
@@ -292,16 +298,23 @@ class DBMod:
             self.games, self.status, self.dats, self.artwork,
             self.region_preferences)
 
-    def ensure_default_filter(self, reset=False):
+    def ensure_default_filter(self):
         """Create the default filter when missing; never raises.
 
-        With ``reset`` it is rewritten from the spec. Returns ``True`` when
-        the filter was written now, see
+        Returns ``True`` when the filter was written now, see
         :func:`umsa_core.default_filter.ensure_default_filter`.
         """
 
-        return ensure_default_filter(
-            self.history, self.gdb, self.nonmame, reset=reset)
+        return ensure_default_filter(self.history, self.gdb, self.nonmame)
+
+    def reset_default_filter(self):
+        """Rewrite the default filter from the spec and return its selections.
+
+        Errors propagate, see
+        :func:`umsa_core.default_filter.reset_default_filter`.
+        """
+
+        return reset_default_filter(self.history, self.gdb, self.nonmame)
 
     def run_legacy_import(self):
         return _run_legacy_import(self.sdb, self.db_paths)

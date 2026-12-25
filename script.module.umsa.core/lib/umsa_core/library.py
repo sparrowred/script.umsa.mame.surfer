@@ -1,26 +1,33 @@
 """Start of the UMSA library, shared by the programs that show it.
 
 ``open_library`` serves the programs that also write (frontend, screensaver),
-``open_catalog`` the read-only tools.
+``open_catalog`` and ``open_profile`` the read-only tools.
 """
 
 from __future__ import annotations
 
+import os
 import sqlite3
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass
 
 from .archive_cache import ArchiveCache
+from .artwork_repository import ArtworkRepository
 from .dat_repository import DatRepository
 from .data_paths import CoreDataPaths
-from .database import DBMod
+from .database import DBMod, attach_source_databases
 from .default_filter import DEFAULT_FILTER_NAME
 from .game_repository import GameRepository
+from .gamelist_filter import Gamelist
+from .history_repository import HistoryRepository
 from .mame_xml import open_index
 from .settings import SharedSettings
+from .software_details import SoftwareDetails
 from .software_search import SoftwareSearch
 from .sqlite import DatabasePath, connect_sqlite_readonly
+from .status_migrations import CURRENT_VERSION
+from .status_repository import StatusRepository
 
 
 def open_library(paths: CoreDataPaths, settings: SharedSettings,
@@ -74,6 +81,42 @@ def activate_last_filter(db: DBMod) -> tuple[str, dict[str, list[str]]]:
     return name, selections
 
 
+class ProfileError(Exception):
+    """A database of the profile cannot be used read-only.
+
+    Attributes:
+        reason: ``MISSING``, ``UMSA_UNUSABLE`` (no software or an older
+            schema) or ``STATUS_VERSION`` (status.db is of another version).
+        path: The database.
+    """
+
+    MISSING, UMSA_UNUSABLE, STATUS_VERSION = 'missing', 'umsa_unusable', 'status_version'
+
+    def __init__(self, reason: str, path: DatabasePath) -> None:
+        super().__init__(f"{reason}: {os.fspath(path)}")
+        self.reason = reason
+        self.path = path
+
+
+def _open_games(umsa_db: DatabasePath) -> sqlite3.Connection:
+    """Open ``umsa.db`` read-only.
+
+    Raises:
+        ProfileError: It is missing, empty or of an older schema.
+    """
+
+    if not os.path.isfile(umsa_db):
+        raise ProfileError(ProfileError.MISSING, umsa_db)
+    connection = connect_sqlite_readonly(umsa_db, row_factory=sqlite3.Row)
+    try:
+        if not GameRepository(connection).has_software():
+            raise ProfileError(ProfileError.UMSA_UNUSABLE, umsa_db)
+    except BaseException:
+        connection.close()
+        raise
+    return connection
+
+
 @dataclass(frozen=True)
 class Catalog:
     """Read access to the games of a ``umsa.db``.
@@ -95,10 +138,11 @@ def open_catalog(umsa_db: DatabasePath,
     No file is created, changed or migrated.
 
     Raises:
-        sqlite3.Error: ``umsa.db`` is missing or cannot be opened.
+        ProfileError: ``umsa.db`` is missing, empty or of an older schema.
+        sqlite3.Error: It cannot be read.
     """
 
-    connection = connect_sqlite_readonly(umsa_db, row_factory=sqlite3.Row)
+    connection = _open_games(umsa_db)
     index = None
     try:
         index = open_index(dat_db) if dat_db is not None else None
@@ -107,3 +151,47 @@ def open_catalog(umsa_db: DatabasePath,
         if index is not None:
             index.connection.close()
         connection.close()
+
+
+@dataclass(frozen=True)
+class Profile:
+    """Read access to the games, the saved filters and the play data of a profile.
+
+    Attributes:
+        gamelist: No filter is active yet; ``define_filter`` takes the
+            selections of ``history.load_filter_selections``.
+        software: Favourites and play status.
+    """
+
+    games: GameRepository
+    gamelist: Gamelist
+    history: HistoryRepository
+    software: SoftwareDetails
+
+
+@contextmanager
+def open_profile(paths: CoreDataPaths) -> Iterator[Profile]:
+    """Open the databases of a profile read-only for the ``with`` block.
+
+    No file is created, changed or migrated.
+
+    Raises:
+        ProfileError: A database is missing, ``umsa.db`` is empty or of an
+            older schema, or ``status.db`` is of another version.
+        sqlite3.Error: A database cannot be read.
+    """
+
+    for path in (paths.umsa_db, paths.artwork_db, paths.dat_db, paths.status_db):
+        if not path.is_file():
+            raise ProfileError(ProfileError.MISSING, path)
+    with closing(_open_games(paths.umsa_db)) as connection, closing(
+            connect_sqlite_readonly(paths.status_db, row_factory=sqlite3.Row)) as status:
+        if status.execute("PRAGMA user_version").fetchone()[0] != CURRENT_VERSION:
+            raise ProfileError(ProfileError.STATUS_VERSION, paths.status_db)
+        with closing(connection.cursor()) as cursor:
+            attach_source_databases(cursor, paths)
+        games = GameRepository(connection)
+        yield Profile(
+            games, Gamelist(lambda: connection), HistoryRepository(status),
+            SoftwareDetails(games, StatusRepository(status), DatRepository(connection, "dat"),
+                            ArtworkRepository(connection, schema="art")))

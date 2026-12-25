@@ -1,10 +1,9 @@
 """Filter user interface of the UMSA frontend.
 
-The filter lists are partitioned by the Core helper ``build_filter_lists``;
-this module only drives the dialogs and the skin controls. The category list
-also holds the "Scraped" switch (once a ROM scan is stored) and the saved
-filters: OK loads one, the context key renames or deletes it, and a changed
-selection is saved when the dialog closes.
+The active filter and the rules of the saved ones are the Core
+``FilterSession``; this module only drives the dialogs and the skin controls.
+The category list also holds the "Scraped" switch (once a ROM scan is stored)
+and the saved filters: OK loads one, the context key renames or deletes it.
 """
 
 import sqlite3
@@ -14,9 +13,7 @@ import xbmc
 import xbmcgui
 from umsa_core import FILTER_CATEGORIES
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
-from umsa_core.gamelist_filter import apply_filter_option as filter_option_ids
-from umsa_core.gamelist_filter import build_filter_lists
-from umsa_core.history_repository import FILTER_SCRAPED, SCRAPED_ON
+from umsa_core.filter_session import FilterExistsError
 
 from . import strings as S
 from .constants import (
@@ -63,7 +60,7 @@ CATEGORY_LABELS = {
 
 @dataclass
 class FilterCtx:
-    """Filter lists, the database they are applied to and the focus to return to."""
+    """The filter session, the database behind it and the focus to return to."""
 
     view: object = None
     services: object = None
@@ -121,10 +118,10 @@ def refresh_category_list(ctx, select_key=None):
 
     control = ctx.view.getControl(FILTER_CATEGORY_LIST)
     position = control.getSelectedPosition()
+    session = ctx.filters.session
     ctx.filters.scraped_shown = ctx.services.ggdb.dats.has_rom_scan()
-    scraped = (bool(ctx.filters.filter_lists.get(FILTER_SCRAPED))
-               if ctx.filters.scraped_shown else None)
-    items = category_list_items(ctx.services.ggdb.history.list_filter_names(), scraped)
+    items = category_list_items(
+        session.names(), session.only_scraped if ctx.filters.scraped_shown else None)
     control.reset()
     control.addItems(items)
     if select_key is not None:
@@ -146,119 +143,64 @@ def update_scraped_entry(ctx):
 def _toggle_scraped(ctx):
     """Switch between all sets and only those the ROM scan found."""
 
-    lists = ctx.filters.filter_lists
-    lists[FILTER_SCRAPED] = [] if lists.get(FILTER_SCRAPED) else list(SCRAPED_ON)
+    ctx.filters.session.toggle_scraped()
     refresh_category_list(ctx, FILTER_KEY_SCRAPED)
     update_filter_status(ctx)
-
-
-def remember_saved(ctx):
-    """Take the shown selection as the stored one (after a load or a save)."""
-
-    ctx.filters.saved_lists = {
-        key: list(ids) for key, ids in ctx.filters.filter_lists.items()}
-
-
-def _is_dirty(ctx):
-    """Return whether the shown selection differs from the stored one.
-
-    The order of the ids does not matter. Without a stored selection nothing
-    counts as changed.
-    """
-
-    saved = ctx.filters.saved_lists
-    if saved is None:
-        return False
-    current = ctx.filters.filter_lists
-    return any(
-        set(current.get(key, ())) != set(saved.get(key, ()))
-        for key in {*current, *saved})
 
 
 def update_filter_status(ctx):
     """Apply the shown selection and show the count of filtered items."""
 
     ctx.view.getControl(LABEL_STATUS).setLabel(
-        tr(S.FILTERED_ITEMS, ctx.services.ggdb.gamelist.define_filter(ctx.filters.filter_lists))
-    )
+        tr(S.FILTERED_ITEMS, ctx.filters.session.apply()))
 
 
-def close_filterlist(ctx, no_update=None):
+def close_filterlist(ctx):
     """Close the filter list window and save a changed selection."""
 
     xbmc.log("UMSA gui: close_filterlist")
-    if _autosave(ctx):
+    saved = False
+    try:
+        saved = ctx.filters.session.save()
+    except sqlite3.Error as error:
+        _notify_failed(ctx, error)
+    if saved:
         refresh_category_list(ctx)
-    if not no_update:
-        update_filter_status(ctx)
+    update_filter_status(ctx)
     ctx.view.setFocus(ctx.view.getControl(ctx.listing.main_focus))
 
 
 def _notify_failed(ctx, error):
-    """End a failed filter write in one notification."""
+    """End a failed filter action in one notification."""
 
-    xbmc.log(f"UMSA gui: filter: database write failed: {error}", xbmc.LOGERROR)
+    xbmc.log(f"UMSA gui: filter: action failed: {error}", xbmc.LOGERROR)
     notify_error(
-        ctx.services.dialog, S.FILTER_NAME, ctx.filters.act_filter, error=error)
+        ctx.services.dialog, S.FILTER_NAME, ctx.filters.session.name, error=error)
 
 
-def _autosave(ctx):
-    """Save the shown selection under the active filter when it changed.
-
-    Returns ``True`` when it was written; a failed write is notified.
-    """
-
-    if not _is_dirty(ctx):
-        return False
-    try:
-        _store(ctx, ctx.filters.act_filter)
-    except sqlite3.Error as error:
-        _notify_failed(ctx, error)
-        return False
-    return True
+def _show_active(ctx):
+    """Show the name of the active filter."""
+    ctx.view.getControl(FILTER_LABEL2).setLabel(tr(S.FILTER_NAME, ctx.filters.session.name))
 
 
-def _store(ctx, name):
-    """Save the shown selection as filter ``name``, mark it used and remember it."""
+def _show_switched(ctx):
+    """Apply and show the filter that became the active one."""
 
-    history = ctx.services.ggdb.history
-    history.save_filter_selections(name, ctx.filters.filter_lists)
-    history.mark_filter_used(name)
-    remember_saved(ctx)
-
-
-def _activate(ctx, name):
-    """Show ``name`` as the active filter."""
-
-    ctx.filters.act_filter = name
-    ctx.view.getControl(FILTER_LABEL2).setLabel(tr(S.FILTER_NAME, name))
-
-
-def _load_filter(ctx, name, autosave=True):
-    """Load the saved filter ``name`` and make it the active one.
-
-    A changed active filter is saved first (``autosave``), otherwise its
-    changes would be lost. A failed read or write is notified and leaves the
-    active filter and its selections unchanged.
-    """
-
-    if autosave:
-        _autosave(ctx)
-        if _is_dirty(ctx):
-            return
-    history = ctx.services.ggdb.history
-    try:
-        selections = history.load_filter_selections(name)
-        history.mark_filter_used(name)
-    except sqlite3.Error as error:
-        _notify_failed(ctx, error)
-        return
-    ctx.filters.filter_lists = selections
-    remember_saved(ctx)
-    _activate(ctx, name)
+    _show_active(ctx)
     update_filter_status(ctx)
     show_start_category(ctx)
     refresh_category_list(ctx)
+
+
+def _load_filter(ctx, name):
+    """Load the saved filter ``name``; after a failure, which is notified, the active one stays."""
+
+    try:
+        ctx.filters.session.load(name)
+    except (sqlite3.Error, LookupError) as error:
+        _notify_failed(ctx, error)
+        return
+    _show_switched(ctx)
 
 
 def _new_filter(ctx):
@@ -267,23 +209,22 @@ def _new_filter(ctx):
     name = _ask_name()
     if name is None:
         return
-    history = ctx.services.ggdb.history
-    if name in history.list_filter_names():
+    try:
+        ctx.filters.session.create(name)
+    except FilterExistsError:
         _notify(ctx, name, S.FILTER_EXISTS)
         return
-    try:
-        _store(ctx, name)
     except sqlite3.Error as error:
         _notify_failed(ctx, error)
         return
-    _activate(ctx, name)
+    _show_active(ctx)
     refresh_category_list(ctx, FILTER_ITEM_PREFIX + name)
 
 
 def _more_filters(ctx):
     """Let the user pick one of all saved filters and load it."""
 
-    names = ctx.services.ggdb.history.list_filter_names()
+    names = ctx.filters.session.names()
     chosen = ctx.services.dialog.select(tr(S.FILTER_LOAD), names)
     if chosen != -1:
         _load_filter(ctx, names[chosen])
@@ -350,15 +291,14 @@ def _rename_filter(ctx, name):
     if new_name is None or new_name == name:
         return
     try:
-        ctx.services.ggdb.history.rename_filter(name, new_name)
-    except ValueError:
+        ctx.filters.session.rename(name, new_name)
+    except FilterExistsError:
         _notify(ctx, new_name, S.FILTER_EXISTS)
         return
-    except sqlite3.Error as error:
+    except (sqlite3.Error, LookupError) as error:
         _notify_failed(ctx, error)
         return
-    if ctx.filters.act_filter == name:
-        _activate(ctx, new_name)
+    _show_active(ctx)
     refresh_category_list(ctx, FILTER_ITEM_PREFIX + new_name)
 
 
@@ -372,16 +312,15 @@ def _delete_filter(ctx, name):
         return
     if not dialog.yesno(tr(S.FILTER_NAME, name), tr(S.FILTER_DELETE_CONFIRM, name)):
         return
-    history = ctx.services.ggdb.history
+    session = ctx.filters.session
+    was_active = name == session.name
     try:
-        history.delete_filter(name)
+        session.delete(name)
     except sqlite3.Error as error:
         _notify_failed(ctx, error)
         return
-    if ctx.filters.act_filter == name:
-        # its unsaved changes go with it: no auto-save of the deleted filter
-        _load_filter(ctx, history.last_used_filter() or DEFAULT_FILTER_NAME,
-                     autosave=False)
+    if was_active:
+        _show_switched(ctx)
     else:
         refresh_category_list(ctx)
 
@@ -389,13 +328,14 @@ def _delete_filter(ctx, name):
 def _reset_default(ctx):
     """Rewrite ``default`` from its original definition; apply it when active."""
 
-    ggdb = ctx.services.ggdb
-    # ensure_default_filter never raises: it reports a failed write as False
-    if not ggdb.ensure_default_filter(reset=True):
-        _notify_failed(ctx, sqlite3.Error())
+    session = ctx.filters.session
+    try:
+        session.reset_default()
+    except (sqlite3.Error, OSError, ValueError) as error:
+        _notify_failed(ctx, error)
         return
-    if ctx.filters.act_filter == DEFAULT_FILTER_NAME:
-        _load_filter(ctx, DEFAULT_FILTER_NAME, autosave=False)
+    if session.name == DEFAULT_FILTER_NAME:
+        _show_switched(ctx)
     else:
         refresh_category_list(ctx)
 
@@ -443,12 +383,8 @@ def filter_content(ctx, which_content):
         return
     filter_content_id = item.getLabel2()
 
-    if which_content == 'active':
-        xbmc.log(f"UMSA gui: filter_content: remove: {filter_content_id}")
-        ctx.filters.filter_lists[filter_category_name].remove(filter_content_id)
-    else:
-        xbmc.log(f"UMSA gui: filter_content: append: {filter_content_id}")
-        ctx.filters.filter_lists[filter_category_name].append(filter_content_id)
+    active = ctx.filters.session.toggle(filter_category_name, filter_content_id)
+    xbmc.log(f"UMSA gui: filter_content: {'append' if active else 'remove'}: {filter_content_id}")
 
     set_filter_content(ctx, filter_category_name, update=which_content)
     update_filter_status(ctx)
@@ -475,7 +411,7 @@ def set_filter_content(ctx, cat, update=None, focus_lists=True):
         f_element = control.getSelectedPosition()
         filter_content_id = int(item.getLabel2())
 
-    lists = build_filter_lists(ctx.filters.filter_lists, cat, ctx.services.ggdb.games)
+    lists = ctx.filters.session.entries(cat)
     active = [
         _filter_item(f"{entry['name']} ({entry['count']})", entry['id'])
         for entry in lists['active']
@@ -539,12 +475,11 @@ def apply_filter_option(ctx, option):
     """
 
     category = ctx.filters.act_filter_category
-    ctx.filters.filter_lists[category] = filter_option_ids(
-        option, ctx.filters.filter_lists.get(category, []),
-        ctx.services.ggdb.games.get_all_dbentries(category))
+    session = ctx.filters.session
+    session.apply_option(category, option)
     set_filter_content(ctx, category)
     update_filter_status(ctx)
-    target = (FILTER_CONTENT_LIST_ACTIVE if ctx.filters.filter_lists[category]
+    target = (FILTER_CONTENT_LIST_ACTIVE if session.selections[category]
               else FILTER_CONTENT_LIST_INACTIVE)
     ctx.view.setFocus(ctx.view.getControl(target))
 

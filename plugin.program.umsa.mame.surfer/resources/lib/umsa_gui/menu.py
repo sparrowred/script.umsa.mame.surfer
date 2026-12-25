@@ -201,7 +201,7 @@ def build_main_menu(ctx, select=None):
         list_items.append(_menu_item(tr(S.SEARCH), str(M_SEARCH_NEW)))
     if ctx.services.ggdb.gamelist.use_filter:
         list_items.append(_menu_item(
-            tr(S.MENU_FILTER_NAME, ctx.filters.act_filter), str(M_FILTER)))
+            tr(S.MENU_FILTER_NAME, ctx.filters.session.name), str(M_FILTER)))
     else:
         list_items.append(_menu_item(tr(S.MENU_FILTER_OFF), str(M_FILTER)))
     list_items.append(_menu_item(tr(S.SCREENSAVER), str(M_SSAVER)))
@@ -396,7 +396,7 @@ def toggle_filter(ctx):
         label = tr(S.MENU_FILTER_OFF)
     else:
         gamelist.set_filter_enabled(True)
-        label = tr(S.MENU_FILTER_NAME, ctx.filters.act_filter)
+        label = tr(S.MENU_FILTER_NAME, ctx.filters.session.name)
     ctx.view.getControl(MAIN_MENU).getSelectedItem().setLabel(label)
 
 

@@ -168,33 +168,53 @@ def migrate_filter_semantics(history, connection):
     return True
 
 
-def ensure_default_filter(history, connection, nonmame, reset=False):
+def _write_default(history, connection, nonmame):
+    """Rewrite the default filter from the spec and return its selections."""
+
+    # Collections without a folder in the settings start inactive.
+    filter_lists = resolve_default_filter(
+        connection, load_default_filter_spec(), nonmame)
+    history.save_filter_selections(DEFAULT_FILTER_NAME, filter_lists)
+    log("UMSA database: default filter created", level='info')
+    return filter_lists
+
+
+def ensure_default_filter(history, connection, nonmame):
     """Create the default filter when it is missing; never raises.
 
     ``history`` is the history repository of ``status.db``, ``connection``
     the ``umsa.db`` connection and ``nonmame`` the configured folders of the
-    other collections. With ``reset`` the filter is always rewritten from the
-    spec. Returns ``True`` when the filter was written now; an existing
-    ``default`` filter is otherwise kept. The first call converts the stored
-    filters (:func:`migrate_filter_semantics`) and rewrites ``default``.
+    other collections. Returns ``True`` when the filter was written now; an
+    existing ``default`` filter is otherwise kept. The first call converts
+    the stored filters (:func:`migrate_filter_semantics`) and rewrites
+    ``default``.
     """
 
     try:
-        repository = history
         created = False
-        migrated = migrate_filter_semantics(repository, connection)
-        if (reset or migrated
-                or DEFAULT_FILTER_NAME not in repository.list_filter_names()):
-            # Collections without a folder in the settings start inactive.
-            filter_lists = resolve_default_filter(
-                connection, load_default_filter_spec(), nonmame)
-            repository.save_filter_selections(DEFAULT_FILTER_NAME, filter_lists)
+        migrated = migrate_filter_semantics(history, connection)
+        if migrated or DEFAULT_FILTER_NAME not in history.list_filter_names():
+            _write_default(history, connection, nonmame)
             created = True
-            log("UMSA database: default filter created", level='info')
-        if not repository.get_meta(DEFAULT_FILTER_SEEDED_KEY):
-            repository.set_meta(DEFAULT_FILTER_SEEDED_KEY, "1")
+        if not history.get_meta(DEFAULT_FILTER_SEEDED_KEY):
+            history.set_meta(DEFAULT_FILTER_SEEDED_KEY, "1")
     except Exception as error:  # noqa: BLE001 - the start must go on
         log(f"UMSA database: could not create default filter: {error}",
             level='error')
         return False
     return created
+
+
+def reset_default_filter(history, connection, nonmame):
+    """Rewrite the default filter from the spec and return its selections.
+
+    The parameters are those of :func:`ensure_default_filter`. Stored filters
+    that are not converted yet are converted first.
+
+    Raises:
+        sqlite3.Error: A read or write failed; ``default`` is not rewritten.
+        OSError, ValueError: The spec cannot be read.
+    """
+
+    migrate_filter_semantics(history, connection)
+    return _write_default(history, connection, nonmame)
