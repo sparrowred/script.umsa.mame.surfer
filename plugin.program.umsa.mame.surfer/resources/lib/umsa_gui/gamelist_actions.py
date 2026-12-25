@@ -16,10 +16,8 @@ import xbmcvfs
 from umsa_core import (
     ProcessRunner,
     ShutdownRequested,
-    calculate_playback_plan,
     desktop,
     log,
-    parse_vgm_header,
 )
 from umsa_core.artwork import (
     archive_location,
@@ -34,9 +32,9 @@ from umsa_core.launch.emulator_choice import BUILTIN_EMULATORS
 from umsa_core.marp_list import PAGE_SIZE, MarpList, append_page, dump_stored, next_window, parse_stored
 from umsa_core.media_files import art_file_name, media_kind, read_text, text_fallback
 from umsa_core.music.kinds import KIND_SID, KIND_SPC
+from umsa_core.music.track_list import vgm_track
 from umsa_core.pdf_pages import extract_page_images
 from umsa_core.support import marp_search
-from umsa_core.vgm_header import format_vgm_title, track_member
 
 from . import (
     artwork_presenter,
@@ -425,13 +423,11 @@ def _play_vgm_track(ctx, set_name, track, album=False):
         return
     vgm_zipfile = media_list.vgm_archive(ctx.services.emulation, set_name)
     xbmc.log(f"UMSA gui: get vgmfile - {vgm_zipfile}")
-    member = track_member(vgm_zipfile, track)
-    header = parse_vgm_header(vgm_zipfile, member, logger=log)
-    plan = calculate_playback_plan(header, max_seconds=ctx.settings.core.vgm_max_duration)
     # Core turns the title into "<title> -MM:ss (<dB> dB)"
-    title = format_vgm_title(member, ctx.software.actset['gamename'])
+    start = vgm_track(vgm_zipfile, set_name, track, ctx.software.actset['gamename'],
+                      ctx.settings.core.vgm_max_duration)
     music_client.play_vgm(
-        f'{set_name}:{track:03d}', info=title, plan=plan, set_id=set_id, member=member)
+        start.vgm, info=start.info, plan=start.plan, set_id=set_id, member=start.member)
 
 
 def _find_media_row(ctx, art_id):

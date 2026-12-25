@@ -18,14 +18,15 @@ from umsa_core.launch.emulator_choice import (
     list_scope,
 )
 from umsa_core.library import open_profile
-from umsa_core.music_lists import visible_machines
 from umsa_core.settings import EmulationPaths
 from umsa_core_python import CoreLog
 
-from ..arguments import add_profile_option
+from ..arguments import add_game_arguments, add_profile_option
+from ..library.find import find_game
+from ..library.settings import read_settings
 from ..terminal.interrupt import Interrupt
 from ..terminal.launch_ui import TerminalUi
-from ..terminal.output import say, usage_error
+from ..terminal.output import UsageError, say
 
 RETROPLAYER_EXE = BUILTIN_EMULATORS['kodi']['exe']
 
@@ -36,20 +37,12 @@ _FAILURES = {
 }
 
 
-class StartError(Exception):
-    """Raised when the arguments or the profile do not allow the start; nothing was started."""
-
-
 def add_commands(commands) -> None:
     start = commands.add_parser(
         'start', help='start a game',
         description='Start a game with the settings and the emulators of the profile and wait '
                     'for its end. The play time is recorded as in the frontend.')
-    game = start.add_mutually_exclusive_group(required=True)
-    game.add_argument('set', nargs='?', metavar='SET',
-                      help='name of an arcade set (mslug) or LIST/SET of a software list (nes/smb)')
-    game.add_argument('--id', type=int, dest='software_id', metavar='N',
-                      help='the ID shown by search and favourites')
+    add_game_arguments(start)
     start.add_argument('--emulator', metavar='NAME',
                        help='mame, exodos, exodos_alt or a configured emulator '
                             '(default: as in the frontend)')
@@ -59,59 +52,14 @@ def add_commands(commands) -> None:
 
 
 def _start(args, home) -> int:
-    try:
-        return _run(args, home, Interrupt())
-    except StartError as error:
-        return usage_error(str(error))
-
-
-def _set_by_name(games, text: str) -> dict:
-    """Return the info dict of the set ``text`` (``SET`` or ``LIST/SET``) names.
-
-    Raises:
-        StartError: There is none, or several and none of them is an arcade set.
-    """
-
-    swl_name, slash, set_name = text.partition('/')
-    found = []
-    if slash and games.get_swl_info(swl_name):
-        found = games.find_sets(set_name, swl_name)
-    # set names of the GB64 lists contain slashes
-    found = found or games.find_sets(text)
-    if not found:
-        raise StartError(f'there is no set {text!r}')
-    if len(found) > 1 and found[0]['swl'] != 'mame':
-        names = '\n'.join(f"  {info['swl']}/{text}  {info['label']}" for info in found)
-        raise StartError(f'{text!r} is in several software lists, choose one:\n{names}')
-    return found[0]
-
-
-def _find_actset(profile, args, settings) -> dict:
-    """Return the set info for the launch; an ID gives the set the frontend would open.
-
-    Raises:
-        StartError: The game is unknown or its name is ambiguous.
-    """
-
-    if args.software_id is None:
-        info = _set_by_name(profile.games, args.set)
-        machines, pos_machine, pos_set, *_ = profile.software.get_all_for_software(
-            info['software_id'], set_id=info['set_id'])
-    else:
-        machines, pos_machine, pos_set, *_ = profile.software.get_all_for_software(
-            args.software_id)
-        if not machines:
-            raise StartError(f'there is no game with the ID {args.software_id}')
-        machines, pos_machine, pos_set = visible_machines(
-            machines, pos_machine, pos_set, settings.vgm_show_machine_list)
-    return machines[pos_machine][pos_set]
+    return _run(args, home, Interrupt())
 
 
 def _choose_emulator(actset, emulators, name, mame_available: bool) -> dict:
     """Return the emulator called ``name``, without one the default of the set.
 
     Raises:
-        StartError: ``name`` is unknown, or the emulator is RetroPlayer.
+        UsageError: ``name`` is unknown, or the emulator is RetroPlayer.
     """
 
     linked = (emulators.get_emulators(source=actset['source'])
@@ -129,10 +77,10 @@ def _choose_emulator(actset, emulators, name, mame_available: bool) -> dict:
             (row for row in linked + emulators.get_emulators()
              if (row['name'] or '').casefold() == wanted), None)
         if emulator is None:
-            raise StartError(f'there is no emulator {name!r}, for this set there are: '
+            raise UsageError(f'there is no emulator {name!r}, for this set there are: '
                              f'{usable}')
     if emulator['exe'] == RETROPLAYER_EXE:
-        raise StartError('RetroPlayer runs only inside Kodi; choose another emulator with '
+        raise UsageError('RetroPlayer runs only inside Kodi; choose another emulator with '
                          f'--emulator, for this set there are: {usable}')
     return dict(emulator)
 
@@ -164,20 +112,17 @@ def _run(args, home, interrupt) -> int:
     """Start the game of the command line, wait for its end and return the exit code.
 
     Raises:
-        StartError: The arguments or the settings do not allow the start.
+        UsageError: The arguments or the settings do not allow the start.
         ProfileError: A database cannot be used.
     """
 
     host = home.host()
-    try:
-        settings = host.settings()
-    except (OSError, ValueError) as error:
-        raise StartError(f'the settings cannot be read: {error}') from error
+    settings = read_settings(host)
     paths = EmulationPaths.from_core(settings, sys.platform, str(Path.home()))
     try:
         with CoreLog(say if args.verbose else None) as log, open_profile(
                 host.paths, settings.region_preferences, write_status=True) as profile:
-            actset = _find_actset(profile, args, settings)
+            actset = find_game(profile, args, settings.vgm_show_machine_list).actset
             emulator = _choose_emulator(
                 actset, profile.emulators, args.emulator, bool(paths.mame_exe))
             ui = TerminalUi(interrupt)

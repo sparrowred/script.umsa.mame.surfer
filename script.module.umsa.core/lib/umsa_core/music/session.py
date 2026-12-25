@@ -24,6 +24,8 @@ START_POLL_SECONDS = 0.25
 TICK_SECONDS = 1.0
 # a decoder that ends this close to the tune's end ended on its own, not by Kodi's stop key
 END_SLACK_SECONDS = 3.0
+# a command line player that fails later than this was heard, its tune did play
+HEARD_SECONDS = 10.0
 # ticks to wait for Kodi to leave a tune after ``next`` before asking again; a second
 # ``playnext`` right away would skip the following item while Kodi still opens it
 NEXT_RETRY_TICKS = 5
@@ -179,7 +181,11 @@ class MusicSession:
 
     @property
     def start_failed(self):
-        """Return whether the last tune did not start playing within the start timeout."""
+        """Return whether the last tune did not start to play or its player failed at once.
+
+        "At once" is within ``HEARD_SECONDS``: a player without a sound device
+        runs for a moment before it gives up.
+        """
 
         return self._start_failed
 
@@ -369,12 +375,22 @@ class MusicSession:
         try:
             note = run.backend.exit_note() if current else ''
             if note:
-                log(f"UMSA music: music player ended early:\n{note}", level='warning')
+                log(f"UMSA music: music player ended early: {note}", level='warning')
+                if run.backend.elapsed() < HEARD_SECONDS:
+                    self._mark_failed(token)
             run.backend.reap(self._wait)
         except Exception as error:  # noqa: BLE001 - cleanup of a ticker thread, logged
             log(f"UMSA music: music player cleanup failed: {error}", level='warning')
         if on_end is not None:
             on_end()
+
+    def _mark_failed(self, token):
+        """Turn the end of ``token`` into a failed start, unless something new was started."""
+
+        with self._lock:
+            if token == self._token:
+                self._ended_naturally = False
+                self._start_failed = True
 
     def _wait_for_start(self, token, run):
         """Wait until a tune of the run's collection plays.

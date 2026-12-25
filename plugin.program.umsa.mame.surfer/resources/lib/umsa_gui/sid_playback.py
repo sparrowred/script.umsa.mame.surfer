@@ -6,12 +6,12 @@ plays it (``music_client``).
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 
 from umsa_core import log
+from umsa_core.music import sid as core_sid
 from umsa_core.music.kinds import KIND_SID
-from umsa_core.music.sid import SidTune, format_minutes, header_fields, relative_sid_path
+from umsa_core.music.sid import format_minutes
 
 from . import error_notify, music_client
 from . import gamelist as gamelist_workflows
@@ -32,34 +32,26 @@ class SidPlaybackCtx:
     gamelist: object = None
 
 
-def load_sid(services, art, set_info, local_path, notify=True):
+def load_sid(services, art, set_info, local_path):
     """Read the SID file and return ``(SidTune, start tune)``.
 
     ``local_path`` is the file Kodi opens. An unreadable header gives a
-    one-tune tune and, with ``notify``, a notification; a file that cannot be
-    read at all gives ``None`` (also with that notification). Runs in the
-    window thread: it reads dat.db.
+    one-tune tune and a notification; a file that cannot be read at all gives
+    ``None`` and that notification. Runs in the window thread: it reads dat.db.
 
     Raises:
         Exception: Whatever the dat.db lookup of the lengths raises.
     """
 
-    sid_path = relative_sid_path(art)
-    stem = os.path.splitext(os.path.basename(sid_path))[0]
-    songs, start, name, author = 1, 1, stem, ''
     try:
-        songs, start, name, author = header_fields(local_path, stem)
-    except (OSError, ValueError) as error:
-        log(f"UMSA gui: SID header of {local_path!r} unreadable: {error}", level='warning')
-        if notify:
-            error_notify.notify_error(services.dialog, S.VGM_FAILED, error=error)
-        if isinstance(error, OSError):
-            return None
-    lengths = services.ggdb.dats.get_sid_tune(sid_path) or ()
-    tune = SidTune(
-        set_id=set_info['id'], sid_path=sid_path, local_path=local_path,
-        songs=songs, lengths=tuple(lengths), name=name, author=author,
-        gamename=set_info['gamename'])
+        tune, start, problem = core_sid.load_sid(
+            art, set_info, local_path, services.ggdb.dats.get_sid_tune)
+    except OSError as error:
+        log(f"UMSA gui: SID file {local_path!r} unreadable: {error}", level='warning')
+        error_notify.notify_error(services.dialog, S.VGM_FAILED, error=error)
+        return None
+    if problem is not None:
+        error_notify.notify_error(services.dialog, S.VGM_FAILED, error=problem)
     return tune, start
 
 

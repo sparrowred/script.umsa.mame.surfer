@@ -937,7 +937,8 @@ class MusicPlaylist:
     def _session_ended(self, generation):
         """End of a tune in the session (ticker thread or stop): go on or end the playlist.
 
-        A tune that did not start counts towards ``MAX_FAILURES``.
+        A tune that did not start or whose player failed at once counts towards
+        ``MAX_FAILURES``.
         """
 
         self._hide_info()
@@ -1012,9 +1013,10 @@ class MusicPlaylist:
         self._ahead.notify_all()
 
     def _gave_up(self):
-        """Return whether a source of the playback gave up after too many unusable files."""
+        """Return whether there were titles, but too many in a row were unusable or did not play."""
 
-        return any(source.failed for source in self._sources.values())
+        return (self._play_failures >= MAX_FAILURES
+                or any(source.failed for source in self._sources.values()))
 
     def _notify_nothing(self, kinds):
         """Tell the user that nothing could be played (or that there are no favourites).

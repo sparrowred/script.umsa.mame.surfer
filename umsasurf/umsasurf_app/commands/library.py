@@ -7,6 +7,7 @@ from umsa_core.library import open_catalog, open_profile
 from umsa_core.software_details import FAVORITE_DEFAULT, FAVORITE_ORDERS
 
 from ..arguments import add_profile_option
+from ..library.find import filter_selections
 from ..terminal.output import say, usage_error
 
 
@@ -55,10 +56,7 @@ def _search_profile(args, home) -> int:
     with open_profile(CoreDataPaths(home.data_dir)) as profile:
         gamelist = profile.gamelist
         if args.filter is not None:
-            names = profile.history.list_filter_names()
-            if args.filter not in names:
-                return usage_error(f"no filter {args.filter!r}, there are: {', '.join(names)}")
-            gamelist.define_filter(profile.history.load_filter_selections(args.filter))
+            gamelist.define_filter(filter_selections(profile, args.filter))
         found = gamelist.search(args.query)
         if not found.rows:
             say(f'No game found for {args.query!r}')

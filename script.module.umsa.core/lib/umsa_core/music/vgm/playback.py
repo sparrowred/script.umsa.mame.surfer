@@ -45,15 +45,21 @@ class VgmPlayback:
                  vgm_info_callback: Callable[[str], None] | None = None,
                  vgm_stopped_callback: Callable[[], None] | None = None,
                  max_vgm_duration=MAX_PLAYBACK_SECONDS, vgm_port=None,
-                 clock: Callable[[], float] = monotonic):
+                 clock: Callable[[], float] = monotonic, use_terminal=True):
         """Create an idle playback.
 
         Args:
-            vgm_port: Control port setting; ``None``: ``VGMPLAY_PORT`` of the
-                environment, else the default port.
+            vgm_port: Control port setting; ``lua_socket.FREE_PORT``: a free one
+                for every track; ``None``: ``VGMPLAY_PORT`` of the environment, else the
+                default port.
             clock: Seconds source of the volume step throttle.
+            use_terminal: Whether MAME gets stdin, stdout and stderr of this process;
+                vgmplay.lua prints there when it cannot reach the socket. Off for a
+                program that uses its terminal itself.
         """
         self.vgm_port = vgm_port
+        self._streams = {} if use_terminal else dict.fromkeys(
+            ('stdin', 'stdout', 'stderr'), subprocess.DEVNULL)
         # Whether the last playback failed (MAME broke before vgmplay.lua
         # connected, a timeout, an error); set before the stopped callback runs.
         self.last_failed = False
@@ -278,7 +284,7 @@ class VgmPlayback:
         # No terminal fallback: prepare_vgm_run always sets emulation_start 0.
         self.process = launch_popen(
             [emurun.emu_exe, *emurun.args], emurun.working_dir,
-            hide_console=emurun.hide_console, env=emurun.env)
+            hide_console=emurun.hide_console, env=emurun.env, **self._streams)
 
     def play_vgm_thread(self, vgm, sec2run=90, intro=False, plan=None, info=None) -> bool:
         """Play one VGM track in the calling (worker) thread.

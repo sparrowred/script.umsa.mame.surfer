@@ -12,6 +12,7 @@ import os
 from dataclasses import dataclass
 
 from umsa_core.artwork import local_media_path
+from umsa_core.logging import log
 from umsa_core.music.db import read_sid_lengths
 from umsa_core.sid_tunes import (
     C64MUSIC_DIR,
@@ -118,6 +119,37 @@ def relative_sid_path(art):
     path = art['relative_path']
     prefix = f"{C64MUSIC_DIR}/"
     return path[len(prefix):] if path.startswith(prefix) else path
+
+
+def load_sid(art, set_info, local_path, lengths_of):
+    """Read the SID file of the media row ``art`` and return ``(SidTune, start tune, error)``.
+
+    A file with an invalid header still plays: it counts as one tune named
+    like the file, and ``error`` is the (logged) ``ValueError``, else ``None``.
+
+    Args:
+        local_path: The file the player opens.
+        lengths_of: ``lengths_of(sid_path)`` gives the HVSC lengths, or ``None``
+            (``DatRepository.get_sid_tune``).
+
+    Raises:
+        OSError: The file cannot be read.
+        Exception: Whatever ``lengths_of`` raises.
+    """
+
+    sid_path = relative_sid_path(art)
+    stem = os.path.splitext(os.path.basename(sid_path))[0]
+    problem = None
+    try:
+        songs, start, name, author = header_fields(local_path, stem)
+    except ValueError as error:
+        log(f"UMSA music: SID header of {local_path!r} unreadable: {error}", level='warning')
+        songs, start, name, author, problem = 1, 1, stem, '', error
+    tune = SidTune(
+        set_id=set_info['id'], sid_path=sid_path, local_path=local_path, songs=songs,
+        lengths=tuple(lengths_of(sid_path) or ()), name=name, author=author,
+        gamename=set_info['gamename'])
+    return tune, start, problem
 
 
 def load_random_sid(row, roots, cache, db_path):

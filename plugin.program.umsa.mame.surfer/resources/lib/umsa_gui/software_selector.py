@@ -23,6 +23,7 @@ from umsa_core.artwork import (
 )
 from umsa_core.emulation_status import marker_names
 from umsa_core.game_labels import split_gamename
+from umsa_core.music.track_list import listed_sets
 from umsa_core.music_lists import SPCSETS_LIST, VGMPLAY_LIST, visible_machines
 from umsa_core_kodi import is_emulator_running, is_screensaver_running
 
@@ -316,20 +317,14 @@ def _remember_music_sets(software, all_info):
     ``spcs`` are ``None`` without such sets.
     """
 
-    titles = {VGMPLAY_LIST: {}, SPCSETS_LIST: {}}
-    ids = {VGMPLAY_LIST: {}, SPCSETS_LIST: {}}
-    for machine in all_info:
-        for set_info in machine:
-            swl_name = set_info['swl_name']
-            if swl_name in titles:
-                titles[swl_name][set_info['name']] = set_info['gamename']
-                ids[swl_name][set_info['name']] = set_info['id']
-    software.vgms = set(titles[VGMPLAY_LIST]) or None
-    software.vgm_titles = titles[VGMPLAY_LIST]
-    software.vgm_ids = ids[VGMPLAY_LIST]
-    software.spcs = set(titles[SPCSETS_LIST]) or None
-    software.spc_titles = titles[SPCSETS_LIST]
-    software.spc_ids = ids[SPCSETS_LIST]
+    vgms = listed_sets(all_info, VGMPLAY_LIST)
+    spcs = listed_sets(all_info, SPCSETS_LIST)
+    software.vgms = set(vgms) or None
+    software.vgm_titles = {name: info['gamename'] for name, info in vgms.items()}
+    software.vgm_ids = {name: info['id'] for name, info in vgms.items()}
+    software.spcs = set(spcs) or None
+    software.spc_titles = {name: info['gamename'] for name, info in spcs.items()}
+    software.spc_ids = {name: info['id'] for name, info in spcs.items()}
     xbmc.log(f"UMSA gui: vgm sets {software.vgms}, spc sets {software.spcs}", xbmc.LOGDEBUG)
 
 

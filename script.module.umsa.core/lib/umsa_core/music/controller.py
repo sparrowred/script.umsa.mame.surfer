@@ -313,6 +313,21 @@ class MusicController:
 
         return self._playlist
 
+    def find_vgm_archive(self, name: str) -> str | None:
+        """Return the zip of the VGM set ``name``, ``None`` when it is missing."""
+
+        return self._find_vgm_archive(name)
+
+    def playing_title(self) -> tuple | None:
+        """Return the favourite key ``(kind, set id, member or SID path, tune)`` of the playing title.
+
+        ``None`` when nothing plays, for an intro and for a MAME VGM that
+        came without its set id. ``tune`` is ``None`` except for a SID.
+        """
+
+        session = self._session
+        return self._playing_title(session.current if session.active else None)
+
     def handle(self, name: str, data: dict | None = None) -> bool:
         """Run the command ``name`` with its JSON object ``data``; never waits.
 
@@ -398,11 +413,7 @@ class MusicController:
         return known[2]
 
     def _playing_title(self, current):
-        """Return the favourite key ``(kind, set id, member or SID path, tune)`` of the playing title.
-
-        ``None`` when nothing plays, for an intro and for a MAME VGM that
-        came without its set id.
-        """
+        """Return :meth:`playing_title` for the tune ``current`` of the session (``None`` without one)."""
 
         if current is not None:
             collection, tune = current

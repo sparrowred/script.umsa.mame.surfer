@@ -16,6 +16,21 @@ it uses its own data in the folder "data":
   python3 umsasurf.py --portable search "metal slug"
   python3 umsasurf.py --portable start mslug
 
+Music plays until the command ends. VGM needs MAME, SID sidplayfp, SPC ffplay
+or mpv. SIDs come from GameBase64 (setting gb64_dir):
+
+  python3 umsasurf.py scan gb64
+  python3 umsasurf.py music play --kinds vgm,sid
+  python3 umsasurf.py music list mslug
+  python3 umsasurf.py music track mslug 4
+
+Keys: n or space next title, f favourite, + and - volume (only VGM, needs
+MAME 0.278 or later), q end.
+
+Games of software lists start only after a scan of the machine index of MAME:
+
+  python3 umsasurf.py scan dats
+
 A Kodi in another place: --kodi DIR, the folder with "addons" and "userdata".
 
 To call it as "umsasurf" on Linux and macOS:

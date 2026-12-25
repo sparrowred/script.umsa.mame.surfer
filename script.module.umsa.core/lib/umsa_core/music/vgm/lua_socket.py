@@ -48,6 +48,8 @@ LUA_LEVEL_STATES = ('auto', 'locked', 'manual')
 
 # One default for the setting, the listener and (as a literal) vgmplay.lua.
 VGMPLAY_DEFAULT_PORT = DEFAULT_VGM_PORT
+# instead of a port number: the system picks a free one at every start
+FREE_PORT = 'free'
 
 
 def _parse_vgmplay_port(value: str | None) -> int | None:
@@ -167,7 +169,7 @@ class VgmSocketServer:
         """Start listening on 127.0.0.1; return ``False`` when that failed.
 
         ``port_env`` is the ``VGMPLAY_PORT`` value; ``None`` uses the default
-        port, an invalid value disables the socket.
+        port, ``FREE_PORT`` a free one, an invalid value disables the socket.
         """
         with self._lock:
             self._close_all()
@@ -175,6 +177,8 @@ class VgmSocketServer:
             port: int | None
             if port_env is None:
                 port = VGMPLAY_DEFAULT_PORT
+            elif port_env == FREE_PORT:
+                port = 0
             else:
                 port = _parse_vgmplay_port(port_env)
                 if port is None:
@@ -186,6 +190,7 @@ class VgmSocketServer:
                 self._listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                 self._listener.bind(("127.0.0.1", port))
                 self._listener.listen(1)
+                port = port or self._listener.getsockname()[1]
                 self._bound_port = port
                 self._log(f"UMSA VGM: listening on 127.0.0.1:{port}", level='debug')
                 return True

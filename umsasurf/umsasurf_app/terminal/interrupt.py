@@ -5,13 +5,18 @@ import threading
 
 from umsa_core.abort import ShutdownRequested
 
+# also the end by ``kill`` or a closed terminal; Windows has no SIGHUP
+END_SIGNALS = tuple(getattr(signal, name) for name in ('SIGINT', 'SIGTERM', 'SIGHUP')
+                    if hasattr(signal, name))
+
 
 class Interrupt:
-    """SIGINT as a flag: ``wait`` reports it to Core, ``check`` raises it between files."""
+    """Signals as a flag: ``wait`` reports it to Core, ``check`` raises it between files."""
 
-    def __init__(self) -> None:
+    def __init__(self, signals=(signal.SIGINT,)) -> None:
         self._event = threading.Event()
-        signal.signal(signal.SIGINT, lambda *_: self._event.set())
+        for number in signals:
+            signal.signal(number, lambda *_: self._event.set())
 
     def wait(self, milliseconds: int) -> bool:
         """Wait and return ``True`` once Ctrl+C was pressed."""

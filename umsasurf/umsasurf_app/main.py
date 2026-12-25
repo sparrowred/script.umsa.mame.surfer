@@ -5,11 +5,11 @@ import sqlite3
 
 from umsa_core.library import ProfileError
 
-from .commands import config, library, roms, start, update
+from .commands import config, library, music, roms, scan, start, update
 from .home import PORTABLE
-from .terminal.output import usage_error
+from .terminal.output import UsageError, say, usage_error
 
-_COMMAND_MODULES = (library, start, roms, config, update)
+_COMMAND_MODULES = (library, start, music, roms, config, update, scan)
 
 _PROBLEMS = {
     ProfileError.MISSING:
@@ -60,8 +60,8 @@ def main(argv, home) -> int:
 
     Returns:
         Exit code: ``0`` success, ``1`` nothing found, files missing, a
-        game that failed or was cancelled or a failed download, ``2`` usage
-        error or a database that cannot be used.
+        game or a title that failed, a cancelled command or a failed download
+        or scan, ``2`` usage error or a database that cannot be used.
     """
 
     parser, commands = _build_parser()
@@ -73,5 +73,10 @@ def main(argv, home) -> int:
     except ProfileError as error:
         problems = _PORTABLE_PROBLEMS if home.kind == PORTABLE else _PROBLEMS
         return usage_error(problems[error.reason].format(path=error.path))
+    except UsageError as error:
+        return usage_error(str(error))
+    except KeyboardInterrupt:
+        say('cancelled')
+        return 1
     except sqlite3.Error as error:
         return usage_error(f'the databases cannot be read: {error}')
