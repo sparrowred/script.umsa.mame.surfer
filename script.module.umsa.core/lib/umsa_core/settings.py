@@ -1,12 +1,14 @@
 """Typed access to the UMSA settings, which all live in the Core add-on.
 
 ``SharedSettings.from_settings`` builds the settings from the typed getters of
-the host; the resolve helpers derive the effective MAME paths. Callers pass
-the getters and the file checks, so this module needs no Kodi.
+the host, ``read_settings_file`` from the file Kodi stores them in; the resolve
+helpers derive the effective MAME paths. Callers pass the getters and the file
+checks, so this module needs no Kodi.
 """
 
 import os
 import shutil
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass, fields
 
 from .archive_cache import (  # noqa: F401 - the MEDIA_CACHE_* constants are part of this module's API
@@ -207,6 +209,43 @@ def _read_setting(getter, setting_id, kind, default):
         log(f"UMSA settings: {setting_id} is {type(value).__name__}, default used", level="debug")
         return default
     return value
+
+
+def read_settings_file(path) -> SharedSettings:
+    """Read the ``settings.xml`` Kodi keeps in the profile folder of the Core add-on.
+
+    For programs without Kodi. A sample::
+
+        <settings version="2">
+            <setting id="mame_exe">/usr/games/mame</setting>
+            <setting id="rom_cache" default="true">false</setting>
+        </settings>
+
+    Values are checked like in :meth:`SharedSettings.from_settings`. A setting
+    marked as default gives the field default, a missing file (nothing was ever
+    changed) all of them. Paths stay as stored, ``special://`` included.
+
+    Raises:
+        ValueError: The file is no XML.
+        OSError: The file cannot be read.
+    """
+
+    try:
+        root = ET.parse(path).getroot()
+    except FileNotFoundError:
+        return SharedSettings()
+    except ET.ParseError as error:
+        raise ValueError(f"{path} is no settings file: {error}") from error
+    texts = {setting.get("id"): setting.text or "" for setting in root.iter("setting")
+             if setting.get("default") != "true"}
+    defaults = SharedSettings()
+
+    def getter(convert):
+        return lambda setting_id: (
+            convert(texts[setting_id]) if setting_id in texts else getattr(defaults, setting_id))
+
+    return SharedSettings.from_settings(
+        getter({"true": True, "false": False}.__getitem__), getter(int), getter(str))
 
 
 def _is_windows(platform):

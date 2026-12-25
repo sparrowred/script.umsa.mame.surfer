@@ -57,7 +57,7 @@ class LaunchJob:
     Attributes:
         emulation: The ``Emulation`` with the settings of the program; its
             ``emurun`` is the run state of the launch.
-        db: The open ``DBMod``.
+        db: The open ``DBMod``, or a ``library.Profile`` that can write the status.
         actset: Set info of the set (``GameRepository``).
         emu_infos: The emulator: a row of ``EmulatorRepository`` or an entry
             of ``emulator_choice.BUILTIN_EMULATORS``.

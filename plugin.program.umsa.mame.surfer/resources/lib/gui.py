@@ -451,12 +451,10 @@ class UMSA(xbmcgui.WindowXML):
         if self.services.player.isPlayingVideo():
             self.software.already_playing = True
 
-        core, paths = self.settings.core, self.settings.paths
-        self.services.emulation = Emulation(
-            core.rom_temp_dir, paths.mame_ini, paths.mame_working_dir, paths.mame_exe,
-            paths.chdman_exe, nonmame=core.nonmame, terminal=core.terminal, rom_cache=core.rom_cache,
-            cache_layout=self.settings.cache_layout, dat_db=str(CORE_DATA_PATHS.dat_db),
-            choose_system=functools.partial(choose_cache_system, self.services.dialog))
+        core = self.settings.core
+        self.services.emulation = Emulation.from_settings(
+            core, self.settings.paths, str(CORE_DATA_PATHS.dat_db),
+            functools.partial(choose_cache_system, self.services.dialog))
 
         # receive commands of the screensaver add-on and events of the music service
         self.vgm_monitor = VgmCommandMonitor(self)
@@ -703,17 +701,14 @@ class UMSA(xbmcgui.WindowXML):
         a changed size applies as well.
         """
 
-        core, paths = self.settings.core, self.settings.paths
+        core = self.settings.core
         old_cache = self.services.archive_cache
         self.services.archive_cache = get_archive_cache(core)
         if old_cache is not None:
             old_cache.close()
         emulation = self.services.emulation
         if emulation is not None:
-            emulation.apply_settings(
-                core.rom_temp_dir, paths.mame_ini, paths.mame_working_dir, paths.mame_exe,
-                paths.chdman_exe, core.nonmame, core.terminal,
-                rom_cache=core.rom_cache, cache_layout=self.settings.cache_layout)
+            emulation.apply_settings(core, self.settings.paths)
             screensaver_vgm.apply_music_info_setting(self.ctx.screensaver_vgm)
         ggdb = self.services.ggdb
         if ggdb is not None:

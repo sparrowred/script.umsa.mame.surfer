@@ -23,7 +23,7 @@ from umsa_core.artwork import (
 )
 from umsa_core.emulation_status import marker_names
 from umsa_core.game_labels import split_gamename
-from umsa_core.music_lists import MUSIC_LISTS, SPCSETS_LIST, VGMPLAY_LIST
+from umsa_core.music_lists import SPCSETS_LIST, VGMPLAY_LIST, visible_machines
 from umsa_core_kodi import is_emulator_running, is_screensaver_running
 
 from . import artwork_presenter, menu, music_client
@@ -193,7 +193,7 @@ def select_software(ctx, software_id, set_id=None):
     # (a repeated onInit selects the shown software again)
     ctx.software.oldset = ()
 
-    info, pos_machine, pos_set = _visible_machines(
+    info, pos_machine, pos_set = visible_machines(
         all_info, pos_machine, pos_set, ctx.settings.core.vgm_show_machine_list)
     ctx.software.info = info
     ctx.software.software_id = software_id
@@ -235,35 +235,6 @@ def _stop_previous_media(ctx):
         ctx.software.intro_vgm_until = 0.0
         if music_client.kind() == 'vgm':
             music_client.stop_all()
-
-
-def _visible_machines(all_info, pos_machine, pos_set, show_vgm):
-    """Return ``(machines, pos_machine, pos_set)`` without the hidden music sets.
-
-    Music sets are the sets of the ``MUSIC_LISTS`` (``vgmplay``, ``snes_spcsets``).
-
-    With ``show_vgm`` nothing is hidden. A selected set that is hidden moves
-    the selection to the first visible set; a software with only music sets
-    keeps showing them.
-    """
-
-    if show_vgm:
-        return all_info, pos_machine, pos_set
-    selected = all_info[pos_machine][pos_set]
-    visible = []
-    selection = (0, 0)
-    for machine in all_info:
-        sets = [set_info for set_info in machine
-                if set_info['swl_name'] not in MUSIC_LISTS]
-        if not sets:
-            continue
-        for index, set_info in enumerate(sets):
-            if set_info is selected:
-                selection = (len(visible), index)
-        visible.append(sets)
-    if not visible:
-        return all_info, pos_machine, pos_set
-    return (visible, *selection)
 
 
 # Machine frame per number of machines: width, image, visible separators.

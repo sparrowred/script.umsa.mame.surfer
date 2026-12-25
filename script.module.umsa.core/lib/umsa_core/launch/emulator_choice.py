@@ -1,7 +1,7 @@
 """Choose the emulator a click on a set starts.
 
 A stored default (set, then software list or MAME source) wins over the
-automatic choice. Kodi-free: the database is reached through callables.
+automatic choice.
 """
 
 from __future__ import annotations
@@ -77,6 +77,18 @@ def resolve_default(actset, defaults, get_emulator: Callable[[int], dict | None]
             continue
         return emu_infos, scope
     return auto_emulator(mame_available), None
+
+
+def default_emulator(actset, emulators, mame_available: bool) -> tuple:
+    """Return ``(emu_infos, scope)`` of :func:`resolve_default` for the defaults stored for ``actset``.
+
+    ``emulators`` is the ``EmulatorRepository``; its errors propagate.
+    """
+
+    defaults = emulators.get_default_emulators(
+        actset['swl_name'], actset['name'], actset.get('source') or '')
+    return resolve_default(
+        actset, defaults, lambda emu_id: emulators.get_emulator(emu_id=emu_id), mame_available)
 
 
 def _emulator_of_row(row, get_emulator, mame_available) -> dict | None:

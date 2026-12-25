@@ -1,7 +1,7 @@
 """Start of the UMSA library, shared by the programs that show it.
 
 ``open_library`` serves the programs that also write (frontend, screensaver),
-``open_catalog`` and ``open_profile`` the read-only tools.
+``open_catalog`` and ``open_profile`` the tools, which create and migrate nothing.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from .dat_repository import DatRepository
 from .data_paths import CoreDataPaths
 from .database import DBMod, attach_source_databases
 from .default_filter import DEFAULT_FILTER_NAME
+from .emulator_repository import EmulatorRepository
 from .game_repository import GameRepository
 from .gamelist_filter import Gamelist
 from .history_repository import HistoryRepository
@@ -25,7 +26,7 @@ from .mame_xml import open_index
 from .settings import SharedSettings
 from .software_details import SoftwareDetails
 from .software_search import SoftwareSearch
-from .sqlite import DatabasePath, connect_sqlite_readonly
+from .sqlite import DatabasePath, connect_sqlite, connect_sqlite_readonly
 from .status_migrations import CURRENT_VERSION
 from .status_repository import StatusRepository
 
@@ -155,7 +156,9 @@ def open_catalog(umsa_db: DatabasePath,
 
 @dataclass(frozen=True)
 class Profile:
-    """Read access to the games, the saved filters and the play data of a profile.
+    """Access to the games, the saved filters, the play data and the emulators of a profile.
+
+    It can stand in for the ``DBMod`` of a ``launch.workflow.LaunchJob``.
 
     Attributes:
         gamelist: No filter is active yet; ``define_filter`` takes the
@@ -167,13 +170,19 @@ class Profile:
     gamelist: Gamelist
     history: HistoryRepository
     software: SoftwareDetails
+    dats: DatRepository
+    status: StatusRepository
+    emulators: EmulatorRepository
 
 
 @contextmanager
-def open_profile(paths: CoreDataPaths) -> Iterator[Profile]:
+def open_profile(paths: CoreDataPaths, region_preferences: tuple = (),
+                 write_status: bool = False) -> Iterator[Profile]:
     """Open the databases of a profile read-only for the ``with`` block.
 
-    No file is created, changed or migrated.
+    No file is created or migrated. ``write_status`` allows writes to
+    ``status.db`` (play time); ``region_preferences`` are the preferred
+    regions in priority order.
 
     Raises:
         ProfileError: A database is missing, ``umsa.db`` is empty or of an
@@ -184,14 +193,17 @@ def open_profile(paths: CoreDataPaths) -> Iterator[Profile]:
     for path in (paths.umsa_db, paths.artwork_db, paths.dat_db, paths.status_db):
         if not path.is_file():
             raise ProfileError(ProfileError.MISSING, path)
+    connect_status = connect_sqlite if write_status else connect_sqlite_readonly
     with closing(_open_games(paths.umsa_db)) as connection, closing(
-            connect_sqlite_readonly(paths.status_db, row_factory=sqlite3.Row)) as status:
+            connect_status(paths.status_db, row_factory=sqlite3.Row)) as status:
         if status.execute("PRAGMA user_version").fetchone()[0] != CURRENT_VERSION:
             raise ProfileError(ProfileError.STATUS_VERSION, paths.status_db)
         with closing(connection.cursor()) as cursor:
             attach_source_databases(cursor, paths)
-        games = GameRepository(connection)
+        games, dats = GameRepository(connection), DatRepository(connection, "dat")
+        play_status = StatusRepository(status)
         yield Profile(
             games, Gamelist(lambda: connection), HistoryRepository(status),
-            SoftwareDetails(games, StatusRepository(status), DatRepository(connection, "dat"),
-                            ArtworkRepository(connection, schema="art")))
+            SoftwareDetails(games, play_status, dats,
+                            ArtworkRepository(connection, schema="art"), region_preferences),
+            dats, play_status, EmulatorRepository(status))

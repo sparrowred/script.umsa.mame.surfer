@@ -27,6 +27,7 @@ from umsa_core.launch.chd_extractor import (
 )
 from umsa_core.launch.emurun import EmuRun
 from umsa_core.launch.preparer import LaunchPreparer
+from umsa_core.launch.rom_cache import CacheLayout
 from umsa_core.launch.rom_extractor import extract_rom
 from umsa_core.launch.rom_finder import (
     find_nonmame_roms,
@@ -78,31 +79,49 @@ class Emulation:
             choose_system=choose_system,
         )
 
-    def apply_settings(self, temp_dir, mame_ini_file, mame_dir, mame_exe, chdman_exe,  # noqa: PLR0913 - one parameter per emulator setting
-                       nonmame, terminal, rom_cache=False, cache_layout=None):
-        """Take over changed settings without recreating the instance.
+    @classmethod
+    def from_settings(cls, settings, paths, dat_db, choose_system=None) -> "Emulation":
+        """Build the instance a program launches with.
+
+        Args:
+            settings: The ``SharedSettings``; ``rom_temp_dir`` must be set.
+            paths: The ``EmulationPaths`` resolved from them.
+            dat_db: Path of ``dat.db`` (machine index).
+            choose_system: ``choose_system(folders) -> folder`` of the
+                Batocera layout; raises ``CacheCopyCancelled``. ``None``
+                takes the first one.
+        """
+
+        emulation = cls(dat_db=dat_db, choose_system=choose_system)
+        emulation.apply_settings(settings, paths)
+        return emulation
+
+    def apply_settings(self, settings, paths):
+        """Take over ``SharedSettings`` and the ``EmulationPaths`` resolved from them.
 
         A running emulator keeps its arguments; the next start uses the new
         values. LaunchPreparer holds copies, so it is updated too.
         """
-        self.temp_dir = temp_dir
-        self.mame_dir = mame_dir
-        self.mame_exe = mame_exe
-        self.chdman_exe = chdman_exe
-        self.nonmame = nonmame if nonmame is not None else {}
-        self.terminal = terminal
-        self.mame_ini = load_mame_options(mame_ini_file, mame_dir)
+        self.temp_dir = settings.rom_temp_dir
+        self.mame_dir = paths.mame_working_dir
+        self.mame_exe = paths.mame_exe
+        self.chdman_exe = paths.chdman_exe
+        self.nonmame = settings.nonmame
+        self.terminal = settings.terminal
+        self.mame_ini = load_mame_options(paths.mame_ini, paths.mame_working_dir)
 
         preparer = self.launch_preparer
-        preparer.mame_exe = mame_exe
-        preparer.mame_dir = mame_dir
+        preparer.mame_exe = self.mame_exe
+        preparer.mame_dir = self.mame_dir
         preparer.nonmame = self.nonmame
         preparer.mame_ini = self.mame_ini
-        preparer.temp_dir = temp_dir
-        preparer.terminal = terminal
-        preparer.chdman_exe = chdman_exe
-        preparer.rom_cache = rom_cache
-        preparer.cache_layout = cache_layout
+        preparer.temp_dir = self.temp_dir
+        preparer.terminal = self.terminal
+        preparer.chdman_exe = self.chdman_exe
+        preparer.rom_cache = settings.rom_cache
+        # one layout for extracted sets and copies of all starts
+        preparer.cache_layout = CacheLayout(
+            self.temp_dir, settings.batocera_layout, paths.batomame, paths.fbneo)
 
     @property
     def snapshot_directory(self):

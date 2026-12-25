@@ -48,13 +48,8 @@ def current_default(ctx):
     actset = ctx.software.actset
     mame_available = bool(ctx.settings.paths.mame_exe)
     try:
-        emulators = ctx.services.ggdb.emulators
-        defaults = emulators.get_default_emulators(
-            actset['swl_name'], actset['name'], actset.get('source') or '')
-        return emulator_choice.resolve_default(
-            actset, defaults,
-            lambda emu_id: emulators.get_emulator(emu_id=emu_id),
-            mame_available)
+        return emulator_choice.default_emulator(
+            actset, ctx.services.ggdb.emulators, mame_available)
     except Exception as error:  # noqa: BLE001 - a click must still start an emulator; logged
         xbmc.log(f"UMSA gui: default emulator could not be read: {error}\n"
                  f"{traceback.format_exc()}", xbmc.LOGWARNING)

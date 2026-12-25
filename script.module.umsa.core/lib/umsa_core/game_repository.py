@@ -666,6 +666,24 @@ class GameRepository:
         finally:
             cursor.close()
 
+    def find_sets(self, set_name, swl_name=None) -> list:
+        """Return the info dicts of every set with this name, the arcade set first.
+
+        Same keys as :meth:`get_set_info_by_id`; the others follow by software
+        list. ``swl_name`` limits the search to one list, where a name is unique.
+        """
+        condition, params = "AND v.name = ?", [set_name]
+        if swl_name is not None:
+            condition += " AND swl.name = ?"
+            params.append(swl_name)
+        cursor = self._conn.cursor()
+        try:
+            cursor.execute(
+                f"{_SET_INFO_QUERY} {condition} ORDER BY swl.name <> 'mame', swl.name", params)
+            return [_set_info_from_row(row) for row in cursor.fetchall()]
+        finally:
+            cursor.close()
+
     def get_sets_for_software(self, software_id):
         """Return every set of a software with its joined display columns.
 
