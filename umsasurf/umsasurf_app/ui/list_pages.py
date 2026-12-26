@@ -7,14 +7,13 @@ from dataclasses import dataclass
 
 from umsa_core.software_details import FAVORITE_DEFAULT, FAVORITE_ORDERS
 
+from ..library.search import LIVE_LETTERS
 from .game_page import GamePage
 from .lists import Item, ListView
 from .page import Page, choose_filter
 from .rows import ACCENT, DIM, NORMAL, TITLE, WARNING, Row, column, scanner, text_row, text_width
 from .search_worker import SearchWorker
 
-# one letter finds up to a quarter of all games: that takes too long while typing
-LIVE_LETTERS = 2
 # a shorter wait needs no animation
 PATIENCE_SECONDS = 0.1
 _SCANNER_COLUMNS = 16

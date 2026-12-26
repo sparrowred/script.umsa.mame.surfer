@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+# a search while typing starts with this many letters: one finds up to a quarter of all games
+LIVE_LETTERS = 2
+
 
 @dataclass(frozen=True)
 class Found:
