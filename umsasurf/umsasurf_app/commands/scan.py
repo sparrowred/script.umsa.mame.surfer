@@ -4,11 +4,10 @@ import signal
 import time
 
 from umsa_core.library import open_profile
-from umsa_core.scan.progress import run_scan_with_progress
 from umsa_core_python import CoreLog
 
 from ..errors import UsageError
-from ..library.settings import read_settings
+from ..library import scans
 from ..terminal.interrupt import Interrupt
 from ..terminal.output import ProgressLine, say
 
@@ -36,41 +35,32 @@ def add_commands(commands) -> None:
 
 def _dats(_args, home) -> int:
     host = home.host()
-    folder = read_settings(host).support_files_dir
-    scans = host.scans()
-    if not scans.has_dat_sources(folder):
+    if scans.missing_sources(host, scans.DATS):
         raise UsageError('there is nothing to read: set mame_exe or support_files_dir')
-    return _run(host, scans, 'dats', lambda: scans.dats(folder))
+    return _run(host, scans.DATS)
 
 
 def _gb64(_args, home) -> int:
-    host = home.host()
-    _need_folder(read_settings(host).gb64_dir, 'GameBase64', 'gb64_dir')
-    scans = host.scans()
-    return _run(host, scans, 'gb64', scans.gb64)
+    return _collection(home.host(), scans.GB64, 'GameBase64')
 
 
 def _exodos(_args, home) -> int:
-    host = home.host()
-    _need_folder(read_settings(host).exodos_dir, 'eXoDOS', 'exodos_dir')
-    scans = host.scans()
-    return _run(host, scans, 'exodos', scans.exodos)
+    return _collection(home.host(), scans.EXODOS, 'eXoDOS')
 
 
 def _roms(_args, home) -> int:
-    host = home.host()
-    scans = host.scans()
-    return _run(host, scans, 'roms', scans.roms)
+    return _run(home.host(), scans.ROMS)
 
 
-def _need_folder(folder, name, setting) -> None:
-    if not folder:
+def _collection(host, kind, name) -> int:
+    for setting in scans.missing_sources(host, kind):
         raise UsageError(f'the folder of {name} is not set: umsasurf config set {setting} DIR, '
                          'in Kodi in the settings of the UMSA core add-on')
+    return _run(host, kind)
 
 
-def _run(host, scans, name, scan) -> int:
-    """Run ``scan`` with a progress line and return the exit code."""
+def _run(host, kind) -> int:
+    """Run a scan with a progress line and return the exit code."""
 
     # names a missing or unusable database before anything is written
     with open_profile(host.paths):
@@ -80,36 +70,30 @@ def _run(host, scans, name, scan) -> int:
     say(f'writing {host.paths.data_dir}')
     with CoreLog() as log:
         try:
-            result = run_scan_with_progress(
-                scans.state, name, scan,
-                lambda percent, _title, what: line.show(f'{percent:3} %  {what}'), name,
-                lambda milliseconds: time.sleep(milliseconds / 1000.0),
-                is_cancelled=interrupt.pressed)
+            report = scans.run_scan(
+                host, kind, lambda percent, _title, what: line.show(f'{percent:3} %  {what}'),
+                lambda milliseconds: time.sleep(milliseconds / 1000.0), interrupt.pressed)
         finally:
             line.end()
-    return _report(result, log)
+    return _tell(report, log)
 
 
-def _report(result, log) -> int:
+def _tell(report, log) -> int:
     """Print how the scan ended and return the exit code."""
 
-    if result is not None and result.get('cancelled'):
+    if report.cancelled:
         say('cancelled')
         return 1
-    if result is None or result.get('aborted') or result.get('busy'):
+    if report.failed:
         for warning in log.warnings():
             say(warning)
         say('the scan failed, the stored data is kept')
         return 1
-    counts = ', '.join(f"{result[key]} {text}" for key, text in (
-        ('entries', 'entries'), ('sets', 'sets'), ('artwork_rows', 'pictures and files'),
-        ('sids', 'SIDs'), ('found', 'sets with their ROMs'),
-        # GameBase64 has a set for every game
-        *(() if result.get('sets') else (('matched', 'games'),))) if result.get(key))
+    counts, *more = report.read
     print(f'done: {counts}' if counts else 'done')
-    if result.get('machine_index'):
-        print(result['machine_index'])
-    if result.get('errors'):
-        say(f"{result['errors']} errors, details in {result.get('log')}")
+    for line in more:
+        print(line)
+    if report.errors:
+        say(f'{report.errors} errors, details in {report.log}')
         return 1
     return 0

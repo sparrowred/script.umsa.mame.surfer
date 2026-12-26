@@ -76,6 +76,10 @@ class DetailsPane(QTabWidget):
         self.currentChanged.connect(self._tab_changed)
         self.show_set(None, [], {})
 
+    def use(self, roots: dict, cache) -> None:
+        """Look for the pictures of the next sets in other folders; arguments as at the start."""
+        self._roots, self._cache = roots, cache
+
     def _want(self, index: int) -> None:
         if index >= 0:
             self._wanted = index

@@ -6,11 +6,19 @@ then choose "More info" and "Run anyway".
 
 With the UMSA add-ons of an installed Kodi the program shows their games and
 settings and starts games with the MAME set there. The settings of Kodi are only
-read; favourites and played games are stored there.
+read; favourites and played games are stored there. Close Kodi before you use
+the menu "Update".
 
 Without them, or with a file named "portable" in this folder, it keeps its own
 data in the folder "data". The first start loads the game database from
-umsa.info (about 9 MB) and asks for the program file of MAME.
+umsa.info (about 9 MB), asks for the program file of MAME and then for the
+folders of pictures and texts.
+
+The menu "Options" has the settings: MAME, the folders of Progetto-SNAPS
+(pictures), of the support files (texts) and of the collections, regions and the
+start of MAME. The menu "Update" reads these folders again after a change, also
+after an update of MAME, and loads the current game database. "ROMs that are
+there" looks for your files; after it, sets without ROMs are grey.
 
   Type in the list     search; two letters also find similar names
   Ctrl+F, Esc          go to the search, end it

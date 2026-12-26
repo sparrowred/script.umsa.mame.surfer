@@ -1,6 +1,5 @@
 """``config``: show and change the settings."""
 
-import shutil
 from dataclasses import fields
 from pathlib import Path
 
@@ -8,6 +7,7 @@ from umsa_core.settings import SharedSettings, path_settings, read_settings_file
 
 from ..completion import values
 from ..home import KODI, PORTABLE
+from ..library.settings import full_path, setting_text
 from ..terminal.output import say, usage_error
 
 
@@ -40,7 +40,7 @@ def _list(_args, home) -> int:
     for field in fields(SharedSettings):
         value = getattr(settings, field.name)
         changed = '' if value == getattr(defaults, field.name) else '   (changed)'
-        print(f'{field.name} = {_text(value)}{changed}')
+        print(f'{field.name} = {setting_text(value)}{changed}')
     return 0
 
 
@@ -50,7 +50,7 @@ def _get(args, home) -> int:
         return 2
     if not hasattr(SharedSettings(), args.name):
         return _unknown(args.name)
-    print(_text(getattr(settings, args.name)))
+    print(setting_text(getattr(settings, args.name)))
     return 0
 
 
@@ -60,7 +60,7 @@ def _set(args, home) -> int:
                            'the add-on "UMSA Core", or use --portable with settings of your own')
     value = args.value
     if value and args.name in path_settings():
-        value = _full_path(value)
+        value = full_path(value)
         if not Path(value).exists():
             say(f'warning: {value} does not exist')
     try:
@@ -80,21 +80,6 @@ def _read(home):
     except (OSError, ValueError) as error:
         usage_error(f'the settings cannot be read: {error}')
         return None
-
-
-def _full_path(text: str) -> str:
-    """Return ``text`` as absolute path; the bare name of a program is looked up in the PATH."""
-
-    path = Path(text).expanduser()
-    if path.name == text and not path.exists():
-        return shutil.which(text) or str(path.absolute())
-    return str(path.absolute())
-
-
-def _text(value) -> str:
-    """Return ``value`` as ``config set`` takes it."""
-
-    return str(value).lower() if isinstance(value, bool) else str(value)
 
 
 def _unknown(name: str) -> int:

@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
-    QFileDialog,
     QFormLayout,
     QHBoxLayout,
     QLabel,
@@ -21,7 +20,6 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QVBoxLayout,
-    QWidget,
 )
 from umsa_core.launch.emulator_choice import (
     SCOPE_SET,
@@ -35,6 +33,7 @@ from umsa_core.logging import log
 from ..errors import UsageError
 from ..library.emulators import ARCHIVES, MODES, change_emulator, program_path, value_name
 from .emulators import EmulatorChoices, default_text, list_name, read_choices
+from .form_fields import choice_box, choose_file, choose_folder, with_button
 
 _ARCHIVE_TEXTS = {'extract': 'extract them before the start', 'keep': 'hand them over as they are'}
 _MODE_TEXTS = {
@@ -54,13 +53,13 @@ class EmulatorForm(QDialog):
         self._taken = {name.casefold() for name in taken}
         self.name, self.program, self.folder = (
             QLineEdit(row['name']), QLineEdit(row['exe']), QLineEdit(row['dir']))
-        self.archives = _choice(_ARCHIVE_TEXTS, value_name(ARCHIVES, row['zip']))
-        self.mode = _choice(_MODE_TEXTS, value_name(MODES, row['mode']))
+        self.archives = choice_box(_ARCHIVE_TEXTS, value_name(ARCHIVES, row['zip']))
+        self.mode = choice_box(_MODE_TEXTS, value_name(MODES, row['mode']))
         self.problem = QLabel(wordWrap=True)
         form = QFormLayout()
         form.addRow('Name', self.name)
-        form.addRow('Program', _with_button(self.program, self._choose_program))
-        form.addRow('Start in the folder', _with_button(self.folder, self._choose_folder))
+        form.addRow('Program', with_button(self.program, 'Browse …', self._choose_program))
+        form.addRow('Start in the folder', with_button(self.folder, 'Browse …', self._choose_folder))
         form.addRow('Zips and CHDs', self.archives)
         form.addRow('Start mode', self.mode)
         buttons = QDialogButtonBox(
@@ -79,9 +78,9 @@ class EmulatorForm(QDialog):
             self.program.setText(path)
 
     def _choose_folder(self) -> None:
-        path = QFileDialog.getExistingDirectory(self, 'Folder', self.folder.text())
+        path = choose_folder(self, self.folder.text())
         if path:
-            self.folder.setText(os.path.normpath(path))
+            self.folder.setText(path)
 
     def _check(self) -> None:
         """Take the values over; what cannot be used is told and keeps the dialog open."""
@@ -278,30 +277,8 @@ def choose_program(parent, start: str = '') -> str:
     """Return the program file the user chooses, ``''`` without one."""
 
     pattern = 'Programs (*.exe *.bat *.cmd)' if os.name == 'nt' else ''
-    path, _filter = QFileDialog.getOpenFileName(parent, 'Program of the emulator', start, pattern)
-    return os.path.normpath(path) if path else ''
+    return choose_file(parent, start, 'Program of the emulator', pattern)
 
 
 def _identity(row: dict) -> tuple:
     return row.get('id'), row['exe'] if not row.get('id') else ''
-
-
-def _choice(texts: dict[str, str], current: str) -> QComboBox:
-    box = QComboBox()
-    for name, text in texts.items():
-        box.addItem(text, name)
-    box.setCurrentIndex(box.findData(current))
-    return box
-
-
-def _with_button(field: QLineEdit, slot) -> QWidget:
-    """Return ``field`` with a button "Browse …" that calls ``slot()``."""
-
-    pane = QWidget()
-    layout = QHBoxLayout(pane)
-    layout.setContentsMargins(0, 0, 0, 0)
-    button = QPushButton('Browse …', autoDefault=False)
-    button.clicked.connect(lambda _checked=False: slot())
-    layout.addWidget(field)
-    layout.addWidget(button)
-    return pane

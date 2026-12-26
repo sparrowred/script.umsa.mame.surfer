@@ -36,6 +36,16 @@ class JobThread(QObject):
 
         self._jobs.put((work, done, failed))
 
+    def idle(self) -> threading.Event:
+        """Return an event that is set when the jobs up to now have ended.
+
+        With ``newest_only`` the ones that still wait are dropped.
+        """
+
+        event = threading.Event()
+        self.run(event.set, lambda _nothing: None, lambda _error: None)
+        return event
+
     def close(self, timeout: float = 2.0) -> None:
         """End the thread and drop what is still to come; waits at most ``timeout`` seconds."""
 

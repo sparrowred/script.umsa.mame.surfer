@@ -175,6 +175,11 @@ class FolderView(QTreeWidget):
         """Show ``nodes`` below the folder of all titles, which are ``software_ids``."""
 
         self._software_ids = software_ids
+        # those of an earlier list
+        if self.topLevelItemCount() > 1 + len(self._personal):
+            self.choose_all()
+        while self.topLevelItemCount() > 1 + len(self._personal):
+            self.takeTopLevelItem(self.topLevelItemCount() - 1)
         self.addTopLevelItems([self._item(node) for node in nodes])
         self._count()
 

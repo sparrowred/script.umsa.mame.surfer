@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import sqlite3
 import threading
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
@@ -42,6 +43,8 @@ from .list_rows import SetRows, SoftwareRows
 from .models import SetModel
 from .personal import Personal, read_personal, toggle_favourite
 from .progress import ProgressStrip
+from .settings_dialog import SettingsDialog
+from .updates import DATABASE, SCANS, Updates
 from .views import FolderView, ListView, SearchField
 from .window_state import WindowState
 
@@ -50,6 +53,8 @@ _SEARCH_PAUSE_MS = 150
 _ANSWER_POLL_MS = 30
 # moving through the list reads only the software it stops at
 _SELECT_PAUSE_MS = 60
+# a message stays longer than a glance at the list takes
+_TELL_MS = 10000
 _VERSION_WIDTHS = (190, 330, 100, 100, 55, 160)
 _NO_FILTER = 'All games'
 
@@ -74,8 +79,15 @@ class MainWindow(QMainWindow):
         self._profile_context = None
         self._profile = None
         self._state = WindowState(state_file)
-        # whether the lists are there and the last tab, filter and folder were chosen again
+        # what is chosen again when the lists are there, and whether that was done
+        self._left = {name: self._state.text(name) for name in ('tab', 'filter', 'folder')}
         self._restored = False
+        # list and name of the chosen set: another database gives it another ID
+        self._left_set: tuple | None = None
+        # the set of a software that is shown instead of the usual one, once
+        self._version: tuple[int | None, int | None] = (None, None)
+        # until the software list of these databases is there
+        self._waiting = True
         # the selections of the chosen filter, ``None`` without one
         self._selections: dict | None = None
         self._game = None
@@ -92,21 +104,28 @@ class MainWindow(QMainWindow):
         self._sets_asked = False
         self._filter_jobs = JobThread('umsasurf-filter', newest_only=True)
         self._personal_jobs = JobThread('umsasurf-personal')
+        self._game_jobs = JobThread('umsasurf-game', newest_only=True)
         self._picture_jobs = JobThread('umsasurf-pictures', newest_only=True)
         self._start_jobs = JobThread('umsasurf-start')
-        self._cache = ArchiveCache(
-            str(host.temp_dir / MEDIA_CACHE_DIR), self._settings.media_cache_mb * 2**20,
-            mode=self._settings.media_cache_mode)
+        self._cache = self._new_cache()
         self._strip = ProgressStrip(self._list_jobs)
-        self._first_run = FirstRun(self, host, kind, self._strip, self._wait)
+        self.updates = Updates(self, host, self._strip, self._wait)
+        self._first_run = FirstRun(self, host, kind, self._strip, self.updates)
         self._build()
         self._questions = Questions(self)
         self.emulator_dialog = EmulatorDialog(self, host, self._personal_jobs)
         self.emulator_dialog.chosen.connect(self.start_game)
+        self.settings_dialog = SettingsDialog(self, host, self._personal_jobs)
+        self.settings_dialog.changed.connect(self._settings_changed)
         self._select_timer = self._timer(_SELECT_PAUSE_MS, self._show_software)
         self._search_timer = self._timer(_SEARCH_PAUSE_MS, self._start_search)
         self._answer_timer = self._timer(_ANSWER_POLL_MS, self._take_answer, single=False)
         self._restore_layout()
+
+    def _new_cache(self) -> ArchiveCache:
+        return ArchiveCache(
+            str(self._host.temp_dir / MEDIA_CACHE_DIR), self._settings.media_cache_mb * 2**20,
+            mode=self._settings.media_cache_mode)
 
     def _timer(self, milliseconds: int, slot, single: bool = True) -> QTimer:
         timer = QTimer(self, singleShot=single, interval=milliseconds)
@@ -152,6 +171,8 @@ class MainWindow(QMainWindow):
         self._panes.addWidget(self.details)
         self._panes.setSizes([270, 760, 420])
         self.setCentralWidget(self._panes)
+        # everything that shows the databases, not the progress
+        self._parts = (self.filter_box, self.folders, self.search_field, self._rows, self.details)
         self._message = QLabel()
         self.statusBar().addWidget(self._message)
         self._build_menus()
@@ -180,8 +201,13 @@ class MainWindow(QMainWindow):
         self._clones_action.toggled.connect(self._put_clones_below)
         self._action(view, 'Next part of the window', lambda: self._change_pane(1), help_menu.NEXT_PANE_KEY)
         self._action(view, 'Part before', lambda: self._change_pane(-1), help_menu.PANE_BEFORE_KEY)
+        update = self.menuBar().addMenu('&Update')
+        self._action(update, DATABASE, self.updates.load_database)
+        update.addSeparator()
+        for kind, name in SCANS.items():
+            self._action(update, name, partial(self.updates.choose_scan, kind))
         options = self.menuBar().addMenu('&Options')
-        self._action(options, 'Choose MAME…', self._choose_mame)
+        self._action(options, 'Settings …', self.show_settings, QKeySequence.StandardKey.Preferences)
         about = self.menuBar().addMenu('&Help')
         self._action(about, 'Keys', lambda: help_menu.show_keys(self), help_menu.KEYS_KEY)
         self._action(about, 'About', lambda: help_menu.show_about(self))
@@ -211,12 +237,18 @@ class MainWindow(QMainWindow):
             self._cannot_open(error)
 
     def _ready_to_open(self) -> None:
+        if self.open_again():
+            self._first_run.find_mame()
+
+    def open_again(self) -> bool:
+        """Open the databases like :meth:`open`; a failure is told and closes the window."""
+
         try:
             self.open()
         except (ProfileError, sqlite3.Error) as error:
             self._cannot_open(error)
-            return
-        self._first_run.find_mame()
+            return False
+        return True
 
     def _cannot_open(self, error) -> None:
         log(f'UMSA window: the databases cannot be opened: {error!r}', level='error')
@@ -232,21 +264,25 @@ class MainWindow(QMainWindow):
     def open(self) -> None:
         """Open the databases and read the software list in the background.
 
+        Open databases are read again: tab, filter, folder and game stay chosen.
+
         Raises:
             ProfileError: A database cannot be used.
             sqlite3.Error: A database cannot be read.
         """
 
+        self._close_data()
         context = open_profile(self._host.paths, self._settings.region_preferences)
         self._profile = context.__enter__()
         self._profile_context = context
         self._search = SearchWorker(self._host.paths)
-        self._message.setText('Reading the games …')
         self._personal_jobs.run(self._read_personal, self._show_personal, self._list_failed)
-        for name in self._profile.history.list_filter_names():
-            self.filter_box.addItem(name, name)
-        # one that was deleted since is not found
-        self.filter_box.setCurrentIndex(max(0, self.filter_box.findData(self._state.text('filter') or None)))
+        if self._left_set is not None:
+            swl_name, name = self._left_set
+            for info in self._profile.games.find_sets(name, swl_name):
+                self.lists.kept = self._version = (info['software_id'], info['set_id'])
+        self._fill_filters(self._profile.history.list_filter_names())
+        self._message.setText('Reading the games …')
         software: list = []
 
         # a connection belongs to its thread
@@ -265,22 +301,84 @@ class MainWindow(QMainWindow):
             lambda nodes: self._show_folders(nodes, frozenset(row['id'] for row in software)),
             self._list_failed)
 
+    def _close_data(self) -> None:
+        """Close the databases and remember what is chosen; nothing happens without open ones."""
+
+        for timer in (self._select_timer, self._search_timer, self._answer_timer):
+            timer.stop()
+        if self._profile_context is None:
+            return
+        if self._restored:
+            self._left = self._choice()
+        info = self._chosen_set()
+        # without a set the choice of the lists stays
+        self._left_set = (info['swl_name'], info['name']) if info is not None else None
+        self._search.close()
+        self._profile_context.__exit__(None, None, None)
+        self._search = self._profile_context = self._profile = None
+        self._restored = self._sets_asked = self.lists.sets_read = False
+        self._shown_choice = self._shown_id = self._game = None
+
+    def release(self) -> list[threading.Event]:
+        """Close the databases, so that ``umsa.db`` can be replaced; nothing can be used until :meth:`open`.
+
+        Returns:
+            Events that are set when the threads do not read any more.
+        """
+
+        self._close_data()
+        # the IDs of the next database may be others
+        self.lists.passing, self._selections = None, None
+        self.folders.show_passing(None)
+        self.folders.choose_all()
+        self.sets.fill([])
+        for part in self._parts:
+            part.setEnabled(False)
+        self._waiting = True
+        return [jobs.idle() for jobs in (
+            self._set_jobs, self._filter_jobs, self._personal_jobs, self._game_jobs)]
+
+    def _choice(self) -> dict:
+        """Return tab, filter and folder as the state of the window keeps them."""
+
+        return {'tab': 'sets' if self.lists.shows_sets else 'software',
+                'filter': self.filter_box.currentData() or '',
+                'folder': json.dumps(self.folders.path())}
+
+    def _fill_filters(self, names) -> None:
+        """Offer the saved filters ``names`` and choose the last one again, if it is still there."""
+
+        self.filter_box.blockSignals(True)
+        self.filter_box.clear()
+        self.filter_box.addItem(_NO_FILTER, None)
+        for name in names:
+            self.filter_box.addItem(name, name)
+        self.filter_box.setCurrentIndex(max(0, self.filter_box.findData(self._left['filter'] or None)))
+        self.filter_box.blockSignals(False)
+        self._choose_filter()
+
     def _show_list(self, rows) -> None:
+        for part in self._parts:
+            part.setEnabled(True)
         self.lists.fill_software(rows)
         self._filter_view()
-        self.lists.view.setFocus()
+        if self._waiting:
+            self._waiting = False
+            self.lists.view.setFocus()
+        if self.lists.shows_sets:
+            self._read_sets()
 
     def _show_folders(self, nodes, software_ids) -> None:
         self.folders.fill(nodes, software_ids)
-        self.folders.choose(_names(self._state.text('folder')))
-        if self._state.text('tab') == 'sets':
+        self.folders.choose(_names(self._left['folder']))
+        if self._left['tab'] == 'sets':
             self._show_tab(1)
         self._restored = True
 
     def _read_sets(self) -> None:
         """Read all sets in the background, once."""
 
-        if self._sets_asked:
+        if self._sets_asked or self._profile is None:
             return
         self._sets_asked = True
         systems, tunes = self.lists.software.rows.systems(), self._settings.vgm_show_machine_list
@@ -462,7 +560,7 @@ class MainWindow(QMainWindow):
 
         self._select_timer.stop()
         choice = software_id, set_id = self.lists.choice()
-        reading = self.lists.shows_sets and not self.lists.sets_read
+        reading = self._waiting or (self.lists.shows_sets and not self.lists.sets_read)
         # another version chosen in the lower table stays chosen
         if self._profile is None or reading or choice == self._shown_choice:
             return
@@ -470,17 +568,46 @@ class MainWindow(QMainWindow):
         if software_id == self._shown_id and self._game is not None:
             self.sets_view.choose(self.sets.index_of(set_id))
             return
-        self._shown_id, self._game = software_id, None
+        self._shown_id = software_id
         self.lists.kept = choice
-        if software_id is not None:
-            self._game = open_game(
-                self._profile, software_id, set_id, self._settings.vgm_show_machine_list)
-        self.sets.fill([info for machine in self._game.visible for info in machine]
-                       if self._game else [])
-        if self._game is None:
+        if set_id is None and self._version[0] == software_id:
+            set_id = self._version[1]
+        self._version = (None, None)
+        tunes = self._settings.vgm_show_machine_list
+        if software_id is None:
+            self._show_game(None)
+        elif self.updates.writing:
+            self._show_game(None)
+            self._read_game(choice, set_id, tunes)
+        else:
+            self._show_game(open_game(self._profile, software_id, set_id, tunes))
+
+    def _read_game(self, choice: tuple, set_id: int | None, tunes: bool) -> None:
+        """Show the chosen software when it is read: while a scan writes that can take seconds."""
+
+        def read():
+            with open_profile(self._host.paths, self._settings.region_preferences) as profile:
+                return open_game(profile, choice[0], set_id, tunes)
+
+        def show(game) -> None:
+            if choice == self._shown_choice:
+                self._show_game(game)
+
+        def failed(error) -> None:
+            log(f'UMSA window: a game cannot be read during a scan: {error}', level='warning')
+            if choice == self._shown_choice:
+                self._shown_choice = self._shown_id = None
+                self._message.setText('The game can be shown when the scan is done')
+
+        self._game_jobs.run(read, show, failed)
+
+    def _show_game(self, game) -> None:
+        self._game = game
+        self.sets.fill([info for machine in game.visible for info in machine] if game else [])
+        if game is None:
             self.details.show_set(None, [], {})
             return
-        self.sets_view.choose(self.sets.index_of(self._game.actset['id']) or 0)
+        self.sets_view.choose(self.sets.index_of(game.actset['id']) or 0)
 
     def _chosen_set(self) -> dict | None:
         index = self.sets_view.currentIndex()
@@ -546,7 +673,7 @@ class MainWindow(QMainWindow):
         if info is None or self._running:
             return
         if self._strip.busy:
-            self._message.setText('Games can start as soon as the machines of MAME are read')
+            self.tell('Games can start as soon as nothing else runs')
             return
         software_id, set_id = info['software_id'], info['id']
         self._running = True
@@ -556,6 +683,10 @@ class MainWindow(QMainWindow):
         self._start_jobs.run(
             lambda: start_set(self._host, software_id, set_id, emulator, ui, self._wait),
             self._game_ended, self._start_failed)
+
+    def tell(self, text: str) -> None:
+        """Show ``text`` for a while instead of the number of titles."""
+        self.statusBar().showMessage(text, _TELL_MS)
 
     def _wait(self, milliseconds: int) -> bool:
         return self._closing.wait(milliseconds / 1000.0)
@@ -578,7 +709,7 @@ class MainWindow(QMainWindow):
         log(f'UMSA window: {outcome.name}: {outcome.text}', level='warning')
         QMessageBox.warning(self, outcome.name, outcome.text)
         if outcome.needs_mame:
-            self._choose_mame()
+            self.show_settings('mame_exe', 'Only MAME can start this game: choose its program file.')
 
     def _start_failed(self, error) -> None:
         self._ready()
@@ -586,11 +717,27 @@ class MainWindow(QMainWindow):
         log(f'UMSA window: the start failed: {error!r}', level='error')
         QMessageBox.warning(self, TITLE, f'The game could not be started: {error}')
 
-    def _choose_mame(self) -> None:
-        if self._strip.busy:
-            self._message.setText('MAME can be chosen as soon as nothing runs')
+    def show_settings(self, name: str = '', hint: str = '') -> None:
+        """Open the settings, with ``hint`` and at the setting ``name``."""
+
+        if self._strip.busy or self._running:
+            self.tell('The settings can be changed as soon as nothing runs')
         else:
-            self._first_run.choose_mame()
+            self.settings_dialog.ask(name, hint)
+
+    def _settings_changed(self, names) -> None:
+        """Use the changed settings ``names`` at once and offer to read what they lead to."""
+
+        # closing the window closes the dialog too, even one that is not shown
+        if self._closing.is_set():
+            return
+        self._settings = self._host.settings()
+        old, self._cache = self._cache, self._new_cache()
+        # it may wait for a copy that is still made
+        self._personal_jobs.run(old.close, lambda _nothing: None, lambda _error: None)
+        self.details.use(self._settings.artwork_roots(), self._cache)
+        if self.open_again():
+            self.updates.offer(names)
 
     # --- end ------------------------------------------------------------------------------
 
@@ -611,10 +758,7 @@ class MainWindow(QMainWindow):
         for name, view in self._tables():
             values[f'{name}/names'], values[f'{name}/columns'] = view.columns()
         # a window that was closed before keeps the choice of the last time
-        if self._restored:
-            values.update(tab='sets' if self.lists.shows_sets else 'software',
-                          filter=self.filter_box.currentData() or '',
-                          folder=json.dumps(self.folders.path()))
+        values.update(self._choice() if self._restored else self._left)
         self._state.write(values)
 
     def _tables(self) -> tuple:
@@ -629,16 +773,10 @@ class MainWindow(QMainWindow):
         self._strip.cancel()
         for dialog in self.findChildren(QDialog):
             dialog.reject()
-        for timer in (self._select_timer, self._search_timer, self._answer_timer):
-            timer.stop()
+        self._close_data()
         for jobs in (self._start_jobs, self._list_jobs, self._set_jobs, self._filter_jobs,
-                     self._personal_jobs, self._picture_jobs):
+                     self._personal_jobs, self._game_jobs, self._picture_jobs):
             jobs.close()
-        if self._search is not None:
-            self._search.close()
-        if self._profile_context is not None:
-            self._profile_context.__exit__(None, None, None)
-            self._profile_context = self._profile = None
         self._cache.close()
         super().closeEvent(event)
 
