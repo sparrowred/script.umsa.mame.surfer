@@ -17,7 +17,7 @@ from .artwork_repository import ArtworkRepository
 from .dat_repository import DatRepository
 from .data_paths import CoreDataPaths
 from .database import DBMod, attach_source_databases
-from .default_filter import DEFAULT_FILTER_NAME
+from .default_filter import DEFAULT_FILTER_NAME, reset_default_filter
 from .emulator_repository import EmulatorRepository
 from .game_repository import GameRepository
 from .gamelist_filter import Gamelist
@@ -158,12 +158,14 @@ def open_catalog(umsa_db: DatabasePath,
 class Profile:
     """Access to the games, the saved filters, the play data and the emulators of a profile.
 
-    It can stand in for the ``DBMod`` of a ``launch.workflow.LaunchJob``.
+    It can stand in for the ``DBMod`` of a ``launch.workflow.LaunchJob`` and of a
+    ``filter_session.FilterSession``.
 
     Attributes:
         gamelist: No filter is active yet; ``define_filter`` takes the
             selections of ``history.load_filter_selections``.
         software: Favourites and play status.
+        nonmame: Folders of the collections, see ``SharedSettings.nonmame``.
     """
 
     games: GameRepository
@@ -173,16 +175,25 @@ class Profile:
     dats: DatRepository
     status: StatusRepository
     emulators: EmulatorRepository
+    nonmame: dict | None = None
+
+    def reset_default_filter(self) -> dict[str, list[str]]:
+        """Rewrite the default filter and return its selections.
+
+        Raises like :func:`umsa_core.default_filter.reset_default_filter`.
+        """
+
+        return reset_default_filter(self.history, self.games.connection, self.nonmame)
 
 
 @contextmanager
 def open_profile(paths: CoreDataPaths, region_preferences: tuple = (),
-                 write_status: bool = False) -> Iterator[Profile]:
+                 write_status: bool = False, nonmame: dict | None = None) -> Iterator[Profile]:
     """Open the databases of a profile read-only for the ``with`` block.
 
     No file is created or migrated. ``write_status`` allows writes to
-    ``status.db`` (play time); ``region_preferences`` are the preferred
-    regions in priority order.
+    ``status.db``; ``region_preferences`` are the preferred regions in
+    priority order; ``nonmame`` matters only for the default filter.
 
     Raises:
         ProfileError: A database is missing, ``umsa.db`` is empty or of an
@@ -206,4 +217,4 @@ def open_profile(paths: CoreDataPaths, region_preferences: tuple = (),
             games, Gamelist(lambda: connection), HistoryRepository(status),
             SoftwareDetails(games, play_status, dats,
                             ArtworkRepository(connection, schema="art"), region_preferences),
-            dats, play_status, EmulatorRepository(status))
+            dats, play_status, EmulatorRepository(status), nonmame)

@@ -221,7 +221,8 @@ class EmulatorRepository:
         """Connect an emulator to a source or software list.
 
         A truthy ``source`` wins over ``swl_name``; with neither, nothing is
-        inserted and a debug message is logged.
+        inserted and a debug message is logged. An existing connection stays
+        the only one.
         """
 
         if source:
@@ -234,8 +235,9 @@ class EmulatorRepository:
 
         with write_savepoint(self._conn, "umsa_emu_write") as cursor:
             cursor.execute(
-                f"INSERT INTO emu_conn (emu_id, {column}) VALUES (?, ?)",
-                (emu_id, value))
+                f"INSERT INTO emu_conn (emu_id, {column}) SELECT ?, ? WHERE NOT EXISTS "
+                f"(SELECT 1 FROM emu_conn WHERE emu_id = ? AND {column} = ?)",
+                (emu_id, value, emu_id, value))
 
     def delete_emulator_connection(self, emu_conn_id):
         """Delete one emulator connection to a software list or source.
@@ -311,6 +313,16 @@ class EmulatorRepository:
                 "(scope, swl, set_name, source, builtin, emu_id, game_client) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (scope, swl, set_name, source, builtin, emu_id, game_client))
+
+    def clear_default_emulator(self, scope, *, swl='', set_name='', source='') -> bool:
+        """Delete the default emulator of one scope key; return whether there was one."""
+
+        with write_savepoint(self._conn, "umsa_emu_write") as cursor:
+            cursor.execute(
+                "DELETE FROM emu_default "
+                "WHERE scope = ? AND swl = ? AND set_name = ? AND source = ?",
+                (scope, swl, set_name, source))
+            return cursor.rowcount > 0
 
     def delete_default_emulator(self, default_id) -> None:
         """Delete one default-emulator mapping."""

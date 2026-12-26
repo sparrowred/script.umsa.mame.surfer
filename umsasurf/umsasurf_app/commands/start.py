@@ -11,21 +11,19 @@ from pathlib import Path
 from umsa_core.game_labels import make_time_nice
 from umsa_core.launch import workflow
 from umsa_core.launch.emulation import Emulation
-from umsa_core.launch.emulator_choice import BUILTIN_EMULATORS, default_emulator
 from umsa_core.library import open_profile
 from umsa_core.settings import EmulationPaths
 from umsa_core_python import CoreLog
 
 from ..arguments import add_game_arguments, add_profile_option
 from ..completion import values
-from ..library.emulators import usable_emulators
+from ..library.emulators import choose_emulator
 from ..library.find import find_game
+from ..library.rom_files import Downloads
 from ..library.settings import read_settings
 from ..terminal.interrupt import Interrupt
 from ..terminal.launch_ui import TerminalUi
-from ..terminal.output import UsageError, say
-
-RETROPLAYER_EXE = BUILTIN_EMULATORS['kodi']['exe']
+from ..terminal.output import say
 
 _FAILURES = {
     workflow.PREPARE_FAILED: 'preparation failed',
@@ -52,35 +50,10 @@ def _start(args, home) -> int:
     return _run(args, home, Interrupt())
 
 
-def _choose_emulator(actset, emulators, name, mame_available: bool) -> dict:
-    """Return the emulator called ``name``, without one the default of the set.
-
-    Raises:
-        UsageError: ``name`` is unknown, or the emulator is RetroPlayer.
-    """
-
-    builtin, linked = usable_emulators(actset, emulators, mame_available)
-    usable = ', '.join(builtin + [row['name'] for row in linked]) or 'none'
-    if name is None:
-        emulator, _scope = default_emulator(actset, emulators, mame_available)
-    else:
-        wanted = name.casefold()
-        emulator = BUILTIN_EMULATORS.get(wanted) or next(
-            (row for row in linked + emulators.get_emulators()
-             if (row['name'] or '').casefold() == wanted), None)
-        if emulator is None:
-            raise UsageError(f'there is no emulator {name!r}, for this set there are: '
-                             f'{usable}')
-    if emulator['exe'] == RETROPLAYER_EXE:
-        raise UsageError('RetroPlayer runs only inside Kodi; choose another emulator with '
-                         f'--emulator, for this set there are: {usable}')
-    return dict(emulator)
-
-
 def _report(result, name: str, reason: str, interrupted: bool) -> int:
     """Print how the launch ended and return the exit code."""
 
-    if result.state == workflow.CANCELLED:
+    if result.state in (workflow.CANCELLED, workflow.DOWNLOAD):
         say('cancelled')
         return 1
     if result.state != workflow.FINISHED:
@@ -105,7 +78,7 @@ def _run(args, home, interrupt) -> int:
 
     def choose(profile, settings, mame_available):
         actset = find_game(profile, args, settings.vgm_show_machine_list).actset
-        return actset, _choose_emulator(
+        return actset, choose_emulator(
             actset, profile.emulators, args.emulator, mame_available)
 
     return run_game(home.host(), choose, interrupt, args.verbose)
@@ -138,9 +111,14 @@ def run_game(host, choose, interrupt, verbose: bool = False) -> int:
             say(f"{actset['gamename']} [{actset['swl_name']}/{actset['name']}] "
                 f"with {emulator['name']}")
             # the wait never reports Ctrl+C: that would leave the emulator running
-            result = workflow.launch(workflow.LaunchJob(
+            job = workflow.LaunchJob(
                 emulation=emulation, db=profile, actset=actset, emu_infos=emulator,
-                mame_dir=paths.mame_working_dir, emulation_start=settings.emulation_start), ui)
+                mame_dir=paths.mame_working_dir, emulation_start=settings.emulation_start)
+            ui.downloads = Downloads(emulation, host.paths.romlinks_file, interrupt)
+            result = workflow.launch(job, ui)
+            if result.state == workflow.DOWNLOAD and ui.downloads.arrived:
+                ui.downloads = None
+                result = workflow.launch(job, ui)
             ui.end_progress()
     except KeyboardInterrupt:
         say('cancelled')

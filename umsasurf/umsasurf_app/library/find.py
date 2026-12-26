@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from umsa_core.dat_texts import shown_texts
 from umsa_core.music_lists import visible_machines
 
 from ..terminal.output import UsageError
@@ -18,11 +19,28 @@ class Game:
             frontend hides; ``media`` of a set are its artwork rows.
         actset: The set that was named; for an ID the one the frontend would open.
         visible: ``machines`` without the music sets the frontend hides; empty for a named set.
+        dats: Stored texts by set ID and label.
     """
 
     machines: list
     actset: dict
     visible: list = field(default_factory=list)
+    dats: dict = field(default_factory=dict)
+
+    @property
+    def texts(self) -> dict:
+        """The texts about ``actset`` by label, in the order of the frontend."""
+
+        return shown_texts(self.dats.get(self.actset['id'], {}))
+
+    @property
+    def favourite(self) -> dict | None:
+        """The favourite set of the game, ``None`` without one."""
+
+        # the machines also hold other games of the same name
+        return next((info for machine in self.machines for info in machine
+                     if info['favorite'] and info['software_id'] == self.actset['software_id']),
+                    None)
 
 
 def find_game(profile, args, show_music: bool) -> Game:
@@ -36,8 +54,9 @@ def find_game(profile, args, show_music: bool) -> Game:
 
     if args.software_id is None:
         info = _set_by_name(profile.games, args.set)
-        machines, pos_machine, pos_set = _machines(profile, info['software_id'], info['set_id'])
-        return Game(machines, machines[pos_machine][pos_set])
+        machines, pos_machine, pos_set, dats = _machines(
+            profile, info['software_id'], info['set_id'])
+        return Game(machines, machines[pos_machine][pos_set], dats=dats)
     return open_game(profile, args.software_id, None, show_music)
 
 
@@ -48,22 +67,22 @@ def open_game(profile, software_id: int, set_id: int | None, show_music: bool) -
         UsageError: There is no such game.
     """
 
-    machines, pos_machine, pos_set = _machines(profile, software_id, set_id)
+    machines, pos_machine, pos_set, dats = _machines(profile, software_id, set_id)
     if not machines:
         raise UsageError(f'there is no game with the ID {software_id}')
     visible, pos_machine, pos_set = visible_machines(machines, pos_machine, pos_set, show_music)
-    return Game(machines, visible[pos_machine][pos_set], visible)
+    return Game(machines, visible[pos_machine][pos_set], visible, dats)
 
 
 def _machines(profile, software_id, set_id=None) -> tuple:
-    """Return ``(machines, position of the machine, position of the set)`` with ``media``."""
+    """Return ``(machines, position of the machine, position of the set, texts)`` with ``media``."""
 
-    machines, pos_machine, pos_set, _dats, artwork = profile.software.get_all_for_software(
+    machines, pos_machine, pos_set, dats, artwork = profile.software.get_all_for_software(
         software_id, set_id=set_id)
     for machine in machines:
         for set_info in machine:
             set_info['media'] = artwork.get(set_info['id'], ())
-    return machines, pos_machine, pos_set
+    return machines, pos_machine, pos_set, dats
 
 
 def _set_by_name(games, text: str) -> dict:

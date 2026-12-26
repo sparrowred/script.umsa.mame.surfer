@@ -6,6 +6,7 @@ automatic choice.
 
 from __future__ import annotations
 
+import os
 from collections.abc import Callable
 
 from ..logging import log
@@ -49,10 +50,69 @@ def emulator_key(emu_infos) -> tuple | None:
     return None
 
 
+def new_emulator(exe: str, start_mode: int) -> dict:
+    """Return the entry of a new emulator: name and folder of ``exe``, archives are extracted.
+
+    ``start_mode`` is the setting ``emulation_start``.
+    """
+
+    return {
+        'name': os.path.splitext(os.path.basename(exe))[0],
+        'exe': exe,
+        'dir': os.path.dirname(exe),
+        'zip': 0,
+        'mode': start_mode,
+    }
+
+
 def list_scope(actset) -> str:
     """Return ``SCOPE_SOURCE`` for MAME sets (``swl_name == 'mame'``), else ``SCOPE_SWL``."""
 
     return SCOPE_SOURCE if actset.get('swl_name') == 'mame' else SCOPE_SWL
+
+
+def emulator_link(actset) -> dict:
+    """Return what an emulator of ``actset`` is linked to: its MAME driver or its software list.
+
+    The result is the keyword argument of ``EmulatorRepository.get_emulators``,
+    ``save_emulator`` and ``connect_emulator``.
+    """
+
+    if list_scope(actset) == SCOPE_SOURCE:
+        return {'source': actset['source']}
+    return {'swl_name': actset['swl_name']}
+
+
+def _default_key(actset, whole_list: bool) -> tuple:
+    """Return scope and columns of the default of ``actset`` or of its whole driver or list."""
+
+    if not whole_list:
+        return SCOPE_SET, {'swl': actset['swl_name'], 'set_name': actset['name']}
+    if list_scope(actset) == SCOPE_SOURCE:
+        return SCOPE_SOURCE, {'source': actset['source']}
+    return SCOPE_SWL, {'swl': actset['swl_name']}
+
+
+def store_default(actset, emulators, emu_infos, whole_list: bool) -> None:
+    """Make ``emu_infos`` the default of ``actset``, with ``whole_list`` of its driver or list.
+
+    ``emulators`` is the ``EmulatorRepository``.
+    """
+
+    scope, columns = _default_key(actset, whole_list)
+    if emu_infos.get('id'):
+        target = {'emu_id': emu_infos['id']}
+    else:
+        target = {'builtin': emu_infos['exe'],
+                  'game_client': emu_infos.get('game_client', '') or ''}
+    emulators.set_default_emulator(scope, **columns, **target)
+
+
+def clear_default(actset, emulators, whole_list: bool) -> bool:
+    """Remove the default :func:`store_default` stores; return whether there was one."""
+
+    scope, columns = _default_key(actset, whole_list)
+    return emulators.clear_default_emulator(scope, **columns)
 
 
 def resolve_default(actset, defaults, get_emulator: Callable[[int], dict | None],

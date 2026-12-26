@@ -11,7 +11,8 @@ from umsa_core.library import open_profile
 from umsa_core.settings import EmulationPaths, SharedSettings, path_settings, setting_choices
 
 from ..library.emulators import usable_emulators
-from ..library.find import find_game
+from ..library.filters import CATEGORIES, filter_entries
+from ..library.find import Game, find_game
 from ..terminal.output import UsageError
 from .walk import FILES, FOLDERS
 
@@ -64,17 +65,58 @@ def emulators(request) -> list:
     settings = host.settings()
     paths = EmulationPaths.from_core(settings, sys.platform, str(Path.home()))
     with open_profile(host.paths) as profile:
-        actset = _named_set(request.given, profile, settings)
-        if actset is None:
+        game = _named_game(request.given, profile, settings)
+        if game is None:
             builtin = ['mame'] if paths.mame_exe else []
             rows = profile.emulators.get_emulators()
         else:
-            builtin, rows = usable_emulators(actset, profile.emulators, bool(paths.mame_exe))
+            builtin, rows = usable_emulators(
+                game.actset, profile.emulators, bool(paths.mame_exe))
     return [(name, '') for name in [*builtin, *(row['name'] for row in rows)] if name]
 
 
-def _named_set(given, profile, settings) -> dict | None:
-    """Return the set that ``given`` names, ``None`` without one or when it is not clear."""
+def configured_emulators(request) -> list:
+    """Return the names of the configured emulators."""
+
+    with _profile(request) as profile:
+        return [(row['name'], row['exe']) for row in profile.emulators.get_emulators()
+                if row['name']]
+
+
+def links(request) -> list:
+    """Return the software lists and the MAME drivers."""
+
+    if len(request.typed) < MIN_LETTERS:
+        return []
+    with _profile(request) as profile:
+        lists = [(row['id'], row['name']) for row in profile.games.get_swl()
+                 if row['id'] != ARCADE_LIST]
+        return lists + [(row['source'], '') for row in profile.games.get_source() if row['source']]
+
+
+def filter_entry(request) -> list:
+    """Return the categories of a filter, behind one its entries."""
+
+    if not request.taken:
+        return [(name, '') for name in CATEGORIES]
+    if request.taken[0] not in CATEGORIES:
+        return []
+    with _profile(request) as profile:
+        return [(entry.name, entry.title if entry.title != entry.name else '')
+                for entry in filter_entries(profile.games, request.taken[0])]
+
+
+def texts(request) -> list:
+    """Return the names of the texts about the game in the line."""
+
+    host = _home(request).host()
+    with open_profile(host.paths) as profile:
+        game = _named_game(request.given, profile, host.settings())
+        return [] if game is None else [(name, '') for name in ('all', *game.texts)]
+
+
+def _named_game(given, profile, settings) -> Game | None:
+    """Return the game that ``given`` names, ``None`` without one or when it is not clear."""
 
     software_id = given.get('software_id')
     if 'set' not in given and not (software_id or '').isdecimal():
@@ -82,7 +124,7 @@ def _named_set(given, profile, settings) -> dict | None:
     args = SimpleNamespace(
         set=given.get('set'), software_id=None if software_id is None else int(software_id))
     try:
-        return find_game(profile, args, settings.vgm_show_machine_list).actset
+        return find_game(profile, args, settings.vgm_show_machine_list)
     except UsageError:
         return None
 

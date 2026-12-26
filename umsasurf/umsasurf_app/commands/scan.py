@@ -25,6 +25,12 @@ def add_commands(commands) -> None:
     dats.set_defaults(handler=_dats)
     gb64 = kinds.add_parser('gb64', help='the GameBase64 collection (gb64_dir), also its SIDs')
     gb64.set_defaults(handler=_gb64)
+    exodos = kinds.add_parser('exodos', help='the eXoDOS collection (exodos_dir)')
+    exodos.set_defaults(handler=_exodos)
+    roms = kinds.add_parser(
+        'roms', help='which sets have their ROMs, by file name: the ROM folders of MAME and '
+                     'the folders of the collections')
+    roms.set_defaults(handler=_roms)
 
 
 def _dats(_args, home) -> int:
@@ -38,12 +44,28 @@ def _dats(_args, home) -> int:
 
 def _gb64(_args, home) -> int:
     host = home.host()
-    if not read_settings(host).gb64_dir:
-        raise UsageError('the folder of GameBase64 is not set: '
-                         'umsasurf config set gb64_dir DIR, in Kodi in the settings of '
-                         'the UMSA core add-on')
+    _need_folder(read_settings(host).gb64_dir, 'GameBase64', 'gb64_dir')
     scans = host.scans()
     return _run(host, scans, 'gb64', scans.gb64)
+
+
+def _exodos(_args, home) -> int:
+    host = home.host()
+    _need_folder(read_settings(host).exodos_dir, 'eXoDOS', 'exodos_dir')
+    scans = host.scans()
+    return _run(host, scans, 'exodos', scans.exodos)
+
+
+def _roms(_args, home) -> int:
+    host = home.host()
+    scans = host.scans()
+    return _run(host, scans, 'roms', scans.roms)
+
+
+def _need_folder(folder, name, setting) -> None:
+    if not folder:
+        raise UsageError(f'the folder of {name} is not set: umsasurf config set {setting} DIR, '
+                         'in Kodi in the settings of the UMSA core add-on')
 
 
 def _run(host, scans, name, scan) -> int:
@@ -80,7 +102,9 @@ def _report(result, log) -> int:
         return 1
     counts = ', '.join(f"{result[key]} {text}" for key, text in (
         ('entries', 'entries'), ('sets', 'sets'), ('artwork_rows', 'pictures and files'),
-        ('sids', 'SIDs')) if result.get(key))
+        ('sids', 'SIDs'), ('found', 'sets with their ROMs'),
+        # GameBase64 has a set for every game
+        *(() if result.get('sets') else (('matched', 'games'),))) if result.get(key))
     print(f'done: {counts}' if counts else 'done')
     if result.get('machine_index'):
         print(result['machine_index'])

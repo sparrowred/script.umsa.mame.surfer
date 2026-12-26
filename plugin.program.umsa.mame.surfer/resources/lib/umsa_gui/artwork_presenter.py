@@ -18,7 +18,8 @@ from umsa_core import (
     resolve_artwork_path,
 )
 from umsa_core.artwork import is_generic_machine_picture
-from umsa_core.dat_parser import DRIVER_WIP, INFO_WIP_LABELS, split_info_text
+from umsa_core.dat_parser import DRIVER_WIP, INFO_WIP_LABELS
+from umsa_core.dat_texts import shown_texts
 from umsa_core.game_labels import split_gamename
 from umsa_core.launch.rom_finder import NONMAME
 from umsa_core.media_files import MEDIA_KINDS, art_file_name, is_sid, media_kind
@@ -50,8 +51,6 @@ from .constants import (
     TEXTLIST_KEY_WIP_DRIVER,
     TEXTLIST_KEY_WIP_INFO,
     TEXTLIST_KEY_XML_INFO,
-    TEXTLIST_ORDER,
-    TEXTLIST_OTHER_CATEGORIES,
     TEXTLIST_PLAYED_TARGETS,
 )
 from .paths import MACHINE_PICTURES
@@ -61,7 +60,6 @@ from .swl_labels import MAME_LIST, swl_label
 # layout slots of the rows that go into the media menu
 MEDIA_CATEGORIES = ('video', 'manual', 'audio', 'extra')
 
-_TEXTLIST_RANK = {name: rank for rank, name in enumerate(TEXTLIST_ORDER)}
 _WIP_INFO_LABELS = frozenset(INFO_WIP_LABELS.values())
 _CR = '[CR]'
 _STAT_SEPARATOR = ' · '
@@ -91,18 +89,6 @@ class ArtworkCtx:
     open_software: Callable[..., object] = lambda software_id, set_id=None: None
 
 
-def textlist_sort_key(category):
-    """Sort key of a DAT label in TEXTLIST: fixed rank, then name.
-
-    Labels missing from ``TEXTLIST_ORDER`` take the rank of the
-    ``TEXTLIST_OTHER_CATEGORIES`` placeholder and sort alphabetically there.
-    """
-
-    rank = _TEXTLIST_RANK.get(
-        category, _TEXTLIST_RANK[TEXTLIST_OTHER_CATEGORIES])
-    return rank, category
-
-
 def textlist_label(category):
     """Return the TEXTLIST heading of a DAT label: first letter upper case.
 
@@ -117,28 +103,6 @@ def kodi_text(text):
     """Return a Core text with its line breaks as Kodi label markup ``[CR]``."""
 
     return text.replace('\n', '[CR]')
-
-
-def displayed_dat(set_dat):
-    """Return the DAT texts of a set as TEXTLIST shows them.
-
-    The info texts of ``INFO_WIP_LABELS`` are split: the rest without
-    ``Recommended Games`` keeps the label, the ``WIP:`` section gets the
-    label ``WIP Mame``/``WIP Mess``; an empty part is left out.
-    """
-
-    shown = {}
-    for label, text in set_dat.items():
-        wip_label = INFO_WIP_LABELS.get(label)
-        if wip_label is None:
-            shown[label] = text
-            continue
-        rest, wip = split_info_text(text)
-        if rest:
-            shown[label] = rest
-        if wip:
-            shown[wip_label] = wip
-    return shown
 
 
 def create_gui_element_from_snap(set_info, image, art_type):
@@ -422,10 +386,10 @@ def show_text(ctx):
 
     list_items = []
     if actset['id'] in ctx.software.all_dat:
-        set_dat = displayed_dat(ctx.software.all_dat[actset['id']])
+        set_dat = shown_texts(ctx.software.all_dat[actset['id']])
         target = next((label for label in TEXTLIST_PLAYED_TARGETS if label in set_dat), None)
-        for k in sorted(set_dat, key=textlist_sort_key):
-            text = entry_text(actset, k, set_dat[k])
+        for k, stored in set_dat.items():
+            text = entry_text(actset, k, stored)
             if k == target and stattext:
                 text = f"{stattext}{_CR}{_CR}{text}"
 

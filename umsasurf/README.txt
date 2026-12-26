@@ -18,7 +18,8 @@ it uses its own data in the folder "data":
   python3 umsasurf.py --portable start mslug
 
 The UI plays random music, searches while you type, shows favourites and
-history, starts games and plays the tracks of a game. ? shows its keys, the
+history, starts games, plays the tracks of a game and shows its texts. The page
+"Library" has the statistics and edits the saved filters. ? shows the keys, the
 first ones: space plays, Tab goes to the next page, / searches, q ends. It
 needs a window of 40 x 10 characters, better 80 x 24. --no-live-search turns
 the search while typing off (F2 does it in the UI), then only Enter searches.
@@ -41,6 +42,36 @@ MAME 0.278 or later), q end.
 Games of software lists start only after a scan of the machine index of MAME:
 
   python3 umsasurf.py scan dats
+
+About a game and the whole library:
+
+  python3 umsasurf.py info mslug --text history
+  python3 umsasurf.py favourites add mslug
+  python3 umsasurf.py history --order time_played
+  python3 umsasurf.py stats
+
+Saved filters. A * stands for any text:
+
+  python3 umsasurf.py filters create shmups
+  python3 umsasurf.py filters edit shmups --none years --add years "198*"
+  python3 umsasurf.py search star --filter shmups
+
+Other emulators than MAME, for a software list or a driver of MAME:
+
+  python3 umsasurf.py emulators add fceux nes
+  python3 umsasurf.py emulators default nes/smb --emulator fceux --whole-list
+
+ROMs. "scan roms" remembers which sets are there, "roms check" names the files
+that a game misses. "roms download" and "start" load them, when the file
+romlinks.txt beside the databases names a source for a collection (mame, swl,
+gb64, exodos or whdload), one per line, for example mame:https://server/folder/
+
+  python3 umsasurf.py scan roms
+  python3 umsasurf.py roms check mslug
+
+"maintenance" cleans up or deletes databases. With the data of Kodi, close Kodi
+before. Changes of a filter count in Kodi after its next start; while Kodi runs,
+its frontend may overwrite them.
 
 A Kodi in another place: --kodi DIR, the folder with "addons" and "userdata".
 

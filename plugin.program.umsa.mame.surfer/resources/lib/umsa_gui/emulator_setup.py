@@ -15,6 +15,7 @@ import xbmc
 import xbmcgui
 from umsa_core import ShutdownRequested
 from umsa_core.background_call import CallCancelled
+from umsa_core.launch.emulator_choice import emulator_link, new_emulator
 from umsa_core.marp_list import VERSIONS_CACHE_KEY, dump_versions_cache, parse_versions_cache
 from umsa_core.support import marp_search_versions
 
@@ -55,12 +56,8 @@ def get_diff_emulator(ctx):
         if ret == 0:
             configure_emulator(ctx)
         else:
-            if ctx.software.actset['swl_name'] == "mame":
-                ctx.services.ggdb.emulators.connect_emulator(
-                    emus[ret - 1]['id'], source=ctx.software.actset['source'])
-            else:
-                ctx.services.ggdb.emulators.connect_emulator(
-                    emus[ret - 1]['id'], swl_name=ctx.software.actset['swl_name'])
+            ctx.services.ggdb.emulators.connect_emulator(
+                emus[ret - 1]['id'], **emulator_link(ctx.software.actset))
             ctx.run_emulator(emus[ret - 1])
     else:
         configure_emulator(ctx)
@@ -255,13 +252,7 @@ def configure_emulator(ctx, emu_info=None, reconfigure=False):
             ctx.services.dialog.notification(tr(S.EMU_CONFIGURE), tr(S.EMU_NO_EXECUTABLE),
                 xbmcgui.NOTIFICATION_ERROR, 3000, False)
             return False
-        emu_info = {
-            'name': os.path.splitext(os.path.basename(exe))[0],
-            'exe': exe,
-            'dir': os.path.dirname(exe),
-            'zip': 0,
-            'mode': ctx.settings.core.emulation_start,
-        }
+        emu_info = new_emulator(exe, ctx.settings.core.emulation_start)
     else:
         emu_info = dict(emu_info)
 
@@ -297,12 +288,8 @@ def configure_emulator(ctx, emu_info=None, reconfigure=False):
     # stored option indexes stay valid even when an old entry held -1
     emu_info['zip'] = emu_info['zip'] if emu_info['zip'] in (0, 1) else 0
     emu_info['mode'] = emu_info['mode'] if emu_info['mode'] in (0, 1, 2) else 0
-    if ctx.software.actset['swl_name'] == "mame":
-        emu_id = ctx.services.ggdb.emulators.save_emulator(
-            emu_info, reconfigure, source=ctx.software.actset['source'])
-    else:
-        emu_id = ctx.services.ggdb.emulators.save_emulator(
-            emu_info, reconfigure, swl_name=ctx.software.actset['swl_name'])
+    emu_id = ctx.services.ggdb.emulators.save_emulator(
+        emu_info, reconfigure, **emulator_link(ctx.software.actset))
     if not reconfigure:
         # with its id the first run can already become a default
         if emu_id is not None:

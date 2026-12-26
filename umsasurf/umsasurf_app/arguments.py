@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 from pathlib import Path
 
 from .completion import values
@@ -56,8 +57,12 @@ def _add_game(parser) -> None:
                         help='the ID shown by search and favourites')
 
 
-def add_profile_option(parser) -> None:
-    """Add ``--profile``; without it the command uses the data of the chosen home."""
+def add_profile_option(parser, inner: bool = False) -> None:
+    """Add ``--profile``; without it the command uses the data of the chosen home.
+
+    ``inner``: the command around ``parser`` has the option too, a value given there stays.
+    """
 
     parser.add_argument('--profile', type=absolute_path, metavar='DIR',
+                        default=argparse.SUPPRESS if inner else None,
                         help='another folder with the databases (default: see "config list")')

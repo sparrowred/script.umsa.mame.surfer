@@ -1,21 +1,19 @@
-"""The page of a game: start it, choose a set, play its music."""
+"""The page of a game: start it, choose a set, read its texts, play its music."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
-from umsa_core.launch.emulator_choice import BUILTIN_EMULATORS, default_emulator
+from umsa_core.launch.emulator_choice import BUILTIN_EMULATORS, default_emulator, store_default
 from umsa_core.settings import EmulationPaths
 
-from ..library.emulators import usable_emulators
+from ..library.emulators import RETROPLAYER_EXE, usable_emulators
 from ..library.find import open_game
 from ..music.tracks import GameTracks, track_lines, why_not
 from ..terminal.output import UsageError
 from .lists import Item, ListView
-from .page import Page
+from .page import Page, TextPage
 from .rows import ACCENT, DIM, HEART, HEART_MARK, KIND_STYLES, NORMAL, TITLE, WARNING, Row, text_row
-
-_RETROPLAYER_EXE = BUILTIN_EMULATORS['kodi']['exe']
 
 
 @dataclass(frozen=True)
@@ -28,6 +26,11 @@ class Start:
 @dataclass(frozen=True)
 class ChooseSet:
     set_id: int
+
+
+@dataclass(frozen=True)
+class ReadText:
+    name: str
 
 
 @dataclass(frozen=True)
@@ -47,7 +50,7 @@ def start_choices(actset, emulators, mame_available: bool) -> list[dict]:
     choices: list = []
     for emulator in (default, *(BUILTIN_EMULATORS[name] for name in builtin), *linked):
         known = [(entry.get('id'), entry['exe']) for entry in choices]
-        if (emulator['exe'] != _RETROPLAYER_EXE
+        if (emulator['exe'] != RETROPLAYER_EXE
                 and (emulator.get('id'), emulator['exe']) not in known):
             choices.append(dict(emulator))
     return choices
@@ -104,7 +107,8 @@ class GamePage(Page):
                        Start(number)) for number, choice in enumerate(self._choices)]
         if not self._choices:
             lines.append(Item(text_row('    no emulator for this set', DIM)))
-        self._list.fill([*lines, *self._set_items(), *self._track_items()], value)
+        self._list.fill([*lines, *self._set_items(), *self._text_items(),
+                         *self._track_items()], value)
 
     def _set_items(self) -> list[Item]:
         sets = [info for machine in self._game.visible for info in machine]
@@ -114,9 +118,17 @@ class GamePage(Page):
         for info in sets:
             chosen = info['id'] == self._game.actset['id']
             items.append(Item(
-                Row((('  * ' if chosen else '    ', ACCENT), (info['gamename'], NORMAL)),
+                Row((('  * ' if chosen else '    ', ACCENT), (info['gamename'], NORMAL),
+                     (f'  {HEART_MARK}' if info['favorite'] else '', HEART)),
                     ((f"{info['swl_name']}/{info['name']}  ", DIM),)), ChooseSet(info['id'])))
         return items
+
+    def _text_items(self) -> list[Item]:
+        names = list(self._game.texts)
+        if not names:
+            return []
+        return [Item(Row()), Item(text_row('  Texts', TITLE)),
+                *(Item(text_row(f'    {name}'), ReadText(name)) for name in names)]
 
     def _track_items(self) -> list[Item]:
         heading = [Item(Row()), Item(text_row('  Music', TITLE))]
@@ -145,7 +157,8 @@ class GamePage(Page):
         if self._game is None:
             return [text_row(f'  {self._problem}', WARNING)]
         actset = self._game.actset
-        head = Row(((f"  {actset['gamename']}", TITLE),),
+        head = Row(((f"  {actset['gamename']}", TITLE),
+                    (f'  {HEART_MARK}' if self._game.favourite else '', HEART)),
                    ((f"{actset['year'] or ''}  {actset['publisher'] or ''}  ", NORMAL),))
         under = text_row(
             f"  {actset['swl_name']}/{actset['name']}  {actset['swl_description'] or ''}", DIM)
@@ -157,6 +170,11 @@ class GamePage(Page):
             self._enter(value)
         elif name == 'a' and isinstance(value, PlayTrack):
             self._play(value.number, album=True)
+        elif name == 'd' and isinstance(value, Start):
+            self._store_default(self._choices[value.number])
+        elif name == 'f' and isinstance(value, (Start, ChooseSet)):
+            self._toggle_favourite(
+                value.set_id if isinstance(value, ChooseSet) else self._game.actset['id'])
         else:
             return self._list.key(name)
         return True
@@ -169,8 +187,30 @@ class GamePage(Page):
         elif isinstance(value, ChooseSet):
             self._load(value.set_id)
             self._fill()
+        elif isinstance(value, ReadText):
+            self.app.open(TextPage(
+                self.app, f"{self._game.actset['gamename']}: {value.name}",
+                self._game.texts[value.name]))
         elif isinstance(value, PlayTrack):
             self._play(value.number, album=False)
+
+    def _store_default(self, emulator) -> None:
+        actset, emulators = self._game.actset, self.app.profile.emulators
+        self.app.message(f"{actset['gamename']} starts with {emulator['name']}")
+        self.app.write(lambda: store_default(actset, emulators, emulator, whole_list=False))
+        self._load(actset['id'])
+        self._fill()
+
+    def _toggle_favourite(self, set_id) -> None:
+        """Make the set the favourite of the game; the favourite is none afterwards."""
+
+        profile, favourite = self.app.profile, self._game.favourite
+        if favourite is not None and favourite['id'] == set_id:
+            self.app.write(lambda: profile.status.delete_favorite(set_id))
+        else:
+            self.app.write(lambda: profile.software.save_favorite(set_id))
+        self._load(self._game.actset['id'])
+        self._fill(self._list.value)
 
     def _play(self, number, album) -> None:
         self.app.message(self.app.jukebox.play_track(
@@ -179,5 +219,8 @@ class GamePage(Page):
     def keys(self):
         if isinstance(self._list.value, PlayTrack):
             return (('enter', 'play'), ('a', 'play on from here'), ('esc', 'back'))
-        return (('enter', 'choose' if isinstance(self._list.value, ChooseSet) else 'start'),
-                ('esc', 'back'))
+        if isinstance(self._list.value, ChooseSet):
+            return (('enter', 'choose'), ('f', 'favourite'), ('esc', 'back'))
+        if isinstance(self._list.value, Start):
+            return (('enter', 'start'), ('d', 'default'), ('f', 'favourite'), ('esc', 'back'))
+        return (('enter', 'read'), ('esc', 'back'))

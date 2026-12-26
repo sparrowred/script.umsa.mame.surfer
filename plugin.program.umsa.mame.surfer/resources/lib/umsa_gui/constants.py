@@ -103,30 +103,6 @@ TEXTLIST_KEY_WIP_DRIVER = 'wip_driver'
 TEXTLIST_PLAYED_TARGETS = (_dat.DAT_HISTORY, _DAT_EXODOS, _DAT_GB64)
 DAT_EXODOS = _DAT_EXODOS
 DAT_GB64 = _DAT_GB64
-# placeholder in TEXTLIST_ORDER for DAT labels not listed by name (support
-# files with another name); they sort alphabetically
-TEXTLIST_OTHER_CATEGORIES = None
-# fixed order of the DAT entries in TEXTLIST ('Emulator output' is appended
-# after an emulator run by emulator_setup.add_or_update_emu_output). The DAT
-# parser labels an entry with the name of its support file without extension,
-# so the names below are the display order of the known files, no parser
-# categories.
-TEXTLIST_ORDER = (
-    _dat.DAT_HISTORY,
-    'mameinfo',
-    'messinfo',
-    'sysinfo',
-    _DAT_EXODOS,
-    _DAT_GB64,
-    'gameinit',
-    'command',
-    'mamescore',
-    TEXTLIST_OTHER_CATEGORIES,
-    # WIP sections of the info texts (split off for the display)
-    _dat.INFO_WIP_LABELS['mameinfo'],
-    _dat.INFO_WIP_LABELS['messinfo'],
-    _dat.DRIVER_WIP,
-)
 IMAGE_RIGHT = 2232
 IMAGE_BIG_LIST = 2233
 IMAGE_LIST = 2223

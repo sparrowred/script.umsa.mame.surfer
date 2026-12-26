@@ -24,6 +24,8 @@ class TerminalUi(workflow.LaunchUi):
 
     def __init__(self, interrupt) -> None:
         self.progress = self
+        # a ``rom_files.Downloads`` to offer missing archives
+        self.downloads = None
         self._interrupt = interrupt
         self._line = ProgressLine()
 
@@ -65,6 +67,15 @@ class TerminalUi(workflow.LaunchUi):
         if index is None:
             raise CacheCopyCancelled('selection of the ROM cache folder cancelled')
         return systems[index]
+
+    def offer_download(self, machine, set_found):
+        plan = self.downloads.plan(machine) if self.downloads is not None else []
+        if not plan:
+            return False
+        index = self._ask(f"Missing: {', '.join(entry.name for entry in plan)}",
+                          ['download', 'start without a download'])
+        # q ends the start, a failed download does not
+        return index is None or (index == 0 and self.downloads.run(plan))
 
     def before_run(self):
         self.end_progress()

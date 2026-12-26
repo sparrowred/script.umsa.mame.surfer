@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import signal
+import sqlite3
 import sys
 import time
 from pathlib import Path
@@ -15,8 +16,9 @@ from ..commands.start import run_game
 from ..library.find import open_game
 from ..library.settings import read_settings
 from ..terminal.interrupt import END_SIGNALS, Interrupt
-from ..terminal.output import say
+from ..terminal.output import UsageError, say
 from .jukebox import Jukebox
+from .library_page import LibraryPage
 from .list_pages import FavouritesPage, HistoryPage, SearchPage
 from .page import HelpPage, Page
 from .player_page import PlayerPage, minutes
@@ -26,7 +28,7 @@ from .screen import open_screen
 DRAW_SECONDS, ANIMATION_SECONDS = 0.1, 0.04
 MESSAGE_SECONDS = 5.0
 MIN_LINES, MIN_COLUMNS = 10, 40
-_TABS = (PlayerPage, SearchPage, FavouritesPage, HistoryPage)
+_TABS = (PlayerPage, SearchPage, FavouritesPage, HistoryPage, LibraryPage)
 _COMMON_KEYS = (('tab', 'page'), ('?', 'help'), ('q', 'quit'))
 _TYPING_KEYS = (('tab', 'page'), ('F1', 'help'), ('ctrl+c', 'quit'))
 
@@ -37,7 +39,7 @@ class App:
     Attributes:
         host: The ``PythonHost`` of the data.
         settings: Its ``SharedSettings``.
-        profile: The open ``Profile``, only for the main thread.
+        profile: The open ``Profile``, only for the main thread; writes go through :meth:`write`.
         player: The ``MusicPlayer``.
         system: Platform and home folder, for ``EmulationPaths.from_core``.
         live_search: Search while typing.
@@ -71,6 +73,25 @@ class App:
 
         if text:
             self._message, self._message_end = text, time.monotonic() + MESSAGE_SECONDS
+
+    def write(self, function):
+        """Return ``function()``, ``None`` when it could not write; the reason is shown."""
+
+        try:
+            return function()
+        except (sqlite3.Error, UsageError) as error:
+            self.message(f'not saved: {error}')
+            return None
+
+    def filter_saved(self, name, selections) -> None:
+        """Take new ``selections`` of the saved filter ``name`` over wherever it is used."""
+
+        selections = {category: list(ids) for category, ids in selections.items()}
+        if self.jukebox.filter_name == name:
+            self.jukebox.set_filter(name, selections)
+        for pages in self._pages:
+            for page in pages:
+                page.filter_saved(name, selections)
 
     def open(self, page) -> None:
         """Show ``page`` above the one that is shown."""
@@ -120,9 +141,14 @@ class App:
                 key = screen.key(0)
 
     def close(self) -> None:
+        """End all pages; tell what could not be saved."""
+
+        self._message = ''
         for pages in self._pages:
             for page in pages:
                 page.close()
+        if self._message:
+            say(self._message)
 
     def tick(self) -> None:
         messages = self.jukebox.tick()
@@ -252,7 +278,8 @@ def run_ui(home, live_search: bool) -> int:
 
     host = home.host()
     settings = read_settings(host)
-    with CoreLog() as log, open_profile(host.paths, settings.region_preferences) as profile:
+    with CoreLog() as log, open_profile(
+            host.paths, settings.region_preferences, write_status=True) as profile:
         jukebox = Jukebox(log.warnings)
         with MusicPlayer(host, jukebox.publish, jukebox.notice) as player:
             jukebox.connect(player)

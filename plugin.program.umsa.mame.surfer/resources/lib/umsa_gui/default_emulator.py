@@ -70,27 +70,6 @@ def scope_label(mapping):
     return scope
 
 
-def _store(ctx, choice, emu_infos):
-    """Write the default of one scope; ``choice`` 0 is the set, 1 the list or source."""
-
-    actset = ctx.software.actset
-    if choice == 0:
-        scope = SCOPE_SET
-        keys = {'swl': actset['swl_name'], 'set_name': actset['name']}
-    elif emulator_choice.list_scope(actset) == SCOPE_SOURCE:
-        scope = SCOPE_SOURCE
-        keys = {'source': actset['source']}
-    else:
-        scope = SCOPE_SWL
-        keys = {'swl': actset['swl_name']}
-    if emu_infos.get('id'):
-        target = {'emu_id': emu_infos['id']}
-    else:
-        target = {'builtin': emu_infos['exe'],
-                  'game_client': emu_infos.get('game_client', '') or ''}
-    ctx.services.ggdb.emulators.set_default_emulator(scope, **keys, **target)
-
-
 def offer_default(ctx, emu_infos, seconds, ok):
     """Ask whether ``emu_infos`` becomes the default after a finished run.
 
@@ -120,7 +99,8 @@ def offer_default(ctx, emu_infos, seconds, ok):
         return
 
     try:
-        _store(ctx, choice, emu_infos)
+        emulator_choice.store_default(
+            actset, ctx.services.ggdb.emulators, emu_infos, whole_list=choice == 1)
     except Exception as error:  # noqa: BLE001 - reported to the user
         xbmc.log(f"UMSA gui: default emulator could not be saved: {error}\n"
                  f"{traceback.format_exc()}", xbmc.LOGERROR)

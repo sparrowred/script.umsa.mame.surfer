@@ -97,6 +97,8 @@ def link_key(swl_name):
 def _download(links, key, relative, target):
     """Return the :class:`RomDownload` of ``relative``, ``None`` without URLs of ``key``."""
 
+    if links is None:
+        return RomDownload(relative, (), target)
     bases = links.get(key) or []
     if not bases or not relative:
         return None
@@ -120,7 +122,8 @@ def download_plan(emurun, links, layout, rom_paths=(), index=None, machine=None,
     for a software list its parents and required software (``hashpath`` in
     ``emurun.hash_paths``) and, with ``machine`` (a MAME start), the missing
     sets of that machine. Everything goes where the ROM cache puts it
-    (``layout``, a ``CacheLayout``). Sets without URLs are left out.
+    (``layout``, a ``CacheLayout``). Sets without URLs are left out; with
+    ``links`` ``None`` every missing one is listed, without URLs.
     ``is_complete(list, set)`` tells whether the archives at hand have every
     file of a set: a merged parent zip holds its clones, a non-merged zip its
     parent, BIOS and device files. Then nothing of that set is missing.

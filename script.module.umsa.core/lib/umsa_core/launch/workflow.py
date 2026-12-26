@@ -248,7 +248,7 @@ def _prepare_run(job: LaunchJob, ui: LaunchUi, launch_id: str) -> None:
         raise
     if exe == 'mame':
         # its parent, BIOS or device sets may be missing although the set is there
-        _offer_download(job, ui, launch_id, _mame_machine(job.actset))
+        _offer_download(job, ui, launch_id, mame_machine(job.actset))
         _choose_savestate(job, ui)
     elif 'exodos' not in exe and exe != 'marp':
         _choose_file(job, ui)
@@ -323,7 +323,7 @@ def _choose_savestate(job: LaunchJob, ui: LaunchUi) -> None:
         log(f'UMSA launch: loading save state {slot!r}', level='debug')
 
 
-def _mame_machine(actset: dict) -> str | None:
+def mame_machine(actset: dict) -> str | None:
     """Return the MAME machine of a software-list set, ``None`` for an arcade or GB64 set."""
 
     swl_name = actset.get('swl_name') or ''

@@ -23,11 +23,13 @@ class Request:
         typed: What stands before the cursor.
         given: Text of the arguments before it by their ``dest``.
         home: The ``Home`` of the command line, without its ``--profile``.
+        taken: The values before it of an option with several.
     """
 
     typed: str
     given: dict
     home: object
+    taken: tuple = ()
 
 
 @dataclass
@@ -72,10 +74,14 @@ def suggestions(parser, before, current: str, home) -> list[tuple[str, str]] | s
     level = _level(parser)
     given: dict = {}
     option = None
+    taken: tuple = ()
     options_end = False
     for word in before:
         if option is not None:
-            given[option.dest], option = word, None
+            given[option.dest] = word
+            taken = (*taken, word)
+            if len(taken) >= (option.nargs or 1):
+                option, taken = None, ()
         elif word == '--' and not options_end:
             options_end = True
         elif word.startswith('-') and word != '-' and not options_end:
@@ -93,7 +99,7 @@ def suggestions(parser, before, current: str, home) -> list[tuple[str, str]] | s
         else:
             return []
     if option is not None:
-        return _values(option, Request(current, given, home))
+        return _values(option, Request(current, given, home, taken))
     if current.startswith('-') and not options_end:
         return _options(level, current, given, home)
     if level.commands:

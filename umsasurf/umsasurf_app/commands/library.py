@@ -1,10 +1,9 @@
-"""``search``, ``filters`` and ``favourites``: read the library of the profile."""
+"""``search``: find games in the profile or in a database file."""
 
 from pathlib import Path
 
 from umsa_core.data_paths import CoreDataPaths
 from umsa_core.library import open_catalog, open_profile
-from umsa_core.software_details import FAVORITE_DEFAULT, FAVORITE_ORDERS
 
 from ..arguments import add_profile_option
 from ..completion import values
@@ -27,15 +26,6 @@ def add_commands(commands) -> None:
                         ).completer = values.filters
     add_profile_option(search)
     search.set_defaults(handler=_search)
-
-    filters = commands.add_parser('filters', help='list the saved filters, last used first')
-    add_profile_option(filters)
-    filters.set_defaults(handler=_filters)
-
-    favourites = commands.add_parser('favourites', help='list the favourite games')
-    favourites.add_argument('--order', choices=FAVORITE_ORDERS, default=FAVORITE_DEFAULT)
-    add_profile_option(favourites)
-    favourites.set_defaults(handler=_favourites)
 
 
 def _search(args, home) -> int:
@@ -74,23 +64,4 @@ def _search_profile(args, home) -> int:
         print(f"{row['set_name']} ({row['year']}) — {row['company']} [ID: {row['id']}]")
     if found.count > len(found.rows):
         say(f'{len(found.rows)} of {found.count} games shown')
-    return 0
-
-
-def _filters(_args, home) -> int:
-    with open_profile(CoreDataPaths(home.data_dir)) as profile:
-        names = profile.history.list_filter_names()
-    for name in names:
-        print(name)
-    return 0 if names else 1
-
-
-def _favourites(args, home) -> int:
-    with open_profile(CoreDataPaths(home.data_dir)) as profile:
-        rows = profile.software.get_favorites(args.order)
-    for row in rows:
-        print(f"{row['name']} ({row['year']}) — {row['company']} [{row['swl']}, ID: {row['id']}]")
-    if not rows:
-        say('no favourites')
-        return 1
     return 0

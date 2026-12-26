@@ -80,6 +80,28 @@ def column(text: str, columns: int) -> str:
     return text + ' ' * (columns - text_width(text))
 
 
+def wrap(text: str, columns: int) -> list[str]:
+    """Return the lines of ``text``, longer ones broken at a space; indents and tables stay."""
+
+    lines = []
+    for line in text.splitlines():
+        line = clean(line.expandtabs()).rstrip()
+        broken = False
+        while text_width(line) > columns:
+            broken = True
+            end = used = 0
+            while used + char_width(line[end]) <= columns:
+                used += char_width(line[end])
+                end += 1
+            space = line.rfind(' ', 0, end + 1)
+            cut = space if line[:max(space, 0)].strip() else max(end, 1)
+            lines.append(line[:cut].rstrip())
+            line = line[cut:].lstrip()
+        if line or not broken:
+            lines.append(line)
+    return lines
+
+
 def layout(row: Row, columns: int) -> list[tuple[str, str]]:
     """Return the pieces ``(text, style)`` of ``row`` for a line of ``columns``."""
 

@@ -6,11 +6,27 @@ import sys
 
 from umsa_core.library import ProfileError
 
-from .commands import completion, config, library, music, roms, scan, start, update
+from .commands import (
+    completion,
+    config,
+    emulators,
+    favourites,
+    filters,
+    games,
+    library,
+    maintenance,
+    music,
+    rom_files,
+    roms,
+    scan,
+    start,
+    update,
+)
 from .home import PORTABLE
 from .terminal.output import UsageError, say, usage_error
 
-_COMMAND_MODULES = (library, start, music, roms, config, update, scan, completion)
+_COMMAND_MODULES = (library, games, favourites, filters, start, emulators, music, rom_files, roms,
+                    config, update, scan, maintenance, completion)
 
 _PROBLEMS = {
     ProfileError.MISSING:

@@ -7,10 +7,15 @@ saved and what follows a deletion.
 
 from __future__ import annotations
 
-from .database import DBMod
+from typing import TYPE_CHECKING
+
 from .default_filter import DEFAULT_FILTER_NAME
 from .gamelist_filter import apply_filter_option, build_filter_lists
 from .history_repository import FILTER_SCRAPED, SCRAPED_ON
+
+if TYPE_CHECKING:
+    from .database import DBMod
+    from .library import Profile
 
 
 class FilterExistsError(ValueError):
@@ -34,10 +39,11 @@ class FilterSession:
         selections: Its edited selections, ``{public category: [ids]}``.
     """
 
-    def __init__(self, db: DBMod, name: str, selections: dict[str, list[str]]) -> None:
+    def __init__(self, db: DBMod | Profile, name: str,
+                 selections: dict[str, list[str]]) -> None:
         """Take over the active filter, e.g. from ``library.activate_last_filter``.
 
-        ``selections`` count as saved.
+        ``selections`` count as saved. A ``Profile`` needs ``write_status``.
         """
 
         # the object, never its connections: DBMod.open_db replaces them
@@ -75,12 +81,15 @@ class FilterSession:
 
     # --- saved filters ----------------------------------------------------------
 
-    def save(self) -> bool:
-        """Save changed selections under the active name; return whether they were written."""
+    def save(self, used: bool = True) -> bool:
+        """Save changed selections under the active name; return whether they were written.
+
+        Without ``used`` the frontend keeps the filter it starts with.
+        """
 
         if not self.dirty:
             return False
-        self._db.history.save_filter_selections(self.name, self.selections, used=True)
+        self._db.history.save_filter_selections(self.name, self.selections, used=used)
         self._remember()
         return True
 
@@ -99,10 +108,10 @@ class FilterSession:
         history.mark_filter_used(name)
         self._show(name, selections)
 
-    def create(self, name: str) -> None:
+    def create(self, name: str, used: bool = True) -> None:
         """Save the selections as the new filter ``name`` and make it the active one.
 
-        The filter that was active stays as it was saved.
+        The filter that was active stays as it was saved. ``used`` as in :meth:`save`.
 
         Raises:
             FilterExistsError: The name is taken.
@@ -110,7 +119,7 @@ class FilterSession:
 
         if name in self.names():
             raise FilterExistsError(name)
-        self._db.history.save_filter_selections(name, self.selections, used=True)
+        self._db.history.save_filter_selections(name, self.selections, used=used)
         self.name = name
         self._remember()
 

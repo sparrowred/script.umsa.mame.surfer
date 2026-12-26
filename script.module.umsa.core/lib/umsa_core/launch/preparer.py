@@ -463,6 +463,16 @@ class LaunchPreparer:
         finally:
             stop.set()
 
+    def _has_no_roms(self, emurun, index):
+        """Return whether MAME knows the set of ``emurun`` and lists no ROM: there is no zip of it."""
+
+        if emurun.swl_name == 'mame':
+            row = index.get_mame_machine(emurun.set_name) if index is not None else None
+            return row is not None and not row['has_roms']
+        hash_file = find_hash_file(self.mame_ini.get('hashpath', []), emurun.swl_name)
+        software = load_software(hash_file, emurun.set_name) if hash_file else None
+        return software is not None and not software_roms(software)
+
     def _plan_set(self, emurun, index, own, others, dialog=None, wait=None, game_roms=None):
         """Return the :class:`umsa_core.launch.set_builder.SetPlan` of ``emurun``, ``None`` without a file list.
 
@@ -506,7 +516,8 @@ class LaunchPreparer:
     def download_plan(self, emurun, links, machine=None):
         """Return the downloads that fill the missing files of ``emurun``.
 
-        See :func:`umsa_core.launch.rom_links.download_plan`.
+        See :func:`umsa_core.launch.rom_links.download_plan`. A set without
+        ROMs (CHDs only, or no files at all) is never missing.
 
         ``machine`` is the MAME machine of a software-list start with MAME.
         Opens the machine index for the parent, BIOS and device sets. When
@@ -526,6 +537,8 @@ class LaunchPreparer:
                 run = emurun
                 if (swl, name) != (emurun.swl_name, emurun.set_name):
                     run = EmuRun(swl_name=swl, set_name=name)
+                if self._has_no_roms(run, index):
+                    return True
                 own, others = self._set_archives(run, index, layout)
                 if own is None and not others:
                     return False
