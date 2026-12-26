@@ -88,9 +88,15 @@ class VgmPlayer:
 
         Sets the port of this listener, the fade-out length in seconds for
         vgmplay.lua (none: no fade) and the session token for its HELLO line
-        (none: no handshake).
+        (none: no handshake). Outside Windows SDL gets its dummy video driver.
         """
         env = os.environ.copy()
+        if not process_module.is_windows():
+            # SDL3 copies the environment on its first use, on macOS before
+            # MAME applies -videodriver: the option alone still opens a window.
+            # The first name is the one of SDL2, the second the one of SDL3.
+            env['SDL_VIDEODRIVER'] = 'dummy'
+            env['SDL_VIDEO_DRIVER'] = 'dummy'
         if token:
             env['VGMPLAY_TOKEN'] = token
         else:
