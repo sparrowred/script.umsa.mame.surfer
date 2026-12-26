@@ -1,57 +1,74 @@
-"""The two long lists of the window: what a folder, a text and a column leave of them. Without Qt."""
+"""The two long lists of the window: what filter, folder, text and column leave of them. Without Qt."""
 
 from __future__ import annotations
+
+from umsa_core.game_labels import make_time_nice
+
+from .personal import NEVER, Personal, PlayTime
+
+_PLAY_HEADERS = ('Played', 'Play time', 'Last played')
 
 
 class ListRows:
     """A whole list in memory and the part of it that is shown.
 
-    A folder is a ``folder_tree.Node``, ``None`` stands for the whole list.
+    A folder is a ``folder_tree.Node`` or ``SetFolder``, ``None`` stands for the whole list.
 
     Attributes:
         shown: The rows in the order of the screen.
+        personal: Favourites and play times of the rows.
     """
 
     HEADERS: tuple[str, ...] = ()
 
     def __init__(self, rows: list) -> None:
         self._all = [(row, self._search_text(row)) for row in rows]
+        self._passing: dict[int, int] | None = None
         self._folder = None
         self._in_folder = self._all
-        # what folder and text leave, in the order of the list or of the search
+        # what filter, folder and text leave, in the order of the list or of the search
         self._matching = rows
         self.shown = rows
+        self.personal = Personal()
 
     def __len__(self) -> int:
         return len(self._all)
 
-    def limit(self, folder) -> None:
-        """Keep only the rows of ``folder``; :meth:`contain` shows them."""
+    def limit(self, passing: dict[int, int] | None, folder) -> None:
+        """Keep only the rows of a filter and a folder; :meth:`contain` shows them.
 
-        if folder is self._folder:
+        Args:
+            passing: ``Gamelist.passing_sets`` of the filter, ``None`` without one.
+        """
+
+        if passing is self._passing and folder is self._folder:
             return
-        self._folder = folder
-        if folder is None:
-            self._in_folder = self._all
-        else:
-            belongs = self._members(folder)
-            self._in_folder = [entry for entry in self._all if belongs(entry[0])]
+        self._passing, self._folder = passing, folder
+        self._in_folder = self._all
+        if passing is not None:
+            ids = self._passing_ids(passing)
+            self._in_folder = [entry for entry in self._in_folder if self._row_id(entry[0]) in ids]
+        if folder is not None:
+            key, members = self._members(folder)
+            self._in_folder = [entry for entry in self._in_folder if key(entry[0]) in members]
+            if folder.ordered:
+                places = {member: place for place, member in enumerate(members)}
+                self._in_folder.sort(key=lambda entry: places[key(entry[0])])
 
     def contain(self, text: str) -> None:
-        """Show the rows of the folder that contain every word of ``text``, in the order of the list."""
+        """Show the remaining rows that contain every word of ``text``, in the order of the list."""
 
         words = text.casefold().split()
         self._matching = [row for row, name in self._in_folder if all(word in name for word in words)]
-        self.shown = self._matching
+        self._show(self._matching)
 
     def sort(self, column: int, descending: bool) -> None:
         """Order by a column number; one that does not exist restores the order of the list."""
 
+        rows = self._matching
         if 0 <= column < len(self.HEADERS):
-            self.shown = sorted(
-                self._matching, key=lambda row: self.cell(row, column).casefold(), reverse=descending)
-        else:
-            self.shown = self._matching
+            rows = sorted(rows, key=lambda row: self._sort_key(row, column), reverse=descending)
+        self._show(rows)
 
     def index(self, row_id: int | None) -> int | None:
         """Return the shown position of the row ``row_id``, ``None`` when it is not shown."""
@@ -61,11 +78,42 @@ class ListRows:
 
     def cell(self, row, column: int) -> str:
         """Return the text of a column."""
-        raise NotImplementedError
+
+        first = len(self.HEADERS) - len(_PLAY_HEADERS)
+        if column < first:
+            return self._field(row, column)
+        time = self._play_time(row)
+        if time is NEVER:
+            return ''
+        return (str(time.count), make_time_nice(time.seconds), time.last)[column - first]
 
     def is_missing(self, _row) -> bool:
         """Return whether the ROM scan did not find it."""
         return False
+
+    def is_indented(self, _row) -> bool:
+        """Return whether it stands below its parent."""
+        return False
+
+    def is_favourite(self, row) -> bool:
+        raise NotImplementedError
+
+    def _show(self, rows: list) -> None:
+        self.shown = rows
+
+    def _sort_key(self, row, column: int):
+        first = len(self.HEADERS) - len(_PLAY_HEADERS)
+        if column < first:
+            return self._field(row, column).casefold()
+        time = self._play_time(row)
+        return (time.count, time.seconds, time.last)[column - first]
+
+    def _field(self, row, column: int) -> str:
+        """Return the text of a column that comes from the list itself."""
+        raise NotImplementedError
+
+    def _play_time(self, row) -> PlayTime:
+        raise NotImplementedError
 
     def _row_id(self, row) -> int:
         raise NotImplementedError
@@ -74,15 +122,19 @@ class ListRows:
         """Return what :meth:`contain` searches, in lower case."""
         raise NotImplementedError
 
-    def _members(self, folder):
-        """Return the function that tells whether a row belongs to ``folder``."""
+    def _passing_ids(self, passing: dict[int, int]):
+        """Return the ids of the rows that ``passing`` leaves."""
+        raise NotImplementedError
+
+    def _members(self, folder) -> tuple:
+        """Return a function for the key of a row, and the keys that belong to ``folder``."""
         raise NotImplementedError
 
 
 class SoftwareRows(ListRows):
     """The rows of ``Gamelist.all_software``."""
 
-    HEADERS = ('Title', 'Systems', 'Year', 'Company')
+    HEADERS = ('Title', 'Systems', 'Year', 'Company', *_PLAY_HEADERS)
 
     def __init__(self, rows: list) -> None:
         super().__init__(rows)
@@ -106,7 +158,7 @@ class SoftwareRows(ListRows):
         others = [] if found.fuzzy else [
             row for row in self._matching if row['id'] not in self._set_ids]
         self._matching = rows + others
-        self.shown = self._matching
+        self._show(self._matching)
 
     def set_id(self, software_id: int) -> int | None:
         """Return the set the search found ``software_id`` by, ``None`` for the usual one."""
@@ -118,8 +170,14 @@ class SoftwareRows(ListRows):
 
         return {software_id: row['systems'] for software_id, row in self._by_id.items()}
 
-    def cell(self, row, column: int) -> str:
+    def is_favourite(self, row) -> bool:
+        return row['id'] in self.personal.favourite_software
+
+    def _field(self, row, column: int) -> str:
         return (row['name'], ', '.join(row['systems']), row['year'], row['company'])[column]
+
+    def _play_time(self, row) -> PlayTime:
+        return self.personal.software_times.get(row['id'], NEVER)
 
     def _row_id(self, row) -> int:
         return row['id']
@@ -127,16 +185,23 @@ class SoftwareRows(ListRows):
     def _search_text(self, row) -> str:
         return row['name'].casefold()
 
-    def _members(self, folder):
-        software_ids = folder.software_ids()
-        return lambda row: row['id'] in software_ids
+    def _passing_ids(self, passing: dict[int, int]):
+        return frozenset(passing.values())
+
+    def _members(self, folder) -> tuple:
+        return self._row_id, folder.software_ids()
 
 
 class SetRows(ListRows):
-    """The rows of ``Gamelist.all_sets``."""
+    """The rows of ``Gamelist.all_sets``.
+
+    Attributes:
+        clones_below: Whether clones stand below their parent, else every set
+            has its own place. Counts from the next change of the rows on.
+    """
 
     HEADERS = ('Title', 'System', 'Also on', 'Set', 'List', 'Year', 'Publisher', 'Driver',
-               'Parent', 'Emulation')
+               'Parent', 'Emulation', *_PLAY_HEADERS)
     # ``None`` is the column "Also on"
     _FIELDS = ('title', 'system', None, 'name', 'list_name', 'year', 'publisher', 'driver',
                'parent', 'status')
@@ -145,17 +210,48 @@ class SetRows(ListRows):
         """Take the sets and the systems of every software (``SoftwareRows.systems``)."""
 
         self._systems = systems
+        self.clones_below = True
+        ids = {(row.list_name, row.name): row.id for row in rows if not row.parent}
+        self._parents = {row.id: ids.get((row.list_name, row.parent)) for row in rows if row.parent}
+        self._indented: frozenset[int] = frozenset()
         super().__init__(rows)
 
-    def cell(self, row, column: int) -> str:
+    def is_missing(self, row) -> bool:
+        return not row.found
+
+    def is_indented(self, row) -> bool:
+        return row.id in self._indented
+
+    def is_favourite(self, row) -> bool:
+        return row.id in self.personal.favourites
+
+    def _show(self, rows: list) -> None:
+        """Put the clones below their parent; one whose parent is not there keeps its place."""
+
+        self._indented = frozenset()
+        # a folder with an order of its own has no place for the clones
+        if self.clones_below and not (self._folder is not None and self._folder.ordered):
+            shown = {row.id for row in rows}
+            clones: dict[int, list] = {}
+            for row in rows:
+                parent = self._parents.get(row.id)
+                if parent in shown:
+                    clones.setdefault(parent, []).append(row)
+            if clones:
+                self._indented = frozenset(row.id for found in clones.values() for row in found)
+                rows = [one for row in rows if row.id not in self._indented
+                        for one in (row, *clones.get(row.id, ()))]
+        self.shown = rows
+
+    def _field(self, row, column: int) -> str:
         field = self._FIELDS[column]
         if field is None:
             return ', '.join(
                 system for system in self._systems.get(row.software_id, ()) if system != row.system)
         return getattr(row, field)
 
-    def is_missing(self, row) -> bool:
-        return not row.found
+    def _play_time(self, row) -> PlayTime:
+        return self.personal.set_times.get(row.id, NEVER)
 
     def _row_id(self, row) -> int:
         return row.id
@@ -163,6 +259,9 @@ class SetRows(ListRows):
     def _search_text(self, row) -> str:
         return f'{row.title}\n{row.name}'.casefold()
 
-    def _members(self, folder):
-        field, values = folder.field, folder.values()
-        return lambda row: getattr(row, field) in values
+    def _passing_ids(self, passing: dict[int, int]):
+        return passing
+
+    def _members(self, folder) -> tuple:
+        field = folder.field
+        return lambda row: getattr(row, field), folder.values()

@@ -71,13 +71,20 @@ class DetailsPane(QTabWidget):
         self.addTab(self._texts, 'Texts')
         # the tab the user chose; a set without it shows its first one
         self._wanted = 0
+        self._filling = False
         self.tabBarClicked.connect(self._want)
-        self.currentChanged.connect(lambda _index: self._read_picture())
+        self.currentChanged.connect(self._tab_changed)
         self.show_set(None, [], {})
 
     def _want(self, index: int) -> None:
         if index >= 0:
             self._wanted = index
+
+    def _tab_changed(self, index: int) -> None:
+        # also with the keyboard
+        if not self._filling:
+            self._want(index)
+        self._read_picture()
 
     def show_set(self, info: dict | None, relatives: list, texts: dict) -> None:
         """Show the set ``info``; ``relatives`` lend the pictures it does not have."""
@@ -91,6 +98,7 @@ class DetailsPane(QTabWidget):
         self._texts.setPlainText('\n\n'.join(
             f"=== {label} ===\n" + '\n'.join(split_text_lines(text)).strip()
             for label, text in texts.items()))
+        self._filling = True
         for index, kind in enumerate(_PICTURES):
             self._labels[kind].show_picture(QImage(), None)
             self.setTabVisible(index, kind in self._found)
@@ -98,6 +106,7 @@ class DetailsPane(QTabWidget):
         visible = [index for index in range(self.count()) if self.isTabVisible(index)]
         if visible:
             self.setCurrentIndex(self._wanted if self._wanted in visible else visible[0])
+        self._filling = False
         self._read_picture()
 
     def _read_picture(self) -> None:

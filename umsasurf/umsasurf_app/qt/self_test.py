@@ -61,12 +61,12 @@ def _window(home) -> list[str]:
     from .window import MainWindow
     window = MainWindow(home.host(), home.kind)
     window.show()
-    window.software.fill(SoftwareRows([
+    window.lists.fill_software(SoftwareRows([
         {'id': 1, 'name': 'First', 'year': '1990', 'company': 'A', 'systems': ('NES',)},
         {'id': 2, 'name': 'Second', 'year': '1991', 'company': 'B', 'systems': ('Arcade', 'NES')}]))
     window.search_field.setText('second')
     QApplication.processEvents()
-    shown = [row['name'] for row in window.software.rows.shown]
+    shown = [row['name'] for row in window.lists.software.rows.shown]
     window.close()
     return [] if shown == ['Second'] else [f'the list shows {shown}']
 

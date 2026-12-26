@@ -2,20 +2,20 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
-import sys
 import threading
+from pathlib import Path
 
-import PySide6
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
+    QComboBox,
     QLabel,
     QMainWindow,
     QMessageBox,
     QSplitter,
-    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -25,37 +25,41 @@ from umsa_core.library import ProfileError, open_profile
 from umsa_core.logging import log
 from umsa_core_python import MEDIA_CACHE_DIR
 
-from ..library.find import open_game
+from ..library.find import filter_selections, open_game
 from ..library.search import LIVE_LETTERS
 from ..library.search_worker import SearchWorker
+from . import help_menu
 from .details import DetailsPane
 from .first_run import TITLE, FirstRun
-from .folder_tree import folder_nodes
+from .folder_tree import SetFolder, folder_nodes
+from .game_lists import GameLists
 from .jobs import JobThread
 from .launch import start_set
 from .list_rows import SetRows, SoftwareRows
-from .models import ListModel, SetModel
+from .models import SetModel
+from .personal import Personal, read_personal, toggle_favourite
 from .progress import ProgressStrip
 from .views import FolderView, ListView, SearchField
+from .window_state import WindowState
 
 # after the last letter, before the search of Core starts
 _SEARCH_PAUSE_MS = 150
 _ANSWER_POLL_MS = 30
 # moving through the list reads only the software it stops at
 _SELECT_PAUSE_MS = 60
-_SOFTWARE_WIDTHS = (380, 190, 55, 190)
-_ALL_SETS_WIDTHS = (300, 100, 190, 90, 90, 50, 150, 120, 90, 80)
-_SET_WIDTHS = (190, 330, 100, 100, 55, 160)
+_VERSION_WIDTHS = (190, 330, 100, 100, 55, 160)
+_NO_FILTER = 'All games'
 
 
 class MainWindow(QMainWindow):
     """The window on the data of a ``PythonHost``; empty until :meth:`prepare` was called."""
 
-    def __init__(self, host, kind: str) -> None:
+    def __init__(self, host, kind: str, state_file: Path | None = None) -> None:
         """Build the empty window.
 
         Args:
             kind: ``Home.kind`` of the data.
+            state_file: Where the window remembers how it was left; ``None``: nowhere.
 
         Raises:
             ValueError: The settings are no XML.
@@ -66,14 +70,15 @@ class MainWindow(QMainWindow):
         self._host, self._settings = host, host.settings()
         self._profile_context = None
         self._profile = None
-        # the chosen folder of the tree, ``None``: all titles
-        self._folder = None
+        self._state = WindowState(state_file)
+        # whether the lists are there and the last tab, filter and folder were chosen again
+        self._restored = False
+        # the selections of the chosen filter, ``None`` without one
+        self._selections: dict | None = None
         self._game = None
         self._shown_id: int | None = None
-        # the row of the long list that was handled last, see ``_choice``
+        # the row of the long list that was handled last, see ``GameLists.choice``
         self._shown_choice: tuple | None = None
-        # while a text is typed the best title is chosen, else the choice stays
-        self._to_first = False
         self._running = ''
         self._closing = threading.Event()
         self._search: SearchWorker | None = None
@@ -81,7 +86,9 @@ class MainWindow(QMainWindow):
         self._list_jobs = JobThread('umsasurf-list')
         # the sets do not wait for the long work; they are read when their list is first shown
         self._set_jobs = JobThread('umsasurf-sets')
-        self._sets_asked = self._sets_read = False
+        self._sets_asked = False
+        self._filter_jobs = JobThread('umsasurf-filter', newest_only=True)
+        self._personal_jobs = JobThread('umsasurf-personal')
         self._picture_jobs = JobThread('umsasurf-pictures', newest_only=True)
         self._start_jobs = JobThread('umsasurf-start')
         self._cache = ArchiveCache(
@@ -93,6 +100,7 @@ class MainWindow(QMainWindow):
         self._select_timer = self._timer(_SELECT_PAUSE_MS, self._show_software)
         self._search_timer = self._timer(_SEARCH_PAUSE_MS, self._start_search)
         self._answer_timer = self._timer(_ANSWER_POLL_MS, self._take_answer, single=False)
+        self._restore_layout()
 
     def _timer(self, milliseconds: int, slot, single: bool = True) -> QTimer:
         timer = QTimer(self, singleShot=single, interval=milliseconds)
@@ -104,74 +112,71 @@ class MainWindow(QMainWindow):
         self.resize(1400, 820)
         self.search_field = SearchField()
         self.search_field.textChanged.connect(self._text_changed)
-        self.search_field.left.connect(lambda: self._view.setFocus())
+        self.search_field.left.connect(lambda: self.lists.view.setFocus())
+        self.filter_box = QComboBox()
+        self.filter_box.setToolTip('Filter')
+        # a long name does not widen the pane
+        self.filter_box.setSizeAdjustPolicy(
+            QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.filter_box.addItem(_NO_FILTER, None)
+        self.filter_box.currentIndexChanged.connect(lambda _index: self._choose_filter())
         self.folders = FolderView()
+        self.folders.show_personal(Personal().folders())
         self.folders.chosen.connect(self._choose_folder)
-        self.software = ListModel(SoftwareRows([]), self)
-        self.software_view = self._long_list(self.software, _SOFTWARE_WIDTHS)
-        self.all_sets = ListModel(SetRows([], {}), self)
-        self.all_sets_view = self._long_list(self.all_sets, _ALL_SETS_WIDTHS)
-        self.tabs = QTabWidget(documentMode=True)
-        self.tabs.addTab(self.software_view, 'Software')
-        self.tabs.addTab(self.all_sets_view, 'Sets')
-        # the sets need the systems of the software list
-        self.tabs.setTabEnabled(1, False)
-        self.tabs.currentChanged.connect(lambda _index: self._change_view())
+        self.lists = GameLists()
+        self.lists.currentChanged.connect(lambda _index: self._change_view())
+        self.lists.moved.connect(lambda: self._select_timer.start())
+        self.lists.started.connect(self.start_game)
+        self.lists.typed.connect(self._type)
         self.sets = SetModel(self)
-        self.sets_view = ListView(self.sets, _SET_WIDTHS)
+        self.sets_view = ListView(self.sets, _VERSION_WIDTHS)
         self.sets_view.selectionModel().currentRowChanged.connect(
             lambda _new, _old: self._show_set())
         self.sets_view.typed.connect(self._type)
         self.sets_view.activated.connect(lambda _index: self.start_game())
         self.details = DetailsPane(self._picture_jobs, self._settings.artwork_roots(), self._cache)
 
-        lists = QSplitter(Qt.Orientation.Vertical)
-        lists.addWidget(self.tabs)
-        lists.addWidget(self.sets_view)
-        lists.setSizes([580, 200])
-        left = QWidget()
-        layout = QVBoxLayout(left)
-        layout.setContentsMargins(4, 4, 0, 0)
-        layout.addWidget(self.search_field)
-        layout.addWidget(self._strip)
-        layout.addWidget(lists)
-        middle = QSplitter()
-        middle.addWidget(self.folders)
-        middle.addWidget(left)
-        middle.addWidget(self.details)
-        middle.setSizes([270, 760, 420])
-        self.setCentralWidget(middle)
+        self._rows = QSplitter(Qt.Orientation.Vertical)
+        self._rows.addWidget(self.lists)
+        self._rows.addWidget(self.sets_view)
+        self._rows.setSizes([580, 200])
+        self._panes = QSplitter()
+        self._panes.addWidget(_column(self.filter_box, self.folders))
+        self._panes.addWidget(_column(self.search_field, self._strip, self._rows))
+        self._panes.addWidget(self.details)
+        self._panes.setSizes([270, 760, 420])
+        self.setCentralWidget(self._panes)
         self._message = QLabel()
         self.statusBar().addWidget(self._message)
         self._build_menus()
 
-    def _long_list(self, model, widths) -> ListView:
-        view = ListView(model, widths)
-        view.setSortingEnabled(True)
-        view.unsort()
-        view.selectionModel().currentRowChanged.connect(
-            lambda _new, _old: self._select_timer.start())
-        view.typed.connect(self._type)
-        model.modelReset.connect(lambda: self._after_change(view))
-        view.activated.connect(lambda _index: self.start_game())
-        return view
-
-    @property
-    def _view(self) -> ListView:
-        """The long list that is visible."""
-        return self.tabs.currentWidget()
-
     def _build_menus(self) -> None:
         game = self.menuBar().addMenu('&Game')
         self._start_action = self._action(game, 'Start', self.start_game)
-        self._software_action = self._action(game, 'Show in the software list', self._go_to_software)
+        self._favourite_action = self._action(
+            game, 'Favourite', self._toggle_favourite, help_menu.FAVOURITE_KEY)
+        self._software_action = self._action(
+            game, 'Show in the software list', self._go_to_software, help_menu.TO_SOFTWARE_KEY)
         self._software_action.setEnabled(False)
-        self.all_sets_view.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
-        self.all_sets_view.addActions([self._start_action, self._software_action])
+        for view in (self.lists.software_view, self.lists.all_sets_view, self.sets_view):
+            view.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
+            view.addActions([self._start_action, self._favourite_action])
+        self.lists.all_sets_view.addAction(self._software_action)
         self._action(game, 'Quit', self.close, QKeySequence.StandardKey.Quit)
+        view = self.menuBar().addMenu('&View')
+        self._action(view, 'Software', lambda: self._show_tab(0), help_menu.SOFTWARE_KEY)
+        self._action(view, 'Sets', lambda: self._show_tab(1), help_menu.SETS_KEY)
+        self._clones_action = view.addAction('Clones below their parent')
+        self._clones_action.setCheckable(True)
+        self._clones_action.setChecked(True)
+        self._clones_action.toggled.connect(self._put_clones_below)
+        self._action(view, 'Next part of the window', lambda: self._change_pane(1), help_menu.NEXT_PANE_KEY)
+        self._action(view, 'Part before', lambda: self._change_pane(-1), help_menu.PANE_BEFORE_KEY)
         options = self.menuBar().addMenu('&Options')
         self._action(options, 'Choose MAME…', self._choose_mame)
-        self._action(self.menuBar().addMenu('&Help'), 'About', self._about)
+        about = self.menuBar().addMenu('&Help')
+        self._action(about, 'Keys', lambda: help_menu.show_keys(self), help_menu.KEYS_KEY)
+        self._action(about, 'About', lambda: help_menu.show_about(self))
         find = QAction(self, shortcut=QKeySequence.StandardKey.Find)
         find.triggered.connect(self._go_to_search)
         self.addAction(find)
@@ -229,6 +234,11 @@ class MainWindow(QMainWindow):
         self._profile_context = context
         self._search = SearchWorker(self._host.paths)
         self._message.setText('Reading the games …')
+        self._personal_jobs.run(self._read_personal, self._show_personal, self._list_failed)
+        for name in self._profile.history.list_filter_names():
+            self.filter_box.addItem(name, name)
+        # one that was deleted since is not found
+        self.filter_box.setCurrentIndex(max(0, self.filter_box.findData(self._state.text('filter') or None)))
         software: list = []
 
         # a connection belongs to its thread
@@ -243,13 +253,21 @@ class MainWindow(QMainWindow):
 
         self._list_jobs.run(read_software, self._show_list, self._list_failed)
         self._list_jobs.run(
-            read_folders, lambda nodes: self.folders.fill(nodes, len(software)), self._list_failed)
+            read_folders,
+            lambda nodes: self._show_folders(nodes, frozenset(row['id'] for row in software)),
+            self._list_failed)
 
     def _show_list(self, rows) -> None:
-        self.software.fill(rows)
-        self._text_changed(self.search_field.text())
-        self.software_view.setFocus()
-        self.tabs.setTabEnabled(1, True)
+        self.lists.fill_software(rows)
+        self._filter_view()
+        self.lists.view.setFocus()
+
+    def _show_folders(self, nodes, software_ids) -> None:
+        self.folders.fill(nodes, software_ids)
+        self.folders.choose(_names(self._state.text('folder')))
+        if self._state.text('tab') == 'sets':
+            self._show_tab(1)
+        self._restored = True
 
     def _read_sets(self) -> None:
         """Read all sets in the background, once."""
@@ -257,7 +275,7 @@ class MainWindow(QMainWindow):
         if self._sets_asked:
             return
         self._sets_asked = True
-        systems, tunes = self.software.rows.systems(), self._settings.vgm_show_machine_list
+        systems, tunes = self.lists.software.rows.systems(), self._settings.vgm_show_machine_list
 
         def read() -> SetRows:
             with open_profile(self._host.paths) as profile:
@@ -271,57 +289,99 @@ class MainWindow(QMainWindow):
         self._list_failed(error)
 
     def _show_sets(self, rows) -> None:
-        self._sets_read = True
-        rows.limit(self._folder)
-        rows.contain(self.search_field.text())
-        self.all_sets.fill(rows)
-        self._count()
+        self.lists.fill_sets(rows)
+        if self.lists.shows_sets:
+            self._filter_view()
 
     def _list_failed(self, error) -> None:
         log(f'UMSA window: a list failed: {error}', level='error')
         self._message.setText(f'The games cannot be read: {error}')
 
-    # --- folders and the two lists ----------------------------------------------------------
+    # --- filter, folder and list ------------------------------------------------------------
+
+    def _choose_filter(self) -> None:
+        """Read in the background which sets the chosen filter lets pass."""
+
+        name = self.filter_box.currentData()
+
+        def read() -> tuple:
+            with open_profile(self._host.paths) as profile:
+                selections = filter_selections(profile, name)
+                profile.gamelist.define_filter(selections)
+                return name, selections, profile.gamelist.passing_sets()
+
+        if name is None:
+            self._show_filter((None, None, None))
+        else:
+            self._filter_jobs.run(
+                read, self._show_filter, lambda error: self._filter_failed(name, error))
+
+    def _show_filter(self, result) -> None:
+        name, selections, passing = result
+        # another one was chosen in the meantime
+        if name != self.filter_box.currentData():
+            return
+        self._selections, self.lists.passing = selections, passing
+        self.folders.show_passing(None if passing is None else frozenset(passing.values()))
+        self._filter_view()
+
+    def _filter_failed(self, name: str, error) -> None:
+        log(f'UMSA window: the filter {name} failed: {error}', level='error')
+        if name != self.filter_box.currentData():
+            return
+        self.filter_box.setCurrentIndex(0)
+        QMessageBox.warning(self, TITLE, f'The filter cannot be used: {error}')
 
     def _choose_folder(self, folder) -> None:
-        self._folder = folder
+        self.lists.folder = folder
         self._filter_view()
+
+    def _show_tab(self, index: int) -> None:
+        if self.lists.isTabEnabled(index):
+            self.lists.setCurrentIndex(index)
 
     def _change_view(self) -> None:
         """Bring the list that became visible to the folder, the text and the chosen game."""
 
-        sets = self._view is self.all_sets_view
-        self._software_action.setEnabled(sets)
-        if sets:
+        self._software_action.setEnabled(self.lists.shows_sets)
+        if self.lists.shows_sets:
             self._read_sets()
-        # with the focus in the list the chosen game stays chosen
-        self._view.setFocus()
+        self.lists.view.setFocus()
         self._filter_view()
 
-    def _filter_view(self) -> None:
-        """Show what the folder and the text leave of the visible list."""
+    def _filter_view(self, to_first: bool = False) -> None:
+        """Show what filter, folder and text leave of the visible list."""
 
-        text, view = self.search_field.text(), self._view
-
-        def leave(rows) -> None:
-            rows.limit(self._folder)
-            rows.contain(text)
-            view.sort_again(rows)
-
-        self._change_rows(leave)
+        text = self.search_field.text()
+        self.lists.apply(text, to_first)
         self._count()
         self._search_later(text)
 
+    def _put_clones_below(self, below: bool) -> None:
+        self.lists.put_clones_below(below)
+        if self.lists.shows_sets:
+            self._filter_view()
+
     def _go_to_software(self) -> None:
-        """Show the software of the chosen set in the software list, if need be without folder and text."""
+        """Show the software of the chosen set in the software list, if need be without folder, text, filter."""
 
         self._show_software()
         software_id = self._shown_id
-        self.tabs.setCurrentWidget(self.software_view)
-        if self.software.rows.index(software_id) is None:
-            self.search_field.clear()
-        if self.software.rows.index(software_id) is None:
-            self.folders.choose_all()
+        if software_id is None:
+            return
+        self._show_tab(0)
+        hiding = (self.search_field.clear, self.folders.choose_all,
+                  lambda: self.filter_box.setCurrentIndex(0))
+        for show_more in hiding:
+            if self.lists.software.rows.index(software_id) is None:
+                show_more()
+
+    def _change_pane(self, step: int) -> None:
+        """Move the focus to the next part of the window, or back; from elsewhere to the list."""
+
+        panes = [self.folders, self.lists.view, self.sets_view, self.details.tabBar()]
+        place = next((place for place, pane in enumerate(panes) if pane.hasFocus()), 1 - step)
+        panes[(place + step) % len(panes)].setFocus()
 
     # --- search ---------------------------------------------------------------------------
 
@@ -335,16 +395,16 @@ class MainWindow(QMainWindow):
 
     def _clear_search(self) -> None:
         # with the focus in the list the chosen game stays chosen
-        self._view.setFocus()
+        self.lists.view.setFocus()
         self.search_field.clear()
 
     def _text_changed(self, _text: str) -> None:
         """Show the titles that contain the text at once; the search of Core follows after a pause."""
 
-        if self._view is self.software_view:
+        if not self.lists.shows_sets:
             # a result is shown in its own order until a column is clicked
-            self.software_view.unsort()
-        self._filter_view()
+            self.lists.software_view.unsort()
+        self._filter_view(self.search_field.hasFocus())
 
     def _search_later(self, text: str) -> None:
         """Drop the running search; the software list gets another one for ``text``."""
@@ -353,12 +413,12 @@ class MainWindow(QMainWindow):
         self._answer_timer.stop()
         if self._search is not None:
             self._search.cancel()
-        if self._view is self.software_view and len(text.strip()) >= LIVE_LETTERS:
+        if not self.lists.shows_sets and len(text.strip()) >= LIVE_LETTERS:
             self._search_timer.start()
 
     def _start_search(self) -> None:
         if self._search is not None:
-            self._search.search(self.search_field.text().strip(), None)
+            self._search.search(self.search_field.text().strip(), self._selections)
             self._answer_timer.start()
 
     def _take_answer(self) -> None:
@@ -370,63 +430,31 @@ class MainWindow(QMainWindow):
             log(f'UMSA window: the search failed: {answer.error}', level='error')
             self._message.setText(f'The search failed: {answer.error}')
             return
-
-        def add(rows) -> None:
-            rows.add_found(answer.found)
-            self.software_view.sort_again(rows)
-
-        self._change_rows(add)
-        self._count(' with a similar name' if answer.found.fuzzy else '')
-
-    def _change_rows(self, action) -> None:
-        self._to_first = self.search_field.hasFocus()
-        self._view.model().change(action)
-        self._to_first = False
+        self.lists.add_found(answer.found, self.search_field.hasFocus())
+        found = answer.found
+        self._count(' with a similar name' if found.fuzzy else
+                    f', {found.hidden:,} hidden by the filter' if found.hidden else '')
 
     def _count(self, note: str = '') -> None:
-        shown, name = len(self._view.model().rows.shown), 'title'
-        if self._view is self.all_sets_view:
+        # until the software list is there the message tells what is going on
+        if not self.lists.isTabEnabled(1):
+            return
+        shown, name = len(self.lists.rows.shown), 'title'
+        if self.lists.shows_sets:
             name = 'set'
-            if not self._sets_read:
+            if not self.lists.sets_read:
                 self._message.setText(self._running or 'Reading the sets …')
                 return
         self._message.setText(self._running or f"{shown:,} {name}{'' if shown == 1 else 's'}{note}")
 
     # --- selection ------------------------------------------------------------------------
 
-    def _after_change(self, view) -> None:
-        """Choose the same game again after a list changed, else the first one."""
-
-        if view is not self._view:
-            return
-        rows = view.model().rows
-        position = None
-        if not self._to_first:
-            info = self._chosen_set()
-            position = rows.index(self._shown_id if view is self.software_view
-                                  else info and info['id'])
-        if position is None and rows.shown:
-            position = 0
-        view.choose(position)
-        self._select_timer.start()
-
-    def _choice(self) -> tuple[int | None, int | None]:
-        """Return the chosen software and its set, ``None`` for the usual one."""
-
-        index, rows = self._view.currentIndex(), self._view.model().rows
-        if not index.isValid():
-            return None, None
-        row = rows.shown[index.row()]
-        if self._view is self.all_sets_view:
-            return row.software_id, row.id
-        return row['id'], rows.set_id(row['id'])
-
     def _show_software(self) -> None:
         """Show all versions of the chosen software."""
 
         self._select_timer.stop()
-        choice = software_id, set_id = self._choice()
-        reading = self._view is self.all_sets_view and not self._sets_read
+        choice = software_id, set_id = self.lists.choice()
+        reading = self.lists.shows_sets and not self.lists.sets_read
         # another version chosen in the lower table stays chosen
         if self._profile is None or reading or choice == self._shown_choice:
             return
@@ -435,6 +463,7 @@ class MainWindow(QMainWindow):
             self.sets_view.choose(self.sets.index_of(set_id))
             return
         self._shown_id, self._game = software_id, None
+        self.lists.kept = choice
         if software_id is not None:
             self._game = open_game(
                 self._profile, software_id, set_id, self._settings.vgm_show_machine_list)
@@ -453,12 +482,40 @@ class MainWindow(QMainWindow):
         info = self._chosen_set()
         if info is None or self._game is None:
             return
+        self.lists.kept = (self._shown_id, info['id'])
         # first the sets of the same system
         relatives = sorted(
             (other for other in self.sets.sets
              if other is not info and other['software_id'] == info['software_id']),
             key=lambda other: other['swl_name'] != info['swl_name'])
         self.details.show_set(info, relatives, shown_texts(self._game.dats.get(info['id'], {})))
+
+    # --- favourites and play times --------------------------------------------------------
+
+    def _read_personal(self) -> Personal:
+        with open_profile(self._host.paths) as profile:
+            return read_personal(profile)
+
+    def _toggle_favourite(self) -> None:
+        """Make the chosen set the favourite of its game, or take that away."""
+
+        self._show_software()
+        info = self._chosen_set()
+        if info is not None:
+            self._personal_jobs.run(lambda: toggle_favourite(self._host.paths, info['id']),
+                                    self._show_personal, self._favourite_failed)
+
+    def _favourite_failed(self, error) -> None:
+        log(f'UMSA window: the favourite was not saved: {error}', level='error')
+        QMessageBox.warning(self, TITLE, f'The favourite was not saved: {error}')
+
+    def _show_personal(self, personal: Personal) -> None:
+        self.sets.mark_favourites(personal.favourites)
+        self.folders.show_personal(personal.folders())
+        self.lists.show_personal(personal)
+        # one of the two folders that just changed
+        if isinstance(self.lists.folder, SetFolder):
+            self._choose_folder(self.folders.folder())
 
     # --- start ----------------------------------------------------------------------------
 
@@ -492,6 +549,7 @@ class MainWindow(QMainWindow):
 
     def _game_ended(self, outcome) -> None:
         self._ready()
+        self._personal_jobs.run(self._read_personal, self._show_personal, self._list_failed)
         if not outcome.failed:
             self._message.setText(f'{outcome.name}: {outcome.text}')
             return
@@ -513,22 +571,43 @@ class MainWindow(QMainWindow):
 
     # --- end ------------------------------------------------------------------------------
 
-    def _about(self) -> None:
-        QMessageBox.about(
-            self, TITLE,
-            '<p><b>UMSA MAME Surfer</b><br>Games and data: umsa.info</p>'
-            '<p>Free software under the GNU GPL, version 3.</p>'
-            f'<p>Uses Qt and PySide6 {PySide6.__version__}, also under the GNU GPL, version 3, '
-            f'and Python {sys.version.split()[0]}.</p>')
+    def _restore_layout(self) -> None:
+        """Give the window the size, the columns and the order it was left with."""
+
+        self.restoreGeometry(self._state.state('window'))
+        self._panes.restoreState(self._state.state('panes'))
+        self._rows.restoreState(self._state.state('rows'))
+        for name, view in self._tables():
+            view.restore_columns(self._state.text(f'{name}/names'), self._state.state(f'{name}/columns'))
+        self._clones_action.setChecked(self._state.text('clones') != 'apart')
+
+    def _save_layout(self) -> None:
+        values = {'window': self.saveGeometry(), 'panes': self._panes.saveState(),
+                  'rows': self._rows.saveState(),
+                  'clones': 'below' if self._clones_action.isChecked() else 'apart'}
+        for name, view in self._tables():
+            values[f'{name}/names'], values[f'{name}/columns'] = view.columns()
+        # a window that was closed before keeps the choice of the last time
+        if self._restored:
+            values.update(tab='sets' if self.lists.shows_sets else 'software',
+                          filter=self.filter_box.currentData() or '',
+                          folder=json.dumps(self.folders.path()))
+        self._state.write(values)
+
+    def _tables(self) -> tuple:
+        return (('software', self.lists.software_view), ('sets', self.lists.all_sets_view),
+                ('versions', self.sets_view))
 
     def closeEvent(self, event) -> None:
-        """End the threads; a game that runs goes on without the window."""
+        """Remember the layout and end the threads; a game that runs goes on without the window."""
 
+        self._save_layout()
         self._closing.set()
         self._strip.cancel()
         for timer in (self._select_timer, self._search_timer, self._answer_timer):
             timer.stop()
-        for jobs in (self._start_jobs, self._list_jobs, self._set_jobs, self._picture_jobs):
+        for jobs in (self._start_jobs, self._list_jobs, self._set_jobs, self._filter_jobs,
+                     self._personal_jobs, self._picture_jobs):
             jobs.close()
         if self._search is not None:
             self._search.close()
@@ -537,3 +616,24 @@ class MainWindow(QMainWindow):
             self._profile_context = self._profile = None
         self._cache.close()
         super().closeEvent(event)
+
+
+def _column(*widgets) -> QWidget:
+    """Return a pane with ``widgets`` one below the other."""
+
+    pane = QWidget()
+    layout = QVBoxLayout(pane)
+    layout.setContentsMargins(4, 4, 0, 0)
+    for widget in widgets:
+        layout.addWidget(widget)
+    return pane
+
+
+def _names(text: str) -> list[str]:
+    """Return the list of names saved as ``text``, an empty one when it is none."""
+
+    try:
+        names = json.loads(text or '[]')
+    except ValueError:
+        return []
+    return [str(name) for name in names] if isinstance(names, list) else []

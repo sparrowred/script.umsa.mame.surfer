@@ -855,13 +855,28 @@ class Gamelist:
                 their software has other sets.
         """
 
-        state = self._active_filter()
+        conditions, params = self._active_conditions()
         connection = self._get_connection()
         found = (found_condition('sets.id', 'dat')
                  if DatRepository(connection, 'dat').has_rom_scan() else '1')
-        return complete_lists.all_sets(
-            connection, list(state.filter_where) if state.use_filter else [],
-            list(state.filter_where_params) if state.use_filter else [], found, tunes)
+        return complete_lists.all_sets(connection, conditions, params, found, tunes)
+
+    def passing_sets(self) -> dict[int, int]:
+        """Return the software id by set id for the sets that pass the active filter.
+
+        For a program that filters the lists it keeps in memory. All sets
+        while ``use_filter`` is off.
+        """
+
+        return complete_lists.passing_sets(self._get_connection(), *self._active_conditions())
+
+    def _active_conditions(self) -> tuple[list, list]:
+        """Return ``(conditions, params)`` of the active filter on ``sets``."""
+
+        self.follow_rom_scan()
+        if not self.use_filter:
+            return [], []
+        return list(self.filter_where), list(self.filter_where_params)
 
     def _active_filter(self) -> GamelistFilter:
         """Return the filter without a selector, defined again after a ROM scan."""

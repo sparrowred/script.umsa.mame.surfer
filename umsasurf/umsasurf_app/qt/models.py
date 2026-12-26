@@ -8,6 +8,9 @@ from PySide6.QtGui import QColor
 from .list_rows import ListRows
 
 _SET_HEADERS = ('System', 'Title', 'Set', 'List', 'Year', 'Publisher')
+_TITLE_COLUMN = 1
+_HEART = '\u2665 '
+_INDENT = '\u2003\u2003'
 _NOT_FOUND = 'The ROM scan did not find this set'
 _NO_PARENT = QModelIndex()
 
@@ -28,7 +31,11 @@ class ListModel(QAbstractTableModel):
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         row = self.rows.shown[index.row()]
         if role == Qt.ItemDataRole.DisplayRole:
-            return self.rows.cell(row, index.column())
+            text = self.rows.cell(row, index.column())
+            if index.column():
+                return text
+            return ((_INDENT if self.rows.is_indented(row) else '')
+                    + (_HEART if self.rows.is_favourite(row) else '') + text)
         if role == Qt.ItemDataRole.ToolTipRole:
             return _NOT_FOUND if self.rows.is_missing(row) else self.rows.cell(row, index.column())
         if role == Qt.ItemDataRole.ForegroundRole and self.rows.is_missing(row):
@@ -74,7 +81,8 @@ class SetModel(QAbstractTableModel):
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
         info = self.sets[index.row()]
         if role == Qt.ItemDataRole.DisplayRole:
-            return _set_columns(info)[index.column()]
+            text = _set_columns(info)[index.column()]
+            return _HEART + text if info['favorite'] and index.column() == _TITLE_COLUMN else text
         # without a ROM scan every set counts as found
         if role == Qt.ItemDataRole.ForegroundRole and not info['found']:
             return QColor(Qt.GlobalColor.gray)
@@ -93,6 +101,15 @@ class SetModel(QAbstractTableModel):
         self.beginResetModel()
         self.sets = sets
         self.endResetModel()
+
+    def mark_favourites(self, set_ids) -> None:
+        """Give the favourite sets their heart and take it from the others."""
+
+        for info in self.sets:
+            info['favorite'] = info['id'] in set_ids
+        if self.sets:
+            self.dataChanged.emit(
+                self.index(0, _TITLE_COLUMN), self.index(len(self.sets) - 1, _TITLE_COLUMN))
 
     def index_of(self, set_id: int | None) -> int | None:
         """Return the row of the set ``set_id``, ``None`` without it."""

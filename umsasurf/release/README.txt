@@ -6,7 +6,7 @@ then choose "More info" and "Run anyway".
 
 With the UMSA add-ons of an installed Kodi the program shows their games and
 settings and starts games with the MAME set there. The settings of Kodi are only
-read, played games are counted there.
+read; favourites and played games are stored there.
 
 Without them, or with a file named "portable" in this folder, it keeps its own
 data in the folder "data". The first start loads the game database from
@@ -15,9 +15,22 @@ umsa.info (about 9 MB) and asks for the program file of MAME.
   Type in the list     search; two letters also find similar names
   Ctrl+F, Esc          go to the search, end it
   Enter, double click  start the chosen game
+  Ctrl+D               make the chosen version the favourite, or take that away
+  Ctrl+1, Ctrl+2       the tabs "Software" and "Sets"
+  Ctrl+Enter           from a set to its title in the software list
+  F6, Shift+F6         to the next part of the window, back
+  F1                   all keys
+
+  List on the left     a filter saved in Kodi or with "umsasurf filters"
   Folders on the left  show only the games of a system, genre, year ...
-  Tab "Sets"           every single version; "Also on" names other systems
+  Tab "Sets"           every single version, clones below their parent;
+                       "Also on" names other systems
   Table below          the versions of the game on every system
+  Right click on the   choose the columns; drag them to another place
+  names of columns
+
+The window opens as it was left. With own data this is kept in
+"data/umsasurf_qt.ini", with the data of Kodi in your user folder.
 
 The log of the last run is the file umsasurf_qt.log in the folder of the
 temporary files ("data/temp" with own data).

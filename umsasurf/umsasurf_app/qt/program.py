@@ -32,6 +32,8 @@ def main(argv, script_dir: Path) -> int:
     """
 
     app = QApplication(['umsasurf'])
+    # the name of the folder for the state of the window
+    app.setApplicationName('umsasurf')
     app.setApplicationDisplayName(_TITLE)
     try:
         portable, kodi, rest = split_options(argv)
@@ -54,6 +56,7 @@ def _run_window(app, home) -> int:
     from umsa_core_python import CoreLog
 
     from .window import MainWindow
+    from .window_state import state_file
 
     free_child_processes()
     host = home.host()
@@ -65,7 +68,7 @@ def _run_window(app, home) -> int:
         sys.excepthook = hook
         threading.excepthook = lambda args: hook(args.exc_type, args.exc_value, args.exc_traceback)
         try:
-            window = MainWindow(host, home.kind)
+            window = MainWindow(host, home.kind, state_file(home))
         except Exception as error:  # noqa: BLE001 - without a console only a message tells it
             log(f'UMSA window: the start failed: {traceback.format_exc()}', level='error')
             QMessageBox.critical(None, _TITLE, f'The window cannot open: {error}')

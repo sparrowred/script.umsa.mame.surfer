@@ -1,7 +1,7 @@
 """The whole library in one go, for a program that keeps it in memory.
 
 Queries behind :meth:`umsa_core.gamelist_filter.Gamelist.all_software`,
-``all_sets`` and ``folders``. The connection needs ``sqlite3.Row`` rows; it is
+``all_sets``, ``folders`` and ``passing_sets``. The connection needs ``sqlite3.Row`` rows; it is
 never closed or committed.
 """
 
@@ -211,6 +211,19 @@ def all_sets(connection: sqlite3.Connection, conditions: list, params: list,
             names.players.get(row['nplayers_id'], ''), row['parent'] or '',
             status_name(combined_status(row['status'], statuses.get(row['swllink_id']))),
             bool(row['found'])) for row in cursor]
+    finally:
+        cursor.close()
+
+
+def passing_sets(connection: sqlite3.Connection, conditions: list, params: list) -> dict[int, int]:
+    """Return the software id by set id for the sets that all ``conditions`` on ``sets`` let pass."""
+
+    conditions = ['softwarelink_id IS NOT NULL', *conditions]
+    cursor = connection.cursor()
+    try:
+        cursor.execute(
+            f"SELECT id, softwarelink_id FROM sets WHERE {' AND '.join(conditions)}", params)
+        return {row[0]: row[1] for row in cursor}
     finally:
         cursor.close()
 
