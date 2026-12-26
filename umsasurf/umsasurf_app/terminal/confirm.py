@@ -2,7 +2,8 @@
 
 import sys
 
-from .output import UsageError, say
+from ..errors import UsageError
+from .output import say
 
 
 def add_yes_option(parser) -> None:

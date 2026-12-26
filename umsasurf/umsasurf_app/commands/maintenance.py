@@ -3,9 +3,10 @@
 from umsa_core.data_paths import maintenance_targets
 from umsa_core.status_cleanup import UmsaDatabaseUnusable, count_orphans, remove_orphans
 
+from ..errors import UsageError
 from ..home import KODI
 from ..terminal.confirm import add_yes_option, confirm
-from ..terminal.output import UsageError, say
+from ..terminal.output import say
 
 # what is lost and how it comes back
 _DATABASES = {

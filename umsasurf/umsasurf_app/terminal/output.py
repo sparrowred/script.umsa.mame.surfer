@@ -6,10 +6,6 @@ import sys
 EXIT_USAGE = 2
 
 
-class UsageError(Exception):
-    """Raised when the arguments or the profile do not allow the command; nothing was done."""
-
-
 def say(text: str) -> None:
     print(text, file=sys.stderr)
 

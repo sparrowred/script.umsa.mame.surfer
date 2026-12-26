@@ -22,8 +22,9 @@ from .commands import (
     start,
     update,
 )
+from .errors import UsageError
 from .home import PORTABLE
-from .terminal.output import UsageError, say, usage_error
+from .terminal.output import say, usage_error
 
 _COMMAND_MODULES = (library, games, favourites, filters, start, emulators, music, rom_files, roms,
                     config, update, scan, maintenance, completion)

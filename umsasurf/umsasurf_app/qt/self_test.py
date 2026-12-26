@@ -13,7 +13,7 @@ from PySide6.QtGui import QImageReader
 from PySide6.QtWidgets import QApplication
 
 from .frozen import free_child_processes
-from .software_rows import SoftwareRows
+from .list_rows import SoftwareRows
 
 _FORMATS = ('png', 'jpeg')
 

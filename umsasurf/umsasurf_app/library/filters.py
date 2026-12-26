@@ -7,7 +7,7 @@ from fnmatch import fnmatchcase
 
 from umsa_core.filter_session import FilterExistsError, FilterSession, ProtectedFilterError
 
-from ..terminal.output import UsageError
+from ..errors import UsageError
 from .find import filter_selections
 
 LISTS = 'lists'

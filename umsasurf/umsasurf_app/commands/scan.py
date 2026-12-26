@@ -7,9 +7,10 @@ from umsa_core.library import open_profile
 from umsa_core.scan.progress import run_scan_with_progress
 from umsa_core_python import CoreLog
 
+from ..errors import UsageError
 from ..library.settings import read_settings
 from ..terminal.interrupt import Interrupt
-from ..terminal.output import ProgressLine, UsageError, say
+from ..terminal.output import ProgressLine, say
 
 
 def add_commands(commands) -> None:

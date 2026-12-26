@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 
 from .completion import values
-from .terminal.output import UsageError
+from .errors import UsageError
 
 
 def absolute_path(text: str) -> Path:

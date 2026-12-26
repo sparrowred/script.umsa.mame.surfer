@@ -10,11 +10,12 @@ from umsa_core.status_repository import PLAY_STATUS_ORDERS
 
 from ..arguments import add_game_arguments, add_profile_option
 from ..completion import values
+from ..errors import UsageError
 from ..library.find import find_game
 from ..library.info import info_lines, set_label
 from ..library.settings import read_settings
 from ..library.statistics import statistics
-from ..terminal.output import UsageError, say
+from ..terminal.output import say
 
 ALL_TEXTS = 'all'
 _HISTORY_DEFAULT = 'last_played'

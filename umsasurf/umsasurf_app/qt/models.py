@@ -1,45 +1,49 @@
-"""The table models: software and the sets of one software."""
+"""The table models: the long lists and the sets of one software."""
 
 from __future__ import annotations
 
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 from PySide6.QtGui import QColor
 
-from .software_rows import COLUMNS, SoftwareRows
+from .list_rows import ListRows
 
-_SOFTWARE_HEADERS = {'name': 'Title', 'systems': 'Systems', 'year': 'Year', 'company': 'Company'}
 _SET_HEADERS = ('System', 'Title', 'Set', 'List', 'Year', 'Publisher')
+_NOT_FOUND = 'The ROM scan did not find this set'
 _NO_PARENT = QModelIndex()
 
 
-class SoftwareModel(QAbstractTableModel):
-    """The rows of a ``SoftwareRows``."""
+class ListModel(QAbstractTableModel):
+    """The rows of a ``ListRows``."""
 
-    def __init__(self, parent=None) -> None:
+    def __init__(self, rows: ListRows, parent=None) -> None:
         super().__init__(parent)
-        self.rows = SoftwareRows([])
+        self.rows = rows
 
     def rowCount(self, parent=_NO_PARENT) -> int:
         return 0 if parent.isValid() else len(self.rows.shown)
 
     def columnCount(self, parent=_NO_PARENT) -> int:
-        return 0 if parent.isValid() else len(COLUMNS)
+        return 0 if parent.isValid() else len(self.rows.HEADERS)
 
     def data(self, index, role=Qt.ItemDataRole.DisplayRole):
-        if role not in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
-            return None
-        value = self.rows.shown[index.row()][COLUMNS[index.column()]]
-        return ', '.join(value) if isinstance(value, tuple) else value
+        row = self.rows.shown[index.row()]
+        if role == Qt.ItemDataRole.DisplayRole:
+            return self.rows.cell(row, index.column())
+        if role == Qt.ItemDataRole.ToolTipRole:
+            return _NOT_FOUND if self.rows.is_missing(row) else self.rows.cell(row, index.column())
+        if role == Qt.ItemDataRole.ForegroundRole and self.rows.is_missing(row):
+            return QColor(Qt.GlobalColor.gray)
+        return None
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
         if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
-            return _SOFTWARE_HEADERS[COLUMNS[section]]
+            return self.rows.HEADERS[section]
         return None
 
     def sort(self, column, order=Qt.SortOrder.AscendingOrder) -> None:
         self.change(lambda rows: rows.sort(column, order == Qt.SortOrder.DescendingOrder))
 
-    def fill(self, rows: SoftwareRows) -> None:
+    def fill(self, rows: ListRows) -> None:
         """Show another list."""
 
         self.beginResetModel()
@@ -75,7 +79,7 @@ class SetModel(QAbstractTableModel):
         if role == Qt.ItemDataRole.ForegroundRole and not info['found']:
             return QColor(Qt.GlobalColor.gray)
         if role == Qt.ItemDataRole.ToolTipRole and not info['found']:
-            return 'The ROM scan did not find this set'
+            return _NOT_FOUND
         return None
 
     def headerData(self, section, orientation, role=Qt.ItemDataRole.DisplayRole):
@@ -89,6 +93,11 @@ class SetModel(QAbstractTableModel):
         self.beginResetModel()
         self.sets = sets
         self.endResetModel()
+
+    def index_of(self, set_id: int | None) -> int | None:
+        """Return the row of the set ``set_id``, ``None`` without it."""
+
+        return next((row for row, info in enumerate(self.sets) if info['id'] == set_id), None)
 
 
 def _set_columns(info) -> tuple:

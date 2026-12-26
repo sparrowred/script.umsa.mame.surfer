@@ -9,7 +9,7 @@ from dataclasses import dataclass
 
 from umsa_core.library import open_profile
 
-from ..library.search import Found, search_games
+from .search import Found, search_games
 
 
 @dataclass(frozen=True)

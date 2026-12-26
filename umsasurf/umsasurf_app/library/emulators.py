@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from umsa_core.launch.emulator_choice import BUILTIN_EMULATORS, default_emulator, emulator_link
 
-from ..terminal.output import UsageError
+from ..errors import UsageError
 
 RETROPLAYER_EXE = BUILTIN_EMULATORS['kodi']['exe']
 

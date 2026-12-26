@@ -6,7 +6,7 @@ import contextlib
 import locale
 import os
 
-from ..terminal.output import UsageError
+from ..errors import UsageError
 from . import rows
 
 try:

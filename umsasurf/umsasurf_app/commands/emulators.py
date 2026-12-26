@@ -16,12 +16,13 @@ from umsa_core.settings import EmulationPaths
 
 from ..arguments import add_game_arguments, add_profile_option
 from ..completion import values
+from ..errors import UsageError
 from ..library.emulators import choose_emulator, find_emulator, find_link
 from ..library.find import find_game
 from ..library.info import set_label
 from ..library.settings import read_settings
 from ..terminal.confirm import add_yes_option, confirm
-from ..terminal.output import UsageError, say
+from ..terminal.output import say
 
 # the numbers of the database by their names here
 _ARCHIVES = {'extract': 0, 'keep': 1}

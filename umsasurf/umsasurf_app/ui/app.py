@@ -13,10 +13,11 @@ from umsa_core.logging import set_log
 from umsa_core_python import CoreLog, MusicPlayer
 
 from ..commands.start import run_game
+from ..errors import UsageError
 from ..library.find import open_game
 from ..library.settings import read_settings
 from ..terminal.interrupt import END_SIGNALS, Interrupt
-from ..terminal.output import UsageError, say
+from ..terminal.output import say
 from .jukebox import Jukebox
 from .library_page import LibraryPage
 from .list_pages import FavouritesPage, HistoryPage, SearchPage

@@ -8,11 +8,11 @@ from dataclasses import dataclass
 from umsa_core.software_details import FAVORITE_DEFAULT, FAVORITE_ORDERS
 
 from ..library.search import LIVE_LETTERS
+from ..library.search_worker import SearchWorker
 from .game_page import GamePage
 from .lists import Item, ListView
 from .page import Page, choose_filter
 from .rows import ACCENT, DIM, NORMAL, TITLE, WARNING, Row, column, scanner, text_row, text_width
-from .search_worker import SearchWorker
 
 # a shorter wait needs no animation
 PATIENCE_SECONDS = 0.1

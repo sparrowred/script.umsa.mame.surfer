@@ -1,6 +1,6 @@
 """The settings of the profile for a command."""
 
-from ..terminal.output import UsageError
+from ..errors import UsageError
 
 
 def read_settings(host):

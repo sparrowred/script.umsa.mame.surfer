@@ -15,12 +15,10 @@ import time
 from array import array
 from dataclasses import dataclass, field
 
+from . import complete_lists
 from .dat_repository import DatRepository, found_condition
-from .game_repository import MACHINE_TYPE_COLUMNS, PARENT_CATEGORY_JOINS
 from .history_repository import FILTER_SCRAPED
 from .logging import log
-from .machine_type import machine_type_of_row
-from .music_lists import MUSIC_LISTS
 from .software_search import SoftwareSearch
 
 # Candidate lists kept by Gamelist.get_random_id (filtered + unfiltered,
@@ -603,49 +601,6 @@ def execute_statement(connection: sqlite3.Connection, state: GamelistFilter,  # 
     return slist, pos, result_count
 
 
-def _systems_by_software(cursor) -> dict[int, tuple[str, ...]]:
-    """Return the sorted labels of the systems of every software.
-
-    The label is the abbreviation of the software list, for a MAME set its
-    machine type. The music lists count only for software that has no other set.
-    """
-
-    systems: dict[int, set] = {}
-    music: dict[int, set] = {}
-    cursor.execute(
-        "SELECT sets.softwarelink_id AS software_id, swl.name AS swl_name, swl.system_abbr, "
-        f"{MACHINE_TYPE_COLUMNS} "
-        "FROM sets JOIN swl ON swl.id = sets.swllink_id "
-        "LEFT JOIN category ON category.id = sets.classification_id "
-        f"{PARENT_CATEGORY_JOINS}")
-    for row in cursor:
-        swl_name = row['swl_name']
-        label = machine_type_of_row(row).label if swl_name == 'mame' else row['system_abbr']
-        labels = music if swl_name in MUSIC_LISTS else systems
-        labels.setdefault(row['software_id'], set()).add(label or swl_name)
-    return {software_id: tuple(sorted(labels)) for software_id, labels in {**music, **systems}.items()}
-
-
-def all_software(connection: sqlite3.Connection, state: GamelistFilter) -> list[dict]:
-    """Return the software that passes the filter of ``state``, see :meth:`Gamelist.all_software`."""
-
-    cond, params = _complete_list_clause(state, bool(state.use_filter and state.filter_where))
-    cursor = connection.cursor()
-    try:
-        systems = _systems_by_software(cursor)
-        # titles without a year or a company stay in the list
-        cursor.execute(
-            "SELECT software.id, software.name, year.name AS year, company.name AS company "
-            "FROM software LEFT JOIN year ON year.id = software.year_id "
-            "LEFT JOIN company ON company.id = software.developer_id "
-            f"WHERE {cond} ORDER BY software.name, software.id", params)
-        return [{'id': row['id'], 'name': row['name'] or '', 'year': row['year'] or '',
-                 'company': row['company'] or '', 'systems': systems.get(row['id'], ())}
-                for row in cursor]
-    finally:
-        cursor.close()
-
-
 def software_query():
     """Return the selector ``(join, where, params)`` of the complete list."""
 
@@ -876,12 +831,47 @@ class Gamelist:
         list is left alone.
         """
 
+        return complete_lists.all_software(self._get_connection(), *_complete_list_clause(
+            self._active_filter(), bool(self.use_filter and self.filter_where)))
+
+    def folders(self, software: list[dict]) -> dict[str, list[complete_lists.Folder]]:
+        """Return the folders of the rows ``software`` of :meth:`all_software`.
+
+        The keys are those of ``complete_lists.FOLDER_KINDS``. A software is
+        in the folders of all its sets, whatever the filter hides; the music
+        lists count only for software that has no other set.
+        """
+
+        return complete_lists.folders(self._get_connection(), software)
+
+    def all_sets(self, tunes: bool = False) -> list[complete_lists.SetRow]:
+        """Return all sets by title, for a program that keeps them in memory.
+
+        The active filter applies while ``use_filter`` is on; one that leaves
+        nothing gives an empty list. The selector of the last list is left alone.
+
+        Args:
+            tunes: Whether the sets of the music lists are there although
+                their software has other sets.
+        """
+
+        state = self._active_filter()
+        connection = self._get_connection()
+        found = (found_condition('sets.id', 'dat')
+                 if DatRepository(connection, 'dat').has_rom_scan() else '1')
+        return complete_lists.all_sets(
+            connection, list(state.filter_where) if state.use_filter else [],
+            list(state.filter_where_params) if state.use_filter else [], found, tunes)
+
+    def _active_filter(self) -> GamelistFilter:
+        """Return the filter without a selector, defined again after a ROM scan."""
+
         self.follow_rom_scan()
-        return all_software(self._get_connection(), GamelistFilter(
+        return GamelistFilter(
             use_filter=self.use_filter,
             filter_join=tuple(self.filter_join),
             filter_where=tuple(self.filter_where),
-            filter_where_params=tuple(self.filter_where_params)))
+            filter_where_params=tuple(self.filter_where_params))
 
     def get_by_software(self, set_id):
         self.join, self.where, self.where_params = software_query()

@@ -5,6 +5,7 @@ from umsa_core.library import open_profile
 
 from ..arguments import add_profile_option
 from ..completion import values
+from ..errors import UsageError
 from ..library.filters import (
     CATEGORIES,
     create_filter,
@@ -18,7 +19,7 @@ from ..library.filters import (
 )
 from ..library.settings import read_settings
 from ..terminal.confirm import add_yes_option, confirm
-from ..terminal.output import UsageError, say
+from ..terminal.output import say
 
 
 def add_commands(commands) -> None:

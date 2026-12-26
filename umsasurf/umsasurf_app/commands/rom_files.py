@@ -10,13 +10,14 @@ from umsa_core.settings import EmulationPaths
 from umsa_core_python import CoreLog
 
 from ..arguments import add_game_arguments, add_profile_option
+from ..errors import UsageError
 from ..library.find import find_game
 from ..library.info import set_label
 from ..library.rom_files import Downloads, find_files
 from ..library.settings import read_settings
 from ..terminal.interrupt import Interrupt
 from ..terminal.launch_ui import TerminalUi
-from ..terminal.output import UsageError, say
+from ..terminal.output import say
 
 
 def add_commands(commands) -> None:

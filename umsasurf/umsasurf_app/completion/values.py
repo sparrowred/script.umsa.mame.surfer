@@ -10,10 +10,10 @@ from types import SimpleNamespace
 from umsa_core.library import open_profile
 from umsa_core.settings import EmulationPaths, SharedSettings, path_settings, setting_choices
 
+from ..errors import UsageError
 from ..library.emulators import usable_emulators
 from ..library.filters import CATEGORIES, filter_entries
 from ..library.find import Game, find_game
-from ..terminal.output import UsageError
 from .walk import FILES, FOLDERS
 
 # a shorter name has too many answers to be of use

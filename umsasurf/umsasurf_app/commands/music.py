@@ -16,12 +16,13 @@ from ..arguments import (
     track_number,
 )
 from ..completion import values
+from ..errors import UsageError
 from ..library.find import Game, filter_selections, find_game
 from ..library.settings import read_settings
 from ..music.playback import Playback
 from ..music.tracks import GameTracks, favourite_lines, track_lines, why_not
 from ..terminal.interrupt import END_SIGNALS, Interrupt
-from ..terminal.output import ProgressLine, UsageError, say
+from ..terminal.output import ProgressLine, say
 
 KINDS = (KIND_VGM, KIND_SID, KIND_SPC)
 

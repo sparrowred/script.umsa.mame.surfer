@@ -15,6 +15,8 @@ umsa.info (about 9 MB) and asks for the program file of MAME.
   Type in the list     search; two letters also find similar names
   Ctrl+F, Esc          go to the search, end it
   Enter, double click  start the chosen game
+  Folders on the left  show only the games of a system, genre, year ...
+  Tab "Sets"           every single version; "Also on" names other systems
   Table below          the versions of the game on every system
 
 The log of the last run is the file umsasurf_qt.log in the folder of the

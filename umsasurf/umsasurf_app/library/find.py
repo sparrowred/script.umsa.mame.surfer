@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from umsa_core.dat_texts import shown_texts
 from umsa_core.music_lists import visible_machines
 
-from ..terminal.output import UsageError
+from ..errors import UsageError
 
 
 @dataclass(frozen=True)

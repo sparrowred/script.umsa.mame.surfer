@@ -7,10 +7,10 @@ from dataclasses import dataclass
 from umsa_core.launch.emulator_choice import BUILTIN_EMULATORS, default_emulator, store_default
 from umsa_core.settings import EmulationPaths
 
+from ..errors import UsageError
 from ..library.emulators import RETROPLAYER_EXE, usable_emulators
 from ..library.find import open_game
 from ..music.tracks import GameTracks, track_lines, why_not
-from ..terminal.output import UsageError
 from .lists import Item, ListView
 from .page import Page, TextPage
 from .rows import ACCENT, DIM, HEART, HEART_MARK, KIND_STYLES, NORMAL, TITLE, WARNING, Row, text_row
