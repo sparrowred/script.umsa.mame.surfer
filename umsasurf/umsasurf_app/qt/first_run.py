@@ -10,7 +10,7 @@ import threading
 import time
 
 from PySide6.QtCore import QEventLoop, QObject, Qt, Signal, Slot
-from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressDialog
+from PySide6.QtWidgets import QFileDialog, QMessageBox, QProgressBar, QProgressDialog
 from umsa_core.library import ProfileError, open_profile
 from umsa_core.logging import log
 from umsa_core.scan.progress import run_scan_with_progress
@@ -33,15 +33,17 @@ class _Progress(QObject):
     changed = Signal(int, str)
     ended = Signal()
 
-    def __init__(self, dialog) -> None:
+    def __init__(self, dialog, bar) -> None:
         super().__init__()
-        self._dialog = dialog
+        self._dialog, self._bar = dialog, bar
         self.changed.connect(self._show)
 
     @Slot(int, str)
     def _show(self, percent, text) -> None:
         if not self._dialog.wasCanceled():
-            self._dialog.setValue(percent)
+            # not setValue of the dialog: it processes events, and when the end of the
+            # work arrives there, the waiting loop never ends on macOS
+            self._bar.setValue(percent)
             if text:
                 self._dialog.setLabelText(text)
 
@@ -62,11 +64,11 @@ def run_with_progress(parent, text: str, work):
     dialog = QProgressDialog(text, 'Cancel', 0, 100, parent)
     dialog.setWindowTitle(TITLE)
     dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
-    dialog.setMinimumDuration(0)
-    dialog.setAutoClose(False)
-    dialog.setAutoReset(False)
-    dialog.setValue(0)
-    bridge, cancelled, answer = _Progress(dialog), threading.Event(), {}
+    bar = QProgressBar()
+    bar.setRange(0, 100)
+    dialog.setBar(bar)
+    dialog.show()
+    bridge, cancelled, answer = _Progress(dialog, bar), threading.Event(), {}
     dialog.canceled.connect(cancelled.set)
 
     def progress(percent, _title, message) -> None:
