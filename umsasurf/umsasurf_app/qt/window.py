@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sqlite3
 import sys
 import threading
 
@@ -10,6 +11,7 @@ from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QHeaderView,
     QLabel,
     QLineEdit,
@@ -22,7 +24,7 @@ from PySide6.QtWidgets import (
 )
 from umsa_core.archive_cache import ArchiveCache
 from umsa_core.dat_texts import shown_texts
-from umsa_core.library import open_profile
+from umsa_core.library import ProfileError, open_profile
 from umsa_core.logging import log
 from umsa_core_python import MEDIA_CACHE_DIR
 
@@ -30,10 +32,11 @@ from ..library.find import open_game
 from ..library.search import LIVE_LETTERS
 from ..ui.search_worker import SearchWorker
 from .details import DetailsPane
-from .first_run import TITLE, choose_mame, prepare_mame
+from .first_run import TITLE, FirstRun
 from .jobs import JobThread
 from .launch import start_set
 from .models import SetModel, SoftwareModel
+from .progress import ProgressStrip
 from .software_rows import SoftwareRows
 
 # after the last letter, before the search of Core starts
@@ -98,7 +101,7 @@ class SearchField(QLineEdit):
 
 
 class MainWindow(QMainWindow):
-    """The window on the data of a ``PythonHost``; :meth:`open` reads them."""
+    """The window on the data of a ``PythonHost``; empty until :meth:`prepare` was called."""
 
     def __init__(self, host, kind: str) -> None:
         """Build the empty window.
@@ -112,7 +115,7 @@ class MainWindow(QMainWindow):
         """
 
         super().__init__()
-        self._host, self._kind, self._settings = host, kind, host.settings()
+        self._host, self._settings = host, host.settings()
         self._profile_context = None
         self._profile = None
         self._game = None
@@ -122,12 +125,15 @@ class MainWindow(QMainWindow):
         self._running = ''
         self._closing = threading.Event()
         self._search: SearchWorker | None = None
+        # the list and the long work of the first start
         self._list_jobs = JobThread('umsasurf-list')
         self._picture_jobs = JobThread('umsasurf-pictures', newest_only=True)
         self._start_jobs = JobThread('umsasurf-start')
         self._cache = ArchiveCache(
             str(host.temp_dir / MEDIA_CACHE_DIR), self._settings.media_cache_mb * 2**20,
             mode=self._settings.media_cache_mode)
+        self._strip = ProgressStrip(self._list_jobs)
+        self._first_run = FirstRun(self, host, kind, self._strip, self._wait)
         self._build()
         self._select_timer = self._timer(_SELECT_PAUSE_MS, self._show_software)
         self._search_timer = self._timer(_SEARCH_PAUSE_MS, self._start_search)
@@ -169,6 +175,7 @@ class MainWindow(QMainWindow):
         layout = QVBoxLayout(left)
         layout.setContentsMargins(4, 4, 0, 0)
         layout.addWidget(self.search_field)
+        layout.addWidget(self._strip)
         layout.addWidget(lists)
         middle = QSplitter()
         middle.addWidget(left)
@@ -200,6 +207,36 @@ class MainWindow(QMainWindow):
             action.setShortcut(shortcut)
         return action
 
+    def prepare(self) -> None:
+        """Make the data usable, read the software list and look for MAME.
+
+        Call it when the window is visible: the messages belong to it.
+        """
+
+        try:
+            self._first_run.prepare_data(self._ready_to_open, self._give_up)
+        except sqlite3.Error as error:
+            self._cannot_open(error)
+
+    def _ready_to_open(self) -> None:
+        try:
+            self.open()
+        except (ProfileError, sqlite3.Error) as error:
+            self._cannot_open(error)
+            return
+        self._first_run.find_mame()
+
+    def _cannot_open(self, error) -> None:
+        log(f'UMSA window: the databases cannot be opened: {error!r}', level='error')
+        QMessageBox.critical(self, TITLE, f'The databases cannot be opened: {error}')
+        self._give_up()
+
+    def _give_up(self) -> None:
+        """Close the window and end the program with exit code ``1``."""
+
+        self.close()
+        QApplication.exit(1)
+
     def open(self) -> None:
         """Open the databases and read the software list in the background.
 
@@ -208,8 +245,9 @@ class MainWindow(QMainWindow):
             sqlite3.Error: A database cannot be read.
         """
 
-        self._profile_context = open_profile(self._host.paths, self._settings.region_preferences)
-        self._profile = self._profile_context.__enter__()
+        context = open_profile(self._host.paths, self._settings.region_preferences)
+        self._profile = context.__enter__()
+        self._profile_context = context
         self._search = SearchWorker(self._host.paths)
         self._message.setText('Reading the games …')
         self._list_jobs.run(self._read_software, self._show_list, self._list_failed)
@@ -353,6 +391,9 @@ class MainWindow(QMainWindow):
         info = self._chosen_set()
         if info is None or self._running:
             return
+        if self._strip.busy:
+            self._message.setText('Games can start as soon as the machines of MAME are read')
+            return
         software_id, set_id = info['software_id'], info['id']
         self._running = f"{info['gamename']} runs …"
         self._start_action.setEnabled(False)
@@ -388,12 +429,8 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, TITLE, f'The game could not be started: {error}')
 
     def _choose_mame(self) -> None:
-        try:
-            if choose_mame(self, self._host, self._kind):
-                prepare_mame(self, self._host, self._kind)
-        except (OSError, ValueError) as error:
-            log(f'UMSA window: the settings cannot be written: {error}', level='error')
-            QMessageBox.warning(self, TITLE, f'The settings cannot be written: {error}')
+        if not self._strip.busy:
+            self._first_run.choose_mame()
 
     # --- end ------------------------------------------------------------------------------
 
@@ -409,6 +446,7 @@ class MainWindow(QMainWindow):
         """End the threads; a game that runs goes on without the window."""
 
         self._closing.set()
+        self._strip.cancel()
         for timer in (self._select_timer, self._search_timer, self._answer_timer):
             timer.stop()
         for jobs in (self._start_jobs, self._list_jobs, self._picture_jobs):

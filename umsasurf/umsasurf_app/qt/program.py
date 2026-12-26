@@ -7,6 +7,7 @@ import threading
 import traceback
 from pathlib import Path
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from ..home import HomeError, activate, find_home, split_options
@@ -52,7 +53,6 @@ def _run_window(app, home) -> int:
     from umsa_core.logging import log
     from umsa_core_python import CoreLog
 
-    from .first_run import prepare_data, prepare_mame
     from .window import MainWindow
 
     free_child_processes()
@@ -65,16 +65,14 @@ def _run_window(app, home) -> int:
         sys.excepthook = hook
         threading.excepthook = lambda args: hook(args.exc_type, args.exc_value, args.exc_traceback)
         try:
-            if not prepare_data(None, host, home.kind):
-                return 1
-            prepare_mame(None, host, home.kind)
             window = MainWindow(host, home.kind)
-            window.open()
         except Exception as error:  # noqa: BLE001 - without a console only a message tells it
             log(f'UMSA window: the start failed: {traceback.format_exc()}', level='error')
             QMessageBox.critical(None, _TITLE, f'The window cannot open: {error}')
             return 1
         window.show()
+        # inside of the event loop, so that every message has the window behind it
+        QTimer.singleShot(0, window.prepare)
         return app.exec()
 
 
