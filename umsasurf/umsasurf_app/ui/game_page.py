@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from umsa_core.launch.emulator_choice import BUILTIN_EMULATORS, default_emulator, store_default
+from umsa_core.launch.emulator_choice import store_default
 from umsa_core.settings import EmulationPaths
 
 from ..errors import UsageError
-from ..library.emulators import RETROPLAYER_EXE, usable_emulators
+from ..library.emulators import start_choices
 from ..library.find import open_game
 from ..music.tracks import GameTracks, track_lines, why_not
 from .lists import Item, ListView
@@ -36,24 +36,6 @@ class ReadText:
 @dataclass(frozen=True)
 class PlayTrack:
     number: int
-
-
-def start_choices(actset, emulators, mame_available: bool) -> list[dict]:
-    """Return the emulators ``actset`` can start with, the default one first.
-
-    RetroPlayer runs only inside Kodi and is left out. ``emulators`` is the
-    ``EmulatorRepository``.
-    """
-
-    builtin, linked = usable_emulators(actset, emulators, mame_available)
-    default, _scope = default_emulator(actset, emulators, mame_available)
-    choices: list = []
-    for emulator in (default, *(BUILTIN_EMULATORS[name] for name in builtin), *linked):
-        known = [(entry.get('id'), entry['exe']) for entry in choices]
-        if (emulator['exe'] != RETROPLAYER_EXE
-                and (emulator.get('id'), emulator['exe']) not in known):
-            choices.append(dict(emulator))
-    return choices
 
 
 class GamePage(Page):

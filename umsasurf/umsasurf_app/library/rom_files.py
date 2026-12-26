@@ -5,14 +5,11 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
-from umsa_core.abort import ShutdownRequested
 from umsa_core.launch.emurun import new_emurun
 from umsa_core.launch.rom_download import download_file
 from umsa_core.launch.rom_finder import NONMAME, find_roms, use_cached_archive
 from umsa_core.launch.rom_links import load_rom_links
 from umsa_core.mame_xml import required_disks
-
-from ..terminal.output import ProgressLine, say
 
 
 @dataclass(frozen=True)
@@ -58,17 +55,18 @@ def find_files(emulation, profile, actset, machine) -> RomFiles:
 
 
 class Downloads:
-    """Loads missing archives into the ROM cache while the user waits; Ctrl+C cancels.
+    """Loads missing archives into the ROM cache.
 
     Attributes:
         arrived: Whether :meth:`run` loaded everything.
+        failed: Names of the archives it could not load.
     """
 
-    def __init__(self, emulation, links_file, interrupt) -> None:
+    def __init__(self, emulation, links_file) -> None:
         self._emulation = emulation
         self._links_file = links_file
-        self._interrupt = interrupt
         self.arrived = False
+        self.failed: list[str] = []
 
     def plan(self, machine) -> list:
         """Return the missing archives of ``emulation.emurun`` that ``romlinks.txt`` has a source for.
@@ -80,24 +78,24 @@ class Downloads:
         links = load_rom_links(self._links_file)
         return self._emulation.download_plan(links, machine) if links else []
 
-    def run(self, plan) -> bool:
+    def run(self, plan, ui) -> bool:
         """Load the archives of ``plan``; return whether all arrived.
 
+        ``ui`` is the ``launch.AskingUi`` that shows it and whose
+        ``wait_download`` cancels.
+
         Raises:
-            KeyboardInterrupt: Ctrl+C was pressed; what is complete stays.
+            ShutdownRequested: It was cancelled; what is complete stays.
         """
 
-        line = ProgressLine()
-        failed = 0
         for number, entry in enumerate(plan, 1):
-            line.show(f'loading {number} of {len(plan)}: {entry.name}')
-            try:
-                loaded = download_file(entry, wait=self._interrupt.wait)
-            except ShutdownRequested as error:
-                raise KeyboardInterrupt from error
-            finally:
-                line.end()
-            say(f"{'loaded' if loaded else 'not loaded'}: {entry.name}")
-            failed += not loaded
-        self.arrived = not failed
+            def show(done, total, number=number, name=entry.name) -> None:
+                ui.loading(number, len(plan), name, done, total)
+
+            show(0, None)
+            loaded = download_file(entry, wait=ui.wait_download, progress=show)
+            ui.loaded(entry.name, loaded)
+            if not loaded:
+                self.failed.append(entry.name)
+        self.arrived = not self.failed
         return self.arrived

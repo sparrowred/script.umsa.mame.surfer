@@ -15,7 +15,7 @@ KODI, PORTABLE, PROFILE = 'kodi', 'portable', 'profile'
 
 CORE_ADDON = 'script.module.umsa.core'
 # The number of the Python adapter this program was made for.
-INTERFACE = 7
+INTERFACE = 8
 # This file beside the program selects the own folder for good.
 PORTABLE_MARKER = 'portable'
 _STORE_KODI = ('Packages', 'XBMCFoundation.Kodi_4n2hpmxwrvr6p', 'LocalCache', 'Roaming', 'Kodi')

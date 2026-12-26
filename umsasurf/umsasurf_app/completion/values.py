@@ -2,18 +2,18 @@
 
 from __future__ import annotations
 
-import sys
 from dataclasses import fields
 from pathlib import Path
 from types import SimpleNamespace
 
 from umsa_core.library import open_profile
-from umsa_core.settings import EmulationPaths, SharedSettings, path_settings, setting_choices
+from umsa_core.settings import SharedSettings, path_settings, setting_choices
 
 from ..errors import UsageError
 from ..library.emulators import usable_emulators
 from ..library.filters import CATEGORIES, filter_entries
 from ..library.find import Game, find_game
+from ..library.settings import emulation_paths
 from .walk import FILES, FOLDERS
 
 # a shorter name has too many answers to be of use
@@ -63,7 +63,7 @@ def emulators(request) -> list:
 
     host = _home(request).host()
     settings = host.settings()
-    paths = EmulationPaths.from_core(settings, sys.platform, str(Path.home()))
+    paths = emulation_paths(settings)
     with open_profile(host.paths) as profile:
         game = _named_game(request.given, profile, settings)
         if game is None:

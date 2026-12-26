@@ -61,11 +61,12 @@ def _check(response, part, size, target):
         raise DownloadRejected('not a zip archive')
 
 
-def _fetch(url, target, wait):
+def _fetch(url, target, wait, progress):
     """Download ``url`` into a new part file beside ``target``; return its path and size.
 
     The part file has a unique name, so two downloads of one archive never
-    write the same file; it is removed when the download fails.
+    write the same file; it is removed when the download fails. ``progress``
+    as in :func:`download_file`.
 
     Raises:
         ShutdownRequested: ``wait`` reported the abort request.
@@ -81,7 +82,7 @@ def _fetch(url, target, wait):
             prefix=os.path.basename(target) + '.', suffix=PART_SUFFIX,
             dir=os.path.dirname(target))
         try:
-            size = 0
+            size, expected = 0, _expected_size(response)
             with os.fdopen(handle, 'wb') as stream:
                 while True:
                     block = response.read(DOWNLOAD_BLOCK_SIZE)
@@ -89,6 +90,8 @@ def _fetch(url, target, wait):
                         break
                     stream.write(block)
                     size += len(block)
+                    if progress is not None:
+                        progress(size, expected)
                     # 1 ms: only asks for the abort request
                     if wait(1):
                         raise ShutdownRequested('shutdown during ROM download')
@@ -111,7 +114,7 @@ def _publish(publish, part, target):
         log(f'UMSA romlinks: {target} was published by another download', level='debug')
 
 
-def download_file(download, wait=None, publish=os.replace):
+def download_file(download, wait=None, publish=os.replace, progress=None):
     """Download the :class:`umsa_core.launch.rom_links.RomDownload` ``download``; return whether it worked.
 
     A target that exists already (another download brought it) counts as
@@ -120,7 +123,9 @@ def download_file(download, wait=None, publish=os.replace):
     it to its place once it is checked: an HTML page, an empty or cut-short
     answer (``Content-Length``) and, for a ``.zip`` target, a file that is
     no zip archive count as failures. Network and file errors are logged
-    and give ``False``; a part file is always removed.
+    and give ``False``; a part file is always removed. ``progress(done,
+    total)`` gets the bytes after every block, ``total`` is ``None`` when the
+    server does not tell it; the next URL starts at the beginning again.
 
     Raises:
         ShutdownRequested: ``wait`` (:data:`umsa_core.abort.Wait`) reported
@@ -136,7 +141,7 @@ def download_file(download, wait=None, publish=os.replace):
         log(f'UMSA romlinks: downloading {url} -> {target}', level='info')
         try:
             os.makedirs(os.path.dirname(target), exist_ok=True)
-            part, size = _fetch(url, target, wait)
+            part, size = _fetch(url, target, wait, progress)
             try:
                 _publish(publish, part, target)
             except OSError:

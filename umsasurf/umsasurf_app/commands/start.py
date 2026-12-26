@@ -5,22 +5,18 @@ finds the set and the emulator and reports the result.
 """
 
 import shlex
-import sys
-from pathlib import Path
 
 from umsa_core.game_labels import make_time_nice
 from umsa_core.launch import workflow
-from umsa_core.launch.emulation import Emulation
 from umsa_core.library import open_profile
-from umsa_core.settings import EmulationPaths
 from umsa_core_python import CoreLog
 
 from ..arguments import add_game_arguments, add_profile_option
 from ..completion import values
 from ..library.emulators import choose_emulator
 from ..library.find import find_game
-from ..library.rom_files import Downloads
-from ..library.settings import read_settings
+from ..library.launch import launch_set
+from ..library.settings import emulation_paths, read_settings
 from ..terminal.interrupt import Interrupt
 from ..terminal.launch_ui import TerminalUi
 from ..terminal.output import say
@@ -100,25 +96,16 @@ def run_game(host, choose, interrupt, verbose: bool = False) -> int:
     """
 
     settings = read_settings(host)
-    paths = EmulationPaths.from_core(settings, sys.platform, str(Path.home()))
+    mame_available = bool(emulation_paths(settings).mame_exe)
     try:
         with CoreLog(say if verbose else None) as log, open_profile(
                 host.paths, settings.region_preferences, write_status=True) as profile:
-            actset, emulator = choose(profile, settings, bool(paths.mame_exe))
+            actset, emulator = choose(profile, settings, mame_available)
             ui = TerminalUi(interrupt)
-            emulation = Emulation.from_settings(
-                settings, paths, str(host.paths.dat_db), ui.choose_system)
             say(f"{actset['gamename']} [{actset['swl_name']}/{actset['name']}] "
                 f"with {emulator['name']}")
-            # the wait never reports Ctrl+C: that would leave the emulator running
-            job = workflow.LaunchJob(
-                emulation=emulation, db=profile, actset=actset, emu_infos=emulator,
-                mame_dir=paths.mame_working_dir, emulation_start=settings.emulation_start)
-            ui.downloads = Downloads(emulation, host.paths.romlinks_file, interrupt)
-            result = workflow.launch(job, ui)
-            if result.state == workflow.DOWNLOAD and ui.downloads.arrived:
-                ui.downloads = None
-                result = workflow.launch(job, ui)
+            # without a wait of its own: one that reports Ctrl+C would leave the emulator running
+            result = launch_set(host, settings, profile, actset, emulator, ui)
             ui.end_progress()
     except KeyboardInterrupt:
         say('cancelled')

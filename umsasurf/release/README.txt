@@ -14,7 +14,8 @@ umsa.info (about 9 MB) and asks for the program file of MAME.
 
   Type in the list     search; two letters also find similar names
   Ctrl+F, Esc          go to the search, end it
-  Enter, double click  start the chosen game
+  Enter, double click  start the chosen game; "Stop" above the list ends it
+  Shift+Enter          choose the emulator, for once or for ever, or add one
   Ctrl+D               make the chosen version the favourite, or take that away
   Ctrl+1, Ctrl+2       the tabs "Software" and "Sets"
   Ctrl+Enter           from a set to its title in the software list
@@ -31,6 +32,12 @@ umsa.info (about 9 MB) and asks for the program file of MAME.
 
 The window opens as it was left. With own data this is kept in
 "data/umsasurf_qt.ini", with the data of Kodi in your user folder.
+
+Missing ROMs are loaded when the file romlinks.txt names a source for them. It
+lies beside the databases (with own data in the folder "data") and has a line
+for every collection, mame, swl, gb64, exodos or whdload:
+  mame:https://server/folder/
+CHDs are not loaded.
 
 The log of the last run is the file umsasurf_qt.log in the folder of the
 temporary files ("data/temp" with own data).

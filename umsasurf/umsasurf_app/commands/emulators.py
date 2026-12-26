@@ -1,7 +1,5 @@
 """``emulators``: list, add and change the configured emulators and the default ones."""
 
-import shutil
-import sys
 from pathlib import Path
 
 from umsa_core.launch.emulator_choice import (
@@ -12,21 +10,26 @@ from umsa_core.launch.emulator_choice import (
     store_default,
 )
 from umsa_core.library import open_profile
-from umsa_core.settings import EmulationPaths
 
 from ..arguments import add_game_arguments, add_profile_option
 from ..completion import values
 from ..errors import UsageError
-from ..library.emulators import choose_emulator, find_emulator, find_link
+from ..library.emulators import (
+    ARCHIVES,
+    MODES,
+    change_emulator,
+    choose_emulator,
+    find_emulator,
+    find_link,
+    name_is_taken,
+    program_path,
+    value_name,
+)
 from ..library.find import find_game
 from ..library.info import set_label
-from ..library.settings import read_settings
+from ..library.settings import emulation_paths, read_settings
 from ..terminal.confirm import add_yes_option, confirm
 from ..terminal.output import say
-
-# the numbers of the database by their names here
-_ARCHIVES = {'extract': 0, 'keep': 1}
-_MODES = {'normal': 0, 'watch': 1, 'fallback': 2}
 
 
 def add_commands(commands) -> None:
@@ -94,47 +97,15 @@ def _add_values(parser) -> None:
                         ).completer = ()
     parser.add_argument('--dir', type=Path, metavar='DIR',
                         help='folder to start it in (new: the one of the program)')
-    parser.add_argument('--archive', choices=tuple(_ARCHIVES),
+    parser.add_argument('--archive', choices=tuple(ARCHIVES),
                         help='zips and CHDs: extract them before the start (new) or keep them')
-    parser.add_argument('--mode', choices=tuple(_MODES),
+    parser.add_argument('--mode', choices=tuple(MODES),
                         help='how to start it, as the setting emulation_start (new: this setting)')
 
 
-def _program(path: Path) -> str:
-    """Return the full path of the program ``path``; a bare name is looked up in the PATH.
-
-    Raises:
-        UsageError: There is no such file.
-    """
-
-    text = str(path.expanduser())
-    found = shutil.which(text) if path.name == text else None
-    full = Path(found or text).absolute()
-    if not full.is_file():
-        raise UsageError(f'there is no program {path}')
-    return str(full)
-
-
 def _take_values(args, emulator) -> None:
-    """Write the options of :func:`_add_values` into the row ``emulator``.
-
-    Raises:
-        UsageError: The name is empty or the folder is missing.
-    """
-
-    if args.name is not None:
-        if not args.name.strip():
-            raise UsageError('an emulator needs a name')
-        emulator['name'] = args.name
-    if args.dir is not None:
-        folder = args.dir.expanduser().absolute()
-        if not folder.is_dir():
-            raise UsageError(f'there is no folder {folder}')
-        emulator['dir'] = str(folder)
-    if args.archive is not None:
-        emulator['zip'] = _ARCHIVES[args.archive]
-    if args.mode is not None:
-        emulator['mode'] = _MODES[args.mode]
+    """Write the options of :func:`_add_values` into the row ``emulator``."""
+    change_emulator(emulator, args.name, args.dir, args.archive, args.mode)
 
 
 def _open(home):
@@ -159,18 +130,12 @@ def _list(_args, home) -> int:
 def _print_emulator(row, links, defaults) -> None:
     print(f"{row['name']}  (number {row['id']})")
     lines = [('program', row['exe']), ('folder', row['dir']),
-             ('archives', _name_of(_ARCHIVES, row['zip'])), ('mode', _name_of(_MODES, row['mode'])),
+             ('archives', value_name(ARCHIVES, row['zip'])), ('mode', value_name(MODES, row['mode'])),
              ('linked to', ', '.join(dict.fromkeys(link['swl'] or link['source'] for link in links))),
              ('default of', ', '.join(map(_default_of, defaults)))]
     for name, value in lines:
         if value:
             print(f'  {name:11} {value}')
-
-
-def _name_of(names, number) -> str:
-    """Return the name of a stored number; another one counts as the first, as in the frontend."""
-
-    return next((name for name, value in names.items() if value == number), next(iter(names)))
 
 
 def _default_of(mapping) -> str:
@@ -181,12 +146,11 @@ def _default_of(mapping) -> str:
 
 def _add(args, home) -> int:
     host = home.host()
-    emulator = new_emulator(_program(args.exe), read_settings(host).emulation_start)
+    emulator = new_emulator(program_path(args.exe), read_settings(host).emulation_start)
     _take_values(args, emulator)
     with _open(home) as profile:
         link = find_link(profile.games, args.target)
-        names = [(row['name'] or '').casefold() for row in profile.emulators.get_emulators()]
-        if emulator['name'].casefold() in names:
+        if name_is_taken(profile.emulators, emulator['name']):
             raise UsageError(f"there is an emulator {emulator['name']!r} already: link it with "
                              '"umsasurf emulators link", or use another --name')
         profile.emulators.save_emulator(emulator, False, **link)
@@ -200,7 +164,7 @@ def _edit(args, home) -> int:
     with _open(home) as profile:
         emulator = find_emulator(profile.emulators, args.emulator)
         if args.exe is not None:
-            emulator['exe'] = _program(args.exe)
+            emulator['exe'] = program_path(args.exe)
         _take_values(args, emulator)
         profile.emulators.save_emulator(emulator, True)
     print(f"changed: {emulator['name']}")
@@ -254,7 +218,7 @@ def _unlink(args, home) -> int:
 def _default(args, home) -> int:
     host = home.host()
     settings = read_settings(host)
-    mame = bool(EmulationPaths.from_core(settings, sys.platform, str(Path.home())).mame_exe)
+    mame = bool(emulation_paths(settings).mame_exe)
     changes = args.clear or args.emulator is not None
     if args.whole_list and not changes:
         raise UsageError('--whole-list goes with --emulator or --clear')

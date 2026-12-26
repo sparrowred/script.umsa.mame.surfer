@@ -1,12 +1,8 @@
 """``roms``: look for the files of a game and download the missing ones."""
 
-import sys
-from pathlib import Path
-
 from umsa_core.launch.emulation import Emulation
 from umsa_core.launch.workflow import mame_machine
 from umsa_core.library import open_profile
-from umsa_core.settings import EmulationPaths
 from umsa_core_python import CoreLog
 
 from ..arguments import add_game_arguments, add_profile_option
@@ -14,7 +10,7 @@ from ..errors import UsageError
 from ..library.find import find_game
 from ..library.info import set_label
 from ..library.rom_files import Downloads, find_files
-from ..library.settings import read_settings
+from ..library.settings import emulation_paths, read_settings
 from ..terminal.interrupt import Interrupt
 from ..terminal.launch_ui import TerminalUi
 from ..terminal.output import say
@@ -49,7 +45,7 @@ def _search(args, home, choose_system=None) -> tuple:
 
     host = home.host()
     settings = read_settings(host)
-    paths = EmulationPaths.from_core(settings, sys.platform, str(Path.home()))
+    paths = emulation_paths(settings)
     emulation = Emulation.from_settings(settings, paths, str(host.paths.dat_db), choose_system)
     with open_profile(host.paths, settings.region_preferences) as profile:
         actset = find_game(profile, args, settings.vgm_show_machine_list).actset
@@ -85,19 +81,19 @@ def _download(args, home) -> int:
         raise UsageError(f'{links_file} is missing: it names the sources, a line for every '
                          'collection, for example "mame:https://server/folder/"')
     with CoreLog() as log:
-        actset, files, emulation, machine = _search(
-            args, home, TerminalUi(interrupt).choose_system)
+        ui = TerminalUi(interrupt)
+        actset, files, emulation, machine = _search(args, home, ui.choose_system)
         for name in files.missing_disks:
             say(f'missing, and never downloaded: {name}.chd')
         if not files.missing:
             say(f"no archive of {actset['gamename']} is missing")
             return 1 if files.missing_disks else 0
-        downloads = Downloads(emulation, links_file, interrupt)
-        plan = downloads.plan(machine)
+        ui.downloads = Downloads(emulation, links_file)
+        plan = ui.downloads.plan(machine)
         without = [name for name in files.missing if name not in {entry.name for entry in plan}]
         for name in without:
             say(f'no source for {name} in {links_file}')
-        loaded = downloads.run(plan)
+        loaded = ui.load(plan)
     for warning in dict.fromkeys(log.warnings()):
         say(warning)
     return 0 if loaded and not without and not files.missing_disks else 1

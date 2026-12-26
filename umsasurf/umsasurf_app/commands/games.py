@@ -1,11 +1,7 @@
 """``info``, ``history`` and ``stats``: what the profile knows about the games."""
 
-import sys
-from pathlib import Path
-
 from umsa_core.dat_parser import split_text_lines
 from umsa_core.library import open_profile
-from umsa_core.settings import EmulationPaths
 from umsa_core.status_repository import PLAY_STATUS_ORDERS
 
 from ..arguments import add_game_arguments, add_profile_option
@@ -13,7 +9,7 @@ from ..completion import values
 from ..errors import UsageError
 from ..library.find import find_game
 from ..library.info import info_lines, set_label
-from ..library.settings import read_settings
+from ..library.settings import emulation_paths, read_settings
 from ..library.statistics import statistics
 from ..terminal.output import say
 
@@ -46,7 +42,7 @@ def add_commands(commands) -> None:
 def _info(args, home) -> int:
     host = home.host()
     settings = read_settings(host)
-    mame = EmulationPaths.from_core(settings, sys.platform, str(Path.home())).mame_exe
+    mame = emulation_paths(settings).mame_exe
     with open_profile(host.paths, settings.region_preferences) as profile:
         game = find_game(profile, args, settings.vgm_show_machine_list)
         if args.text is not None:

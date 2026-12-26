@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from .first_run import TITLE
 
+START_WITH_KEY = 'Shift+Return'
 FAVOURITE_KEY = 'Ctrl+D'
 SOFTWARE_KEY = 'Ctrl+1'
 SETS_KEY = 'Ctrl+2'
@@ -20,6 +21,7 @@ KEYS_KEY = 'F1'
 
 _KEYS = (
     (('Return',), 'start the chosen game'),
+    ((START_WITH_KEY,), 'choose the emulator to start it with, once or for ever'),
     (('Ctrl+F',), 'go to the search; letters typed in a list go there too'),
     (('Esc',), 'end the search'),
     ((FAVOURITE_KEY,), 'make the chosen set the favourite of its game, or take that away'),

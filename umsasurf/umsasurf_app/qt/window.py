@@ -12,6 +12,7 @@ from PySide6.QtGui import QAction, QKeySequence
 from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
+    QDialog,
     QLabel,
     QMainWindow,
     QMessageBox,
@@ -30,11 +31,13 @@ from ..library.search import LIVE_LETTERS
 from ..library.search_worker import SearchWorker
 from . import help_menu
 from .details import DetailsPane
+from .emulator_dialog import EmulatorDialog
 from .first_run import TITLE, FirstRun
 from .folder_tree import SetFolder, folder_nodes
 from .game_lists import GameLists
 from .jobs import JobThread
 from .launch import start_set
+from .launch_ui import Questions, WindowUi
 from .list_rows import SetRows, SoftwareRows
 from .models import SetModel
 from .personal import Personal, read_personal, toggle_favourite
@@ -79,7 +82,7 @@ class MainWindow(QMainWindow):
         self._shown_id: int | None = None
         # the row of the long list that was handled last, see ``GameLists.choice``
         self._shown_choice: tuple | None = None
-        self._running = ''
+        self._running = False
         self._closing = threading.Event()
         self._search: SearchWorker | None = None
         # the list and the long work of the first start
@@ -97,6 +100,9 @@ class MainWindow(QMainWindow):
         self._strip = ProgressStrip(self._list_jobs)
         self._first_run = FirstRun(self, host, kind, self._strip, self._wait)
         self._build()
+        self._questions = Questions(self)
+        self.emulator_dialog = EmulatorDialog(self, host, self._personal_jobs)
+        self.emulator_dialog.chosen.connect(self.start_game)
         self._select_timer = self._timer(_SELECT_PAUSE_MS, self._show_software)
         self._search_timer = self._timer(_SEARCH_PAUSE_MS, self._start_search)
         self._answer_timer = self._timer(_ANSWER_POLL_MS, self._take_answer, single=False)
@@ -153,6 +159,8 @@ class MainWindow(QMainWindow):
     def _build_menus(self) -> None:
         game = self.menuBar().addMenu('&Game')
         self._start_action = self._action(game, 'Start', self.start_game)
+        self._start_with_action = self._action(
+            game, 'Start with …', self._choose_emulator, help_menu.START_WITH_KEY)
         self._favourite_action = self._action(
             game, 'Favourite', self._toggle_favourite, help_menu.FAVOURITE_KEY)
         self._software_action = self._action(
@@ -160,7 +168,7 @@ class MainWindow(QMainWindow):
         self._software_action.setEnabled(False)
         for view in (self.lists.software_view, self.lists.all_sets_view, self.sets_view):
             view.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
-            view.addActions([self._start_action, self._favourite_action])
+            view.addActions([self._start_action, self._start_with_action, self._favourite_action])
         self.lists.all_sets_view.addAction(self._software_action)
         self._action(game, 'Quit', self.close, QKeySequence.StandardKey.Quit)
         view = self.menuBar().addMenu('&View')
@@ -443,9 +451,9 @@ class MainWindow(QMainWindow):
         if self.lists.shows_sets:
             name = 'set'
             if not self.lists.sets_read:
-                self._message.setText(self._running or 'Reading the sets …')
+                self._message.setText('Reading the sets …')
                 return
-        self._message.setText(self._running or f"{shown:,} {name}{'' if shown == 1 else 's'}{note}")
+        self._message.setText(f"{shown:,} {name}{'' if shown == 1 else 's'}{note}")
 
     # --- selection ------------------------------------------------------------------------
 
@@ -519,8 +527,18 @@ class MainWindow(QMainWindow):
 
     # --- start ----------------------------------------------------------------------------
 
-    def start_game(self) -> None:
-        """Start the chosen set; the window stays usable while the game runs."""
+    def _choose_emulator(self) -> None:
+        self._show_software()
+        info = self._chosen_set()
+        if info is not None and not self._running:
+            self.emulator_dialog.ask(info)
+
+    def start_game(self, emulator: dict | None = None) -> None:
+        """Start the chosen set; the window stays usable while the game runs.
+
+        Args:
+            emulator: ``None``: the default one of the set.
+        """
 
         # Enter may come before the pause of the selection is over
         self._show_software()
@@ -531,19 +549,22 @@ class MainWindow(QMainWindow):
             self._message.setText('Games can start as soon as the machines of MAME are read')
             return
         software_id, set_id = info['software_id'], info['id']
-        self._running = f"{info['gamename']} runs …"
+        self._running = True
         self._start_action.setEnabled(False)
-        self._message.setText(self._running)
+        self._start_with_action.setEnabled(False)
+        ui = WindowUi(info['gamename'], self._strip, self._questions, self._wait)
         self._start_jobs.run(
-            lambda: start_set(self._host, software_id, set_id, self._wait),
+            lambda: start_set(self._host, software_id, set_id, emulator, ui, self._wait),
             self._game_ended, self._start_failed)
 
     def _wait(self, milliseconds: int) -> bool:
         return self._closing.wait(milliseconds / 1000.0)
 
     def _ready(self) -> None:
-        self._running = ''
+        self._running = False
+        self._strip.end()
         self._start_action.setEnabled(True)
+        self._start_with_action.setEnabled(True)
         self.raise_()
         self.activateWindow()
 
@@ -566,7 +587,9 @@ class MainWindow(QMainWindow):
         QMessageBox.warning(self, TITLE, f'The game could not be started: {error}')
 
     def _choose_mame(self) -> None:
-        if not self._strip.busy:
+        if self._strip.busy:
+            self._message.setText('MAME can be chosen as soon as nothing runs')
+        else:
             self._first_run.choose_mame()
 
     # --- end ------------------------------------------------------------------------------
@@ -604,6 +627,8 @@ class MainWindow(QMainWindow):
         self._save_layout()
         self._closing.set()
         self._strip.cancel()
+        for dialog in self.findChildren(QDialog):
+            dialog.reject()
         for timer in (self._select_timer, self._search_timer, self._answer_timer):
             timer.stop()
         for jobs in (self._start_jobs, self._list_jobs, self._set_jobs, self._filter_jobs,

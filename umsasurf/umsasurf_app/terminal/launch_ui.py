@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import signal
 import sys
-import time
 
+from umsa_core.abort import ShutdownRequested
 from umsa_core.launch import workflow
-from umsa_core.launch.rom_cache import CacheCopyCancelled
 
+from ..library.launch import AskingUi
 from .output import ProgressLine, say
 
 _STEPS = {
@@ -16,7 +16,7 @@ _STEPS = {
 }
 
 
-class TerminalUi(workflow.LaunchUi):
+class TerminalUi(AskingUi):
     """Progress and questions of a launch in the terminal; Ctrl+C is the cancel button.
 
     Without a terminal nothing is asked, the first entry is taken.
@@ -24,8 +24,6 @@ class TerminalUi(workflow.LaunchUi):
 
     def __init__(self, interrupt) -> None:
         self.progress = self
-        # a ``rom_files.Downloads`` to offer missing archives
-        self.downloads = None
         self._interrupt = interrupt
         self._line = ProgressLine()
 
@@ -45,37 +43,29 @@ class TerminalUi(workflow.LaunchUi):
         self.end_progress()
         say(_STEPS.get(name, name))
 
-    def choose_disc(self, names):
-        return self._ask('Disc to start', names)
-
-    def choose_file(self, names):
-        return self._ask('File to start', names)
-
-    def choose_savestate(self, states):
-        return self._ask('Save state', ['start without a save state'] + [
-            f'{state.slot}  {time.strftime("%Y-%m-%d %H:%M", time.localtime(state.mtime))}'
-            for state in states])
-
-    def choose_system(self, systems) -> str:
-        """Choose the Batocera system folder a set gets in the ROM cache.
+    def load(self, plan):
+        """Load the archives of ``plan`` and tell every one.
 
         Raises:
-            CacheCopyCancelled: The question was cancelled.
+            KeyboardInterrupt: Ctrl+C was pressed; what is complete stays.
         """
 
-        index = self._ask('Folder of the ROM cache', systems)
-        if index is None:
-            raise CacheCopyCancelled('selection of the ROM cache folder cancelled')
-        return systems[index]
+        try:
+            return super().load(plan)
+        except ShutdownRequested as error:
+            raise KeyboardInterrupt from error
+        finally:
+            self.end_progress()
 
-    def offer_download(self, machine, set_found):
-        plan = self.downloads.plan(machine) if self.downloads is not None else []
-        if not plan:
-            return False
-        index = self._ask(f"Missing: {', '.join(entry.name for entry in plan)}",
-                          ['download', 'start without a download'])
-        # q ends the start, a failed download does not
-        return index is None or (index == 0 and self.downloads.run(plan))
+    def wait_download(self, milliseconds):
+        return self._interrupt.wait(milliseconds)
+
+    def loading(self, number, count, name, done, total):
+        self._line.show(f'loading {number} of {count}: {name}')
+
+    def loaded(self, name, arrived):
+        self.end_progress()
+        say(f"{'loaded' if arrived else 'not loaded'}: {name}")
 
     def before_run(self):
         self.end_progress()
