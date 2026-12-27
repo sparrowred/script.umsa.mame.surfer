@@ -1,4 +1,4 @@
-"""The window: folders, software and sets, the versions of the chosen software, its pictures and texts."""
+"""The window: folders, software and sets, the versions of the chosen software, its pictures and info."""
 
 from __future__ import annotations
 
@@ -47,6 +47,7 @@ from .launch import start_set
 from .launch_ui import Questions, WindowUi
 from .models import SetModel
 from .music import Music, MusicMenu
+from .panes import FOLDERS, INFO, PICTURES, PLAYER, VERSIONS, PaneMenu
 from .player_pane import PlayerPane
 from .progress import ProgressStrip
 from .settings_dialog import SettingsDialog
@@ -129,7 +130,7 @@ class MainWindow(QMainWindow):
         self._first_run = FirstRun(self, host, kind, self._strip, self.updates)
         self._build()
         self.music.told.connect(self.tell)
-        self.music.favourites_changed.connect(self.details.tracks.read_again)
+        self.music.favourites_changed.connect(self.details.pictures.tracks.read_again)
         self._questions = Questions(self)
         self.emulator_dialog = EmulatorDialog(self, host, self._personal_jobs)
         self.emulator_dialog.chosen.connect(self.start_game)
@@ -191,30 +192,35 @@ class MainWindow(QMainWindow):
             self._picture_jobs, self._settings.artwork_roots(), self._cache, tracks)
         self.player_pane = PlayerPane(self.music)
 
-        self._rows = QSplitter(Qt.Orientation.Vertical)
+        self._rows = QSplitter(Qt.Orientation.Vertical, childrenCollapsible=False)
         self._rows.addWidget(self.lists)
         self._rows.addWidget(self.sets_view)
         self._rows.setSizes([580, 200])
-        self._panes = QSplitter()
-        filters = QWidget()
-        both = QHBoxLayout(filters)
-        both.setContentsMargins(0, 0, 0, 0)
-        both.addWidget(self.filter_box)
-        both.addWidget(self.filter_button)
+        self._panes = QSplitter(childrenCollapsible=False)
+        search = QWidget()
+        line = QHBoxLayout(search)
+        line.setContentsMargins(0, 0, 0, 0)
+        line.addWidget(self.search_field, 2)
+        line.addWidget(self.filter_box, 1)
+        line.addWidget(self.filter_button)
         self._side = QSplitter(Qt.Orientation.Vertical, childrenCollapsible=False)
-        self._side.addWidget(_column(filters, self.folders))
+        self._folder_pane = _column(self.folders)
+        self._side.addWidget(self._folder_pane)
         self._side.addWidget(self.player_pane)
         self._side.setSizes([640, 140])
         self._side.setStretchFactor(0, 1)
         self._panes.addWidget(self._side)
-        self._panes.addWidget(_column(self.search_field, self._strip, self._rows))
+        self._panes.addWidget(_column(search, self._strip, self._rows))
         self._panes.addWidget(self.details)
         self._panes.setSizes([270, 760, 420])
         self.setCentralWidget(self._panes)
         # everything that shows the databases, not the progress
-        self._parts = (filters, self.folders, self.search_field, self._rows, self.details)
+        self._parts = (search, self.folders, self._rows, self.details)
         self._message = QLabel()
         self.statusBar().addWidget(self._message)
+        # the chosen folder while the tree does not show it
+        self._folder_label = QLabel()
+        self.statusBar().addPermanentWidget(self._folder_label)
         self._build_menus()
 
     def _build_menus(self) -> None:
@@ -243,14 +249,16 @@ class MainWindow(QMainWindow):
         self._clones_action.toggled.connect(self._put_clones_below)
         self.tile_menu = TileMenu(view, self.lists, help_menu.TILES_KEY)
         self._action(view, 'Filters …', self._edit_filters, help_menu.FILTERS_KEY)
+        self.pane_menu = PaneMenu(
+            view.addMenu('Show'),
+            {FOLDERS: self._folder_pane, PLAYER: self.player_pane, VERSIONS: self.sets_view,
+             PICTURES: self.details.pictures, INFO: self.details.info},
+            {self._side: (FOLDERS, PLAYER), self.details: (PICTURES, INFO)})
+        self.pane_menu.changed.connect(self._pane_changed)
         self._action(view, 'Next part of the window', lambda: self._change_pane(1), help_menu.NEXT_PANE_KEY)
         self._action(view, 'Part before', lambda: self._change_pane(-1), help_menu.PANE_BEFORE_KEY)
         self._music_menu = MusicMenu(
             self.menuBar().addMenu('&Music'), self.music, self._filter_names, self.show_settings)
-        self._player_action = self._music_menu.menu.addAction('Show the player')
-        self._player_action.setCheckable(True)
-        self._player_action.setChecked(True)
-        self._player_action.toggled.connect(self.player_pane.setVisible)
         update = self.menuBar().addMenu('&Update')
         self._action(update, DATABASE, self.updates.load_database)
         update.addSeparator()
@@ -516,7 +524,20 @@ class MainWindow(QMainWindow):
 
     def _choose_folder(self, folder) -> None:
         self.lists.folder = folder
+        self._name_folder()
         self._filter_view()
+
+    def _name_folder(self) -> None:
+        """Name the chosen folder in the status bar while the tree is hidden: it still limits the lists."""
+
+        hidden = self.lists.folder is not None and not self.pane_menu.is_shown(FOLDERS)
+        self._folder_label.setText(f"Folder: {' > '.join(self.folders.path())}" if hidden else '')
+
+    def _pane_changed(self, name: str, had_focus: bool) -> None:
+        if name == FOLDERS:
+            self._name_folder()
+        if had_focus:
+            self.lists.view.setFocus()
 
     def _show_tab(self, index: int) -> None:
         if self.lists.isTabEnabled(index):
@@ -561,10 +582,13 @@ class MainWindow(QMainWindow):
     def _change_pane(self, step: int) -> None:
         """Move the focus to the next part of the window, or back; from elsewhere to the list."""
 
-        panes = [self.folders, self.player_pane.play_button, self.lists.view, self.sets_view,
-                 self.details.tabBar()]
-        if not self._player_action.isChecked():
-            del panes[1]
+        panes = [pane for pane in (
+            self.folders, self.player_pane.play_button, self.lists.view, self.sets_view,
+            self.details.pictures.tabBar(), self.details.info.sections)
+            if pane.isVisible() and pane.isEnabled()]
+        # until the games are there
+        if self.lists.view not in panes:
+            return
         in_list = panes.index(self.lists.view)
         place = next((place for place, pane in enumerate(panes) if pane.hasFocus()), in_list - step)
         panes[(place + step) % len(panes)].setFocus()
@@ -813,7 +837,7 @@ class MainWindow(QMainWindow):
         old, self._cache = self._cache, self._new_cache()
         # it may wait for a copy that is still made
         self._personal_jobs.run(old.close, lambda _nothing: None, lambda _error: None)
-        self.details.use(self._settings.artwork_roots(), self._cache)
+        self.details.pictures.use(self._settings.artwork_roots(), self._cache)
         # another player, or another folder with music
         self.music.close()
         if self.open_again():
@@ -828,7 +852,11 @@ class MainWindow(QMainWindow):
         self._panes.restoreState(self._state.state('panes'))
         self._rows.restoreState(self._state.state('rows'))
         self._side.restoreState(self._state.state('side'))
-        self._player_action.setChecked(self._state.text('player') != 'hidden')
+        self.details.restoreState(self._state.state('details'))
+        # the state of an older version allows it again; the menu hides parts, and can show them again
+        for splitter in (self._panes, self._rows, self._side, self.details):
+            splitter.setChildrenCollapsible(False)
+        self.pane_menu.restore(self._state)
         self.tile_menu.restore(self._state)
         for name, view in self._tables():
             view.restore_columns(self._state.text(f'{name}/names'), self._state.state(f'{name}/columns'))
@@ -837,7 +865,7 @@ class MainWindow(QMainWindow):
     def _save_layout(self) -> None:
         values = {'window': self.saveGeometry(), 'panes': self._panes.saveState(),
                   'rows': self._rows.saveState(), 'side': self._side.saveState(),
-                  'player': 'shown' if self._player_action.isChecked() else 'hidden',
+                  'details': self.details.saveState(), **self.pane_menu.state(),
                   'clones': 'below' if self._clones_action.isChecked() else 'apart',
                   **self.tile_menu.state()}
         for name, view in self._tables():

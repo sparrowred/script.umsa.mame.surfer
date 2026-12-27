@@ -210,7 +210,6 @@ class MusicMenu:
         for action in (self.jingles, self.favourites):
             action.setCheckable(True)
         self.filters = menu.addMenu('SIDs and SPCs of a filter')
-        menu.addSeparator()
         menu.aboutToShow.connect(self.refresh)
         self.refresh()
 

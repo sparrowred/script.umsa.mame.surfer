@@ -10,6 +10,9 @@ from umsa_core.launch.emulator_choice import SCOPE_SET, SCOPE_SOURCE, SCOPE_SWL,
 # the kinds of pictures by the type of their artwork rows, the most telling one first
 PICTURES = {'snap': 'Snapshot', 'titles': 'Title', 'covers': 'Cover', 'cabinets': 'Cabinet',
             'flyers': 'Flyer'}
+# titles of the info texts (``dat_texts.shown_texts``) as MAME writes them; the others are titles already
+TEXT_TITLES = {'history': 'History', 'mameinfo': 'MAMEinfo', 'messinfo': 'MESSinfo', 'sysinfo': 'Sysinfo',
+               'gameinit': 'Gameinit', 'command': 'Command', 'mamescore': 'Mamescore'}
 # the kinds of pictures on the tiles; a set has a flyer or a cover, so these are one
 TILE_PICTURES = {'snap': 'Snapshot', 'titles': 'Title', 'covers': 'Cover / Flyer',
                  'cabinets': 'Cabinet'}

@@ -38,7 +38,7 @@ _KEYS = (
     ((STOP_MUSIC_KEY,), 'end the music'),
     ((FAVOURITE_TITLE_KEY,), 'make the title that plays a favourite, or take that away'),
     ((NEXT_PANE_KEY, PANE_BEFORE_KEY),
-     'to the next part of the window: folders, player, list, versions, pictures; and back'),
+     'to the next part of the window: folders, player, list, versions, pictures, info; and back'),
     ((KEYS_KEY,), 'this help'),
 )
 

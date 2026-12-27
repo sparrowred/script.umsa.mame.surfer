@@ -38,7 +38,7 @@ there" looks for your files; after it, sets without ROMs are grey.
   F6, Shift+F6         to the next part of the window, back
   F1                   all keys
 
-  List on the left     the saved filters, those of Kodi too; "..." beside it
+  List beside search   the saved filters, those of Kodi too; "..." beside it
                        changes them, makes new ones, renames and deletes them
   Folders on the left  show only the games of a system, genre, year ...
   Tab "Sets"           every single version, clones below their parent;
@@ -51,6 +51,11 @@ there" looks for your files; after it, sets without ROMs are grey.
 Tiles: the menu "View" has the kind of picture (snapshot, title, cover, cabinet,
 flyer) and three sizes. They have the filter, the folder and the order of the
 list; games without a picture stay there with their title, year and system.
+
+On the right are the pictures and tracks of the game, below them its info: the
+box above the text chooses between History, MAMEinfo and the other files.
+"View" > "Show" hides the folders, the player, the versions, the pictures and
+the info, one by one; the status bar names a folder whose tree is hidden.
 
 Music: the player below the folders plays random music, the menu "Music"
 chooses the formats, a filter or only favourites. It waits while a game runs.

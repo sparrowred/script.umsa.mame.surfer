@@ -122,7 +122,7 @@ class GamePage(Page):
         names = list(self._game.texts)
         if not names:
             return []
-        return [Item(Row()), Item(text_row('  Texts', TITLE)),
+        return [Item(Row()), Item(text_row('  Info', TITLE)),
                 *(Item(text_row(f'    {name}'), ReadText(name)) for name in names)]
 
     def _track_items(self) -> list[Item]:
