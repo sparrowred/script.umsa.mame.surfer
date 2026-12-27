@@ -28,23 +28,24 @@ from umsa_core.logging import log
 from umsa_core_python import MEDIA_CACHE_DIR
 
 from ..library.find import filter_selections, open_game
+from ..library.folder_tree import SetFolder, folder_nodes
+from ..library.list_rows import SetRows, SoftwareRows
+from ..library.personal import Personal, read_personal, toggle_favourite
+from ..library.scans import SCANS
 from ..library.search import LIVE_LETTERS
 from ..library.search_worker import SearchWorker
 from . import help_menu
 from .details import DetailsPane
 from .emulator_dialog import EmulatorDialog
 from .first_run import TITLE, FirstRun
-from .folder_tree import SetFolder, folder_nodes
 from .game_lists import GameLists
 from .jobs import JobThread
 from .launch import start_set
 from .launch_ui import Questions, WindowUi
-from .list_rows import SetRows, SoftwareRows
 from .models import SetModel
-from .personal import Personal, read_personal, toggle_favourite
 from .progress import ProgressStrip
 from .settings_dialog import SettingsDialog
-from .updates import DATABASE, SCANS, Updates
+from .updates import DATABASE, Updates
 from .views import FolderView, ListView, SearchField
 from .window_state import WindowState
 
@@ -618,12 +619,7 @@ class MainWindow(QMainWindow):
         if info is None or self._game is None:
             return
         self.lists.kept = (self._shown_id, info['id'])
-        # first the sets of the same system
-        relatives = sorted(
-            (other for other in self.sets.sets
-             if other is not info and other['software_id'] == info['software_id']),
-            key=lambda other: other['swl_name'] != info['swl_name'])
-        self.details.show_set(info, relatives, shown_texts(self._game.dats.get(info['id'], {})))
+        self.details.show_set(info, self.sets.sets, shown_texts(self._game.dats.get(info['id'], {})))
 
     # --- favourites and play times --------------------------------------------------------
 

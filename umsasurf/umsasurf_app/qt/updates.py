@@ -3,33 +3,14 @@
 from __future__ import annotations
 
 from PySide6.QtWidgets import QMessageBox
-from umsa_core.library import open_profile
 from umsa_core.logging import log
 from umsa_core.umsa_db_download import download_and_update_umsa_db
 
 from ..errors import UsageError
 from ..library import scans
+from ..library.scans import SCANS
 
 DATABASE = 'Game database'
-SCANS = {
-    scans.DATS: 'MAME and support files',
-    scans.ARTWORK: 'Pictures',
-    scans.GB64: 'GameBase64',
-    scans.EXODOS: 'eXoDOS',
-    scans.ROMS: 'ROMs that are there',
-}
-# the scans that read what a setting names
-_SCANS_OF = {
-    'mame_exe': (scans.DATS, scans.ROMS),
-    'mame_ini': (scans.DATS, scans.ROMS),
-    'support_files_dir': (scans.DATS,),
-    'progettosnaps_dir': (scans.ARTWORK,),
-    'own_artwork_dir': (scans.ARTWORK,),
-    'gb64_dir': (scans.GB64, scans.ROMS),
-    'exodos_dir': (scans.EXODOS, scans.ROMS),
-    'whdload_dir': (scans.ROMS,),
-    'spcsets_dir': (scans.ROMS,),
-}
 # seconds the reading threads get before the database is replaced
 _IDLE_SECONDS = 10.0
 
@@ -85,12 +66,7 @@ class Updates:
     def offer(self, settings) -> None:
         """Offer the scans that the changed ``settings`` lead to; another MAME is read without a question."""
 
-        kinds = [kind for kind in SCANS
-                 if any(kind in _SCANS_OF.get(name, ()) for name in settings)
-                 and not scans.missing_sources(self._host, kind)]
-        # without a ROM scan every set counts as found: that is not changed unasked
-        if scans.ROMS in kinds and not self._knows_roms():
-            kinds.remove(scans.ROMS)
+        kinds = scans.scans_for(self._host, settings)
         needed = [scans.DATS] if 'mame_exe' in settings and scans.DATS in kinds else []
         others = [SCANS[kind] for kind in kinds if kind not in needed]
         if others and not self._agrees(
@@ -187,10 +163,6 @@ class Updates:
         return self._host.settings_writable or self._agrees(
             f'These are the data of Kodi: {self._host.paths.data_dir}\n\nClose Kodi first, '
             'both must not write them at the same time.\n\nGo on?')
-
-    def _knows_roms(self) -> bool:
-        with open_profile(self._host.paths) as profile:
-            return profile.dats.has_rom_scan()
 
     def _agrees(self, question: str) -> bool:
         return QMessageBox.question(

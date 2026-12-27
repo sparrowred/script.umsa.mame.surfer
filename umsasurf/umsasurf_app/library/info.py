@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+from umsa_core.artwork import archive_location, resolve_artwork_path
 from umsa_core.emulation_status import marker_names
 from umsa_core.game_labels import make_time_nice
 from umsa_core.launch.emulator_choice import SCOPE_SET, SCOPE_SOURCE, SCOPE_SWL, default_emulator
+
+# the kinds of pictures by the type of their artwork rows, the most telling one first
+PICTURES = {'snap': 'Snapshot', 'titles': 'Title', 'covers': 'Cover', 'cabinets': 'Cabinet',
+            'flyers': 'Flyer'}
 
 
 def info_lines(profile, game, mame_available: bool) -> list[tuple[str, str]]:
@@ -17,6 +22,7 @@ def info_lines(profile, game, mame_available: bool) -> list[tuple[str, str]]:
         ('publisher', actset['publisher']),
         ('list', actset['swl_description']),
         ('system', actset['machine_label']),
+        ('also on', ', '.join(other_systems(actset, game.machines))),
         ('driver', actset['driver']),
         ('category', actset['category']),
         ('players', actset['nplayers']),
@@ -28,6 +34,51 @@ def info_lines(profile, game, mame_available: bool) -> list[tuple[str, str]]:
         ('played', _played(game.machines)),
     ]
     return [(name, str(value)) for name, value in lines if value]
+
+
+def other_systems(actset, machines) -> list[str]:
+    """Return the other systems the software of ``actset`` exists on, by name."""
+
+    systems = {info['machine_label'] for machine in machines for info in machine
+               if info['software_id'] == actset['software_id']}
+    return sorted(filter(None, systems - {actset['machine_label']}), key=str.casefold)
+
+
+def find_pictures(actset, sets) -> dict[str, tuple]:
+    """Return ``(artwork row, set it belongs to)`` by the type of the picture.
+
+    The other ``sets`` of the same software lend what ``actset`` does not
+    have, first those of the same system.
+    """
+
+    relatives = sorted((info for info in sets if info['id'] != actset['id']
+                        and info['software_id'] == actset['software_id']),
+                       key=lambda info: info['swl_name'] != actset['swl_name'])
+    found: dict = {}
+    for owner in (actset, *relatives):
+        for art in owner['media']:
+            if art['type'] in PICTURES:
+                found.setdefault(art['type'], (art, owner))
+    return {kind: found[kind] for kind in PICTURES if kind in found}
+
+
+def picture_lines(game, roots) -> list[tuple[str, str]]:
+    """Return ``(kind, file)`` of the pictures of ``game``, for one in an archive ``archive: member``.
+
+    ``roots`` are the ``SharedSettings.artwork_roots``; nobody looks whether
+    the files are there.
+    """
+
+    lines = []
+    sets = [info for machine in game.machines for info in machine]
+    for kind, (art, owner) in find_pictures(game.actset, sets).items():
+        if art.get('archive_member'):
+            place = ': '.join(archive_location(art, roots) or ())
+        else:
+            place = resolve_artwork_path(art, owner, roots)
+        if place:
+            lines.append((PICTURES[kind].lower(), place))
+    return lines
 
 
 def set_label(set_info) -> str:

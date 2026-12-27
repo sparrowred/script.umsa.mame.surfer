@@ -13,6 +13,8 @@ from ..errors import UsageError
 from ..library.emulators import usable_emulators
 from ..library.filters import CATEGORIES, filter_entries
 from ..library.find import Game, find_game
+from ..library.folder_tree import folder_nodes, folders_on_level
+from ..library.personal import read_personal
 from ..library.settings import emulation_paths
 from .walk import FILES, FOLDERS
 
@@ -56,6 +58,18 @@ def filters(request) -> list:
 
     with _profile(request) as profile:
         return [(name, '') for name in profile.history.list_filter_names()]
+
+
+def folders(request) -> list:
+    """Return the folders on the level of what is typed; one that holds others ends with a slash."""
+
+    typed = request.typed
+    with _profile(request) as profile:
+        nodes = [*read_personal(profile).folders(),
+                 *folder_nodes(profile.gamelist.folders(profile.gamelist.all_software()))]
+    # upper and lower case stay as they are typed: the shell goes on from there
+    return [(f"{typed}{path[len(typed):]}{'/' if node.children else ''}", '')
+            for path, node in folders_on_level(nodes, typed)]
 
 
 def emulators(request) -> list:

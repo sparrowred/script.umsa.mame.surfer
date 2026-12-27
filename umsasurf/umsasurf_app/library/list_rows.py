@@ -1,4 +1,4 @@
-"""The two long lists of the window: what filter, folder, text and column leave of them. Without Qt."""
+"""The two long lists of all games: what filter, folder, text and order leave of them."""
 
 from __future__ import annotations
 
@@ -7,6 +7,10 @@ from umsa_core.game_labels import make_time_nice
 from .personal import NEVER, Personal, PlayTime
 
 _PLAY_HEADERS = ('Played', 'Play time', 'Last played')
+# the orders by name with their columns in the two lists
+ORDERS = {'title': ('Title',), 'year': ('Year',), 'company': ('Company', 'Publisher'),
+          'played': ('Played',), 'time': ('Play time',), 'last': ('Last played',)}
+PLAY_ORDERS = ('played', 'time', 'last')
 
 
 class ListRows:
@@ -69,6 +73,19 @@ class ListRows:
         if 0 <= column < len(self.HEADERS):
             rows = sorted(rows, key=lambda row: self._sort_key(row, column), reverse=descending)
         self._show(rows)
+
+    def order_column(self, name: str) -> int:
+        """Return the number of the column that the order ``name`` of :data:`ORDERS` uses."""
+
+        return next(number for number, header in enumerate(self.HEADERS) if header in ORDERS[name])
+
+    def order(self, name: str) -> None:
+        """Order by a name of :data:`ORDERS`, what was played most or last comes first."""
+
+        ordered = self._folder is not None and self._folder.ordered
+        # that is the order of the list already
+        column = -1 if name == 'title' and not ordered else self.order_column(name)
+        self.sort(column, descending=name in PLAY_ORDERS)
 
     def index(self, row_id: int | None) -> int | None:
         """Return the shown position of the row ``row_id``, ``None`` when it is not shown."""

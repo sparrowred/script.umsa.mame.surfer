@@ -5,9 +5,9 @@ from __future__ import annotations
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QTabWidget
 
-from .list_rows import SetRows, SoftwareRows
+from ..library.list_rows import SetRows, SoftwareRows
+from ..library.personal import Personal
 from .models import ListModel
-from .personal import Personal
 from .views import ListView
 
 _SOFTWARE_WIDTHS = (380, 190, 55, 190, 60, 80, 120)

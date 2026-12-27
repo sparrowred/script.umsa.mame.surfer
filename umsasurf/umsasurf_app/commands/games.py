@@ -8,7 +8,7 @@ from ..arguments import add_game_arguments, add_profile_option
 from ..completion import values
 from ..errors import UsageError
 from ..library.find import find_game
-from ..library.info import info_lines, set_label
+from ..library.info import info_lines, picture_lines, set_label
 from ..library.settings import emulation_paths, read_settings
 from ..library.statistics import statistics
 from ..terminal.output import say
@@ -20,7 +20,8 @@ _HISTORY_DEFAULT = 'last_played'
 def add_commands(commands) -> None:
     info = commands.add_parser(
         'info', help='show a game: data, sets, play time and the texts of the support files',
-        description='Show what is known about a game. Without --text its texts are only named.')
+        description='Show what is known about a game and where its pictures are. Without --text '
+                    'its texts are only named.')
     add_game_arguments(info)
     info.add_argument('--text', metavar='NAME',
                       help='print this text, for example history, or "all"'
@@ -60,6 +61,11 @@ def _info(args, home) -> int:
             print(f"  {mark} {set_label(set_info):28} {set_info['gamename']}")
     if game.texts:
         print(f"  {'texts':12} {', '.join(game.texts)}")
+    pictures = picture_lines(game, settings.artwork_roots())
+    if pictures:
+        print('  pictures')
+    for kind, place in pictures:
+        print(f'    {kind:10} {place}')
     return 0
 
 

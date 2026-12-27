@@ -43,6 +43,18 @@ Games of software lists start only after a scan of the machine index of MAME:
 
   python3 umsasurf.py scan dats
 
+"folders" shows the folders with the number of their games, "list" the games of
+one of them. --sets lists every set with its short name for "start":
+
+  python3 umsasurf.py folders genres
+  python3 umsasurf.py list genres/maze --order year
+  python3 umsasurf.py list years/1980s --sets --text "pac man"
+
+"info" names the pictures of a game after a scan of their folders: those of
+progettosnaps.net (setting progettosnaps_dir) and your own (own_artwork_dir):
+
+  python3 umsasurf.py scan artwork
+
 About a game and the whole library:
 
   python3 umsasurf.py info mslug --text history

@@ -11,8 +11,20 @@ from ..library.search import LIVE_LETTERS
 from ..library.search_worker import SearchWorker
 from .game_page import GamePage
 from .lists import Item, ListView
-from .page import Page, choose_filter
-from .rows import ACCENT, DIM, NORMAL, TITLE, WARNING, Row, column, scanner, text_row, text_width
+from .page import Page, choose_filter, saved_filter
+from .rows import (
+    ACCENT,
+    DIM,
+    NORMAL,
+    TITLE,
+    WARNING,
+    Row,
+    column,
+    scanner,
+    tail,
+    text_row,
+    text_width,
+)
 
 # a shorter wait needs no animation
 PATIENCE_SECONDS = 0.1
@@ -140,17 +152,19 @@ class SearchPage(Page):
 
     def __init__(self, app) -> None:
         super().__init__(app)
-        self._text = ''
+        self._text = app.state.text('search_text')
         self._typing = True
         self._worker: SearchWorker | None = None
         # the text of the running or the last search, and whether Enter asked for it
         self._searched = ''
         self._entered = False
         self._answer = None
-        self._filter_name: str | None = None
-        self._selections: dict | None = None
+        self._filter_name, self._selections = saved_filter(
+            app.profile.history, app.state.text('search_filter'))
         self._list = ListView()
         self._columns = 0
+        if self._text.strip():
+            self._search(self._text.strip())
 
     @property
     def typing(self):
@@ -196,11 +210,7 @@ class SearchPage(Page):
     def _input_row(self, columns) -> Row:
         right = self._status()
         room = columns - sum(text_width(text) for text, _style in right) - len('  Search: _ ')
-        text = self._text
-        # the end of a long text matters
-        while text_width(text) > max(room, 8):
-            text = text[1:]
-        return Row((('  Search: ', TITLE), (text, ACCENT if self._typing else NORMAL),
+        return Row((('  Search: ', TITLE), (tail(self._text, room), ACCENT if self._typing else NORMAL),
                     ('_' if self._typing else '', ACCENT)), right)
 
     def _status(self) -> tuple:
@@ -301,6 +311,9 @@ class SearchPage(Page):
         self._filter_name, self._selections = name, selections
         if self._searched:
             self._search(self._searched)
+
+    def state(self):
+        return {'search_filter': self._filter_name or '', 'search_text': self._text}
 
     def keys(self):
         live = f"live:{'on' if self.app.live_search else 'off'}"

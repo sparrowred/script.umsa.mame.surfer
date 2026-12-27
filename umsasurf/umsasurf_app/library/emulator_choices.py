@@ -1,4 +1,4 @@
-"""The emulators of one set as the dialog shows them. Without Qt."""
+"""The emulators of one set as window and terminal offer them."""
 
 from __future__ import annotations
 
@@ -7,8 +7,8 @@ from dataclasses import dataclass
 from umsa_core.launch.emulator_choice import SCOPE_SET, default_emulator, emulator_link
 from umsa_core.library import open_profile
 
-from ..library.emulators import start_choices
-from ..library.settings import emulation_paths
+from .emulators import start_choices
+from .settings import emulation_paths
 
 
 @dataclass(frozen=True)
@@ -48,14 +48,20 @@ def read_choices(host, actset, change=None) -> EmulatorChoices:
     """
 
     settings = host.settings()
-    mame_available = bool(emulation_paths(settings).mame_exe)
     with open_profile(host.paths, write_status=change is not None) as profile:
         if change is not None:
             change(profile)
-        default, scope = default_emulator(actset, profile.emulators, mame_available)
-        return EmulatorChoices(
-            start_choices(actset, profile.emulators, mame_available), default['name'], scope,
-            profile.emulators.get_emulators(), settings.emulation_start)
+        return emulator_choices(profile.emulators, settings, actset)
+
+
+def emulator_choices(emulators, settings, actset) -> EmulatorChoices:
+    """Return the emulators of ``actset``; ``emulators`` is the ``EmulatorRepository``."""
+
+    mame_available = bool(emulation_paths(settings).mame_exe)
+    default, scope = default_emulator(actset, emulators, mame_available)
+    return EmulatorChoices(
+        start_choices(actset, emulators, mame_available), default['name'], scope,
+        emulators.get_emulators(), settings.emulation_start)
 
 
 def list_name(actset) -> str:

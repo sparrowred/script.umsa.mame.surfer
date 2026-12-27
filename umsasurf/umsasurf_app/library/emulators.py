@@ -15,6 +15,10 @@ RETROPLAYER_EXE = BUILTIN_EMULATORS['kodi']['exe']
 # the numbers of the database by their names here
 ARCHIVES = {'extract': 0, 'keep': 1}
 MODES = {'normal': 0, 'watch': 1, 'fallback': 2}
+ARCHIVE_TEXTS = {'extract': 'extract them before the start', 'keep': 'hand them over as they are'}
+MODE_TEXTS = {
+    'normal': 'normal', 'watch': 'watch: shows the output after an error',
+    'fallback': 'fallback: in a terminal, "Stop" cannot end it'}
 
 
 def usable_emulators(actset, emulators, mame_available: bool) -> tuple:

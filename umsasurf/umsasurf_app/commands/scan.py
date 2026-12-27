@@ -23,6 +23,10 @@ def add_commands(commands) -> None:
         'dats', help='the machine index of MAME and the support files (support_files_dir); '
                      'games of software lists need it to start')
     dats.set_defaults(handler=_dats)
+    artwork = kinds.add_parser(
+        'artwork', help='the pictures of Progetto-SNAPS (progettosnaps_dir) and your own ones '
+                        '(own_artwork_dir)')
+    artwork.set_defaults(handler=_artwork)
     gb64 = kinds.add_parser('gb64', help='the GameBase64 collection (gb64_dir), also its SIDs')
     gb64.set_defaults(handler=_gb64)
     exodos = kinds.add_parser('exodos', help='the eXoDOS collection (exodos_dir)')
@@ -38,6 +42,13 @@ def _dats(_args, home) -> int:
     if scans.missing_sources(host, scans.DATS):
         raise UsageError('there is nothing to read: set mame_exe or support_files_dir')
     return _run(host, scans.DATS)
+
+
+def _artwork(_args, home) -> int:
+    host = home.host()
+    if scans.missing_sources(host, scans.ARTWORK):
+        raise UsageError('there is nothing to read: set progettosnaps_dir or own_artwork_dir')
+    return _run(host, scans.ARTWORK)
 
 
 def _gb64(_args, home) -> int:
@@ -60,40 +71,51 @@ def _collection(host, kind, name) -> int:
 
 
 def _run(host, kind) -> int:
-    """Run a scan with a progress line and return the exit code."""
-
     # names a missing or unusable database before anything is written
     with open_profile(host.paths):
         pass
-    interrupt = Interrupt((signal.SIGINT, signal.SIGTERM))
+    return run_and_tell(host, kind, Interrupt((signal.SIGINT, signal.SIGTERM)).pressed)[0]
+
+
+def run_and_tell(host, kind, is_cancelled) -> tuple[int, str]:
+    """Run a scan with a progress line and print how it ended.
+
+    Args:
+        is_cancelled: Asked about every second; ``True`` stops the scan at its next step.
+
+    Returns:
+        ``(exit code, how it ended in a few words)``.
+
+    Raises:
+        UsageError: The settings cannot be read.
+    """
+
     line = ProgressLine()
     say(f'writing {host.paths.data_dir}')
     with CoreLog() as log:
         try:
             report = scans.run_scan(
                 host, kind, lambda percent, _title, what: line.show(f'{percent:3} %  {what}'),
-                lambda milliseconds: time.sleep(milliseconds / 1000.0), interrupt.pressed)
+                lambda milliseconds: time.sleep(milliseconds / 1000.0), is_cancelled)
         finally:
             line.end()
     return _tell(report, log)
 
 
-def _tell(report, log) -> int:
-    """Print how the scan ended and return the exit code."""
-
+def _tell(report, log) -> tuple[int, str]:
     if report.cancelled:
         say('cancelled')
-        return 1
+        return 1, 'cancelled'
     if report.failed:
         for warning in log.warnings():
             say(warning)
         say('the scan failed, the stored data is kept')
-        return 1
+        return 1, 'the scan failed'
     counts, *more = report.read
     print(f'done: {counts}' if counts else 'done')
     for line in more:
         print(line)
     if report.errors:
         say(f'{report.errors} errors, details in {report.log}')
-        return 1
-    return 0
+        return 1, f'{report.errors} errors'
+    return 0, counts or 'done'

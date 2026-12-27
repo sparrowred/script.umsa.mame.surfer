@@ -1,12 +1,14 @@
 """Commands and exit codes of the client; Core must be importable (``home.activate``)."""
 
 import argparse
+import os
 import sqlite3
 import sys
 
 from umsa_core.library import ProfileError
 
 from .commands import (
+    browse,
     completion,
     config,
     emulators,
@@ -26,7 +28,7 @@ from .errors import UsageError
 from .home import PORTABLE
 from .terminal.output import say, usage_error
 
-_COMMAND_MODULES = (library, games, favourites, filters, start, emulators, music, rom_files, roms,
+_COMMAND_MODULES = (library, browse, games, favourites, filters, start, emulators, music, rom_files, roms,
                     config, update, scan, maintenance, completion)
 
 _PROBLEMS = {
@@ -102,7 +104,10 @@ def main(argv, home) -> int:
     if getattr(args, 'profile', None) is not None:
         home = home.with_profile(args.profile)
     try:
-        return args.handler(args, home)
+        code = args.handler(args, home)
+        # not only at the end of Python, where a closed pipe cannot be handled any more
+        sys.stdout.flush()
+        return code
     except ProfileError as error:
         problems = _PORTABLE_PROBLEMS if home.kind == PORTABLE else _PROBLEMS
         return usage_error(problems[error.reason].format(path=error.path))
@@ -113,3 +118,7 @@ def main(argv, home) -> int:
         return 1
     except sqlite3.Error as error:
         return usage_error(f'the databases cannot be read: {error}')
+    except BrokenPipeError:
+        # the reader has enough, like "head"; Python must not flush into the closed pipe
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 0

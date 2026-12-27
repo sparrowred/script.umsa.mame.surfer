@@ -68,6 +68,8 @@ class Jukebox:
         self._events: queue.Queue = queue.Queue()
         self._warnings = warnings
         self._player = None
+        # random music played when the last player ended
+        self._go_on = False
         self.available: tuple = ()
         self.kinds = dict.fromkeys(KINDS, False)
         self.jingles = False
@@ -95,11 +97,28 @@ class Jukebox:
         self.played: deque = deque(maxlen=PLAYED_TITLES)
 
     def connect(self, player) -> None:
-        """Take the ``MusicPlayer`` whose callbacks this object has; all its formats are picked."""
+        """Take the ``MusicPlayer`` whose callbacks this object has; the formats it can play are picked.
 
-        self._player = player
+        After another player the choice stays, and random music goes on.
+        """
+
+        # the last player may have reported its end
+        self._events = queue.Queue()
+        before, self._player = self.available, player
         self.available = player.available_kinds()
-        self.kinds = {kind: kind in self.available for kind in KINDS}
+        self.kinds = {kind: kind in self.available and (self.kinds[kind] or kind not in before)
+                      for kind in KINDS}
+        if self._go_on:
+            self._go_on = False
+            self.next()
+
+    def disconnect(self) -> None:
+        """Forget what plays: its player ends."""
+
+        self._go_on = ((self.active or self._awaited or self._start_until is not None)
+                       and not self._track_plays)
+        self._forget_start()
+        self.info, self.kind, self.active = TitleInfo(), '', False
 
     def publish(self, state) -> None:
         self._events.put(state)

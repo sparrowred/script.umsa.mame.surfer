@@ -21,7 +21,7 @@ _NO_CURSES_HINT = ': py -m pip install windows-curses' if os.name == 'nt' else '
 # for a terminal without UTF-8
 _PLAIN = str.maketrans({
     '\u2501': '=', '\u2578': '-', '\u2500': '-', '\u2665': '*', '\u266a': '~', '\u2026': '.',
-    '\u2588': '#', '\u2580': '"', '\u2584': '_'})
+    '\u25b8': '+', '\u25be': '-', '\u2588': '#', '\u2580': '"', '\u2584': '_'})
 _CHARACTERS = {
     '\t': 'tab', '\n': 'enter', '\r': 'enter', '\x1b': 'esc', '\x7f': 'backspace',
     '\x08': 'backspace', '\x15': 'clear'}
@@ -108,7 +108,7 @@ def open_screen():
         UsageError: There is no ``curses``, or the terminal cannot show the UI; nothing changed.
     """
 
-    _check()
+    check_terminal()
     # an unknown locale only costs the special characters
     with contextlib.suppress(locale.Error):
         locale.setlocale(locale.LC_ALL, '')
@@ -129,7 +129,9 @@ def open_screen():
         curses.endwin()
 
 
-def _check() -> None:
+def check_terminal() -> None:
+    """Raise :class:`UsageError` when the UI cannot be shown in this terminal."""
+
     if curses is None:
         raise UsageError(_NO_CURSES.format(hint=_NO_CURSES_HINT))
     if os.name == 'nt':

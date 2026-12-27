@@ -9,9 +9,8 @@ from umsa_core.artwork import display_ratio, local_media_path
 from umsa_core.dat_parser import split_text_lines
 from umsa_core.logging import log
 
-# artwork type → tab, in the order of the tabs
-_PICTURES = {'snap': 'Snapshot', 'titles': 'Title', 'covers': 'Cover', 'cabinets': 'Cabinet',
-             'flyers': 'Flyer'}
+from ..library.info import PICTURES, find_pictures
+
 # pictures of a screen: their pixels are not square
 _SCREENS = ('snap', 'titles')
 
@@ -64,7 +63,7 @@ class DetailsPane(QTabWidget):
         self._set_id = None
         self._found: dict = {}
         self._labels = {}
-        for kind, title in _PICTURES.items():
+        for kind, title in PICTURES.items():
             self._labels[kind] = PictureLabel()
             self.addTab(self._labels[kind], title)
         self._texts = QPlainTextEdit(readOnly=True)
@@ -90,23 +89,19 @@ class DetailsPane(QTabWidget):
             self._want(index)
         self._read_picture()
 
-    def show_set(self, info: dict | None, relatives: list, texts: dict) -> None:
-        """Show the set ``info``; ``relatives`` lend the pictures it does not have."""
+    def show_set(self, info: dict | None, sets: list, texts: dict) -> None:
+        """Show the set ``info``; the other ``sets`` of its software lend the pictures it does not have."""
 
         self._set_id = info['id'] if info else None
-        self._found = {}
-        for owner in ([info, *relatives] if info else []):
-            for art in owner['media']:
-                if art['type'] in _PICTURES:
-                    self._found.setdefault(art['type'], (art, owner))
+        self._found = find_pictures(info, sets) if info else {}
         self._texts.setPlainText('\n\n'.join(
             f"=== {label} ===\n" + '\n'.join(split_text_lines(text)).strip()
             for label, text in texts.items()))
         self._filling = True
-        for index, kind in enumerate(_PICTURES):
+        for index, kind in enumerate(PICTURES):
             self._labels[kind].show_picture(QImage(), None)
             self.setTabVisible(index, kind in self._found)
-        self.setTabVisible(len(_PICTURES), bool(texts))
+        self.setTabVisible(len(PICTURES), bool(texts))
         visible = [index for index in range(self.count()) if self.isTabVisible(index)]
         if visible:
             self.setCurrentIndex(self._wanted if self._wanted in visible else visible[0])
@@ -117,7 +112,7 @@ class DetailsPane(QTabWidget):
         """Read the picture of the open tab in the other thread: the archives may lie on a server."""
 
         index, set_id = self.currentIndex(), self._set_id
-        kind = list(_PICTURES)[index] if 0 <= index < len(_PICTURES) else None
+        kind = list(PICTURES)[index] if 0 <= index < len(PICTURES) else None
         if kind not in self._found:
             return
         art, owner = self._found[kind]

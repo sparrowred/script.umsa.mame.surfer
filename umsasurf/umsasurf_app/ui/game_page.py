@@ -10,7 +10,9 @@ from umsa_core.settings import EmulationPaths
 from ..errors import UsageError
 from ..library.emulators import start_choices
 from ..library.find import open_game
+from ..library.info import other_systems
 from ..music.tracks import GameTracks, track_lines, why_not
+from .emulator_pages import EmulatorsPage
 from .lists import Item, ListView
 from .page import Page, TextPage
 from .rows import ACCENT, DIM, HEART, HEART_MARK, KIND_STYLES, NORMAL, TITLE, WARNING, Row, text_row
@@ -21,6 +23,11 @@ class Start:
     """The line that starts the game with the emulator number ``number``."""
 
     number: int
+
+
+@dataclass(frozen=True)
+class ChangeEmulators:
+    """The line that leads to the ``EmulatorsPage``."""
 
 
 @dataclass(frozen=True)
@@ -52,6 +59,7 @@ class GamePage(Page):
         self._problem = ''
         self._game = None
         self._choices: list = []
+        self._systems: list = []
         self._tracks: GameTracks | None = None
         # drawings to wait before the tracks are read
         self._reading = 1
@@ -66,7 +74,11 @@ class GamePage(Page):
         except UsageError as error:
             self._problem = str(error)
             return
-        self._choices = start_choices(self._game.actset, profile.emulators, self._mame)
+        self._systems = other_systems(self._game.actset, self._game.machines)
+        self._read_choices()
+
+    def _read_choices(self) -> None:
+        self._choices = start_choices(self._game.actset, self.app.profile.emulators, self._mame)
 
     def shown(self):
         # a favourite may have changed
@@ -89,6 +101,7 @@ class GamePage(Page):
                        Start(number)) for number, choice in enumerate(self._choices)]
         if not self._choices:
             lines.append(Item(text_row('    no emulator for this set', DIM)))
+        lines.append(Item(text_row('    change the emulators', DIM), ChangeEmulators()))
         self._list.fill([*lines, *self._set_items(), *self._text_items(),
                          *self._track_items()], value)
 
@@ -144,7 +157,10 @@ class GamePage(Page):
                    ((f"{actset['year'] or ''}  {actset['publisher'] or ''}  ", NORMAL),))
         under = text_row(
             f"  {actset['swl_name']}/{actset['name']}  {actset['swl_description'] or ''}", DIM)
-        return [head, under, Row(), *self._list.rows(height - 3)][:height]
+        lines = [head, under]
+        if self._systems:
+            lines.append(text_row(f"  also on {', '.join(self._systems)}", ACCENT))
+        return [*lines, Row(), *self._list.rows(height - len(lines) - 1)][:height]
 
     def key(self, name):
         value = self._list.value
@@ -166,6 +182,8 @@ class GamePage(Page):
             actset = self._game.actset
             self.app.start_game(
                 self._software_id, actset['id'], self._choices[value.number], actset['gamename'])
+        elif isinstance(value, ChangeEmulators):
+            self.app.open(EmulatorsPage(self.app, self._game.actset, self._read_choices))
         elif isinstance(value, ChooseSet):
             self._load(value.set_id)
             self._fill()
@@ -205,4 +223,6 @@ class GamePage(Page):
             return (('enter', 'choose'), ('f', 'favourite'), ('esc', 'back'))
         if isinstance(self._list.value, Start):
             return (('enter', 'start'), ('d', 'default'), ('f', 'favourite'), ('esc', 'back'))
+        if isinstance(self._list.value, ChangeEmulators):
+            return (('enter', 'open'), ('esc', 'back'))
         return (('enter', 'read'), ('esc', 'back'))

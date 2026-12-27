@@ -1,9 +1,10 @@
-"""The pages of the library: its numbers and the saved filters with their entries."""
+"""The pages of the library: its numbers, the saved filters with their entries, updates and settings."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..errors import UsageError
 from ..library.filters import (
     CATEGORIES,
     LISTS,
@@ -13,10 +14,13 @@ from ..library.filters import (
     passing_games,
     split_entries,
 )
+from ..library.scans import missing_sources
 from ..library.statistics import statistics
 from .lists import Item, ListView
 from .page import InputPage, Page, TextPage
 from .rows import ACCENT, DIM, NORMAL, TITLE, Row, text_row
+from .settings_pages import SETTING_PAGES, page_of
+from .work import DATABASE, WORK
 
 _FOUND = 'found'
 _CATEGORY_TEXTS = {
@@ -35,26 +39,49 @@ class EditFilter:
     name: str
 
 
+@dataclass(frozen=True)
+class Update:
+    """The line that does one of ``work.WORK``."""
+
+    kind: str
+
+
+@dataclass(frozen=True)
+class ShowSettings:
+    title: str
+
+
 def _count(session, category, entries) -> str:
     selected, _others = split_entries(session, category, entries)
     return f'{len(selected)} of {len(entries)}'
 
 
 class LibraryPage(Page):
-    """The way to the statistics and to the saved filters."""
+    """The way to the statistics, the saved filters, the scans and the settings."""
 
     title = 'Library'
 
     def __init__(self, app) -> None:
         super().__init__(app)
         self._list = ListView()
+        self._left = app.state.text('library_line')
 
     def shown(self):
         names = self.app.profile.history.list_filter_names()
-        self._list.fill([
+        items = [
             Item(text_row('  Library', TITLE)), Item(text_row('    Statistics'), 'statistics'),
             Item(Row()), Item(text_row('  Saved filters', TITLE)),
-            *(Item(text_row(f'    {name}'), EditFilter(name)) for name in names)], self._list.value)
+            *(Item(text_row(f'    {name}'), EditFilter(name)) for name in names),
+            Item(Row()), Item(text_row('  Update', TITLE)),
+            *(Item(text_row(f'    {name}'), Update(kind)) for kind, name in WORK.items()),
+            Item(Row()), Item(text_row('  Settings', TITLE)),
+            *(Item(text_row(f'    {title}'), ShowSettings(title)) for title in SETTING_PAGES)]
+        value = self._list.value or next(
+            (item.value for item in items if item.value is not None and str(item.value) == self._left), None)
+        self._list.fill(items, value)
+
+    def state(self):
+        return {'library_line': str(self._list.value or self._left)}
 
     def rows(self, height, columns):
         return self._list.rows(height)
@@ -62,14 +89,32 @@ class LibraryPage(Page):
     def key(self, name):
         value = self._list.value
         if name == 'enter':
-            self.app.open(FilterPage(self.app, value.name) if isinstance(value, EditFilter)
-                          else self._statistics())
+            if isinstance(value, Update):
+                self._update(value.kind)
+            elif isinstance(value, ShowSettings):
+                self.app.show_settings(value.title)
+            else:
+                self.app.open(FilterPage(self.app, value.name) if isinstance(value, EditFilter)
+                              else self._statistics())
         elif name == 'c' and isinstance(value, EditFilter):
             self.app.open(InputPage(self.app, f'Name of the copy of {value.name}',
                                     lambda text: self._copy(value.name, text)))
         else:
             return self._list.key(name)
         return True
+
+    def _update(self, kind: str) -> None:
+        """Do one of ``work.WORK``; a scan without its folder leads to the settings."""
+
+        try:
+            missing = () if kind == DATABASE else missing_sources(self.app.host, kind)
+        except UsageError as error:
+            self.app.message(str(error))
+            return
+        if missing:
+            self.app.show_settings(page_of(missing[0]), missing[0], f'{WORK[kind]}: set the folder first.')
+        else:
+            self.app.ask_and_leave((kind,))
 
     def _statistics(self) -> TextPage:
         lines = []

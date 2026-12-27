@@ -12,8 +12,8 @@ from pathlib import Path
 from PySide6.QtGui import QImageReader
 from PySide6.QtWidgets import QApplication
 
+from ..library.list_rows import SoftwareRows
 from .frozen import free_child_processes
-from .list_rows import SoftwareRows
 
 _FORMATS = ('png', 'jpeg')
 

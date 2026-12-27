@@ -73,6 +73,17 @@ def fit(text: str, columns: int) -> str:
     return kept + _CUT if columns > 0 else ''
 
 
+def tail(text: str, columns: int) -> str:
+    """Return the end of ``text`` that fits into ``columns``: of a typed line the end matters."""
+
+    columns = max(columns, 8)
+    if text_width(text) <= columns:
+        return text
+    while text_width(text) > columns - 1:
+        text = text[1:]
+    return f'…{text}'
+
+
 def column(text: str, columns: int) -> str:
     """Return ``text`` cut or filled to exactly ``columns``."""
 

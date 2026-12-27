@@ -1,4 +1,4 @@
-"""The UI: the tabs with their pages, the music below them and the way to a game and back."""
+"""The UI: the tabs with their pages, the music below them, the way to a game or a scan and back."""
 
 from __future__ import annotations
 
@@ -15,21 +15,32 @@ from umsa_core_python import CoreLog, MusicPlayer
 from ..commands.start import run_game
 from ..errors import UsageError
 from ..library.find import open_game
+from ..library.scans import scans_for
 from ..library.settings import read_settings
 from ..terminal.interrupt import END_SIGNALS, Interrupt
 from ..terminal.output import say
+from .background import Background
+from .browse_pages import BrowsePage
+from .first_run import prepare_data
 from .jukebox import Jukebox
 from .library_page import LibraryPage
 from .list_pages import FavouritesPage, HistoryPage, SearchPage
-from .page import HelpPage, Page
+from .page import ChoicePage, HelpPage, Page, saved_filter
 from .player_page import PlayerPage, minutes
 from .rows import ACCENT, DIM, HEAD, HEART, HEART_MARK, NORMAL, NOTE_MARK, TITLE, WARNING, Row, text_row
-from .screen import open_screen
+from .screen import check_terminal, open_screen
+from .settings_pages import SettingsPage
+from .state import UiState, state_file
+from .work import WORK, do_work
 
 DRAW_SECONDS, ANIMATION_SECONDS = 0.1, 0.04
 MESSAGE_SECONDS = 5.0
 MIN_LINES, MIN_COLUMNS = 10, 40
-_TABS = (PlayerPage, SearchPage, FavouritesPage, HistoryPage, LibraryPage)
+_TABS = (PlayerPage, SearchPage, BrowsePage, FavouritesPage, HistoryPage, LibraryPage)
+# a wait for the reading thread: at the end of the program, and before the databases are replaced
+_CLOSE_SECONDS, _RELEASE_SECONDS = 2.0, 10.0
+_WELCOME = ('Set MAME and the folders you have, Esc goes on. Support files have the texts about the '
+            'games, Progetto-SNAPS the pictures for the window.')
 _COMMON_KEYS = (('tab', 'page'), ('?', 'help'), ('q', 'quit'))
 _TYPING_KEYS = (('tab', 'page'), ('F1', 'help'), ('ctrl+c', 'quit'))
 
@@ -44,9 +55,13 @@ class App:
         player: The ``MusicPlayer``.
         system: Platform and home folder, for ``EmulationPaths.from_core``.
         live_search: Search while typing.
+        state: ``UiState``: how the pages were left.
+        background: Reads for the pages while they are shown.
+        work: What :func:`work.do_work` has to do now that :meth:`run` is over,
+            nothing after changed settings; ``None``: the user ended the UI.
     """
 
-    def __init__(self, host, settings, profile, player, jukebox, live_search=True) -> None:
+    def __init__(self, host, settings, profile, player, jukebox, live_search=True, state=None) -> None:
         self.host = host
         self.settings = settings
         self.profile = profile
@@ -54,14 +69,17 @@ class App:
         self.jukebox = jukebox
         self.live_search = live_search
         self.system = (sys.platform, str(Path.home()))
+        self.state = state or UiState()
+        self.background = Background()
+        self.work: tuple | None = None
         self.ended = False
-        self._screen = None
-        # the pages of every tab, the last one is shown
-        self._pages: list[list[Page]] = [[page(self)] for page in _TABS]
-        self._tab = 0
         self._message = ''
         self._message_end = 0.0
         self._outside = _no_game
+        # the pages of every tab, the last one is shown
+        self._pages: list[list[Page]] = [[page(self)] for page in _TABS]
+        self._tab = next((number for number, page in enumerate(_TABS)
+                          if page.title == self.state.text('tab')), 0)
 
     @property
     def page(self) -> Page:
@@ -104,7 +122,9 @@ class App:
         """Close the page that is shown, unless it is the first one of its tab."""
 
         if len(self._pages[self._tab]) > 1:
-            self._pages[self._tab].pop().close()
+            page = self._pages[self._tab].pop()
+            self.state.update(page.state())
+            page.close()
             self.page.shown()
 
     def start_game(self, software_id, set_id, emulator, name) -> None:
@@ -120,6 +140,49 @@ class App:
         if ended_well:
             self.message(f'back from {name}')
         self.page.shown()
+
+    def show_settings(self, title: str, name: str = '', hint: str = '', changed=()) -> None:
+        """Show a page of the settings on the tab "Library"; arguments as for ``SettingsPage``."""
+
+        try:
+            page = SettingsPage(self, title, name, hint, changed)
+        except UsageError as error:
+            self.message(str(error))
+            return
+        self._tab = _TABS.index(LibraryPage)
+        self.open(page)
+
+    def settings_changed(self, names) -> None:
+        """Use the changed settings ``names`` from now on and offer the scans that read them."""
+
+        try:
+            kinds = scans_for(self.host, names)
+        except (UsageError, sqlite3.Error) as error:
+            self.message(str(error))
+            kinds = []
+        if not kinds:
+            self.leave(())
+            return
+        self.open(ChoicePage(
+            self, f"Read what belongs to the changed folders now: {', '.join(WORK[kind] for kind in kinds)}?",
+            [('yes', tuple(kinds)), ('later, the page Library does it', ())], self.leave,
+            refused=lambda: self.leave(())))
+
+    def ask_and_leave(self, kinds: tuple) -> None:
+        """Do the work ``kinds``; before the data of a Kodi are written that is asked for."""
+
+        if self.host.settings_writable:
+            self.leave(kinds)
+            return
+        self.open(ChoicePage(
+            self, 'These are the data of Kodi. Both must not write them at the same time: close Kodi first.',
+            [('not now', False), ('Kodi is closed, go on', True)],
+            lambda agreed: self.leave(kinds) if agreed else None))
+
+    def leave(self, kinds: tuple) -> None:
+        """End the pages for the work ``kinds``; :func:`run_ui` opens them again after it."""
+
+        self.work, self.ended = kinds, True
 
     # -- the loop ---------------------------------------------------------
 
@@ -141,17 +204,20 @@ class App:
                 self.key(key)
                 key = screen.key(0)
 
-    def close(self) -> None:
-        """End all pages; tell what could not be saved."""
+    def close(self) -> str:
+        """End all pages and remember how they were left; return what could not be saved."""
 
         self._message = ''
+        self.state.update({'tab': _TABS[self._tab].title})
         for pages in self._pages:
             for page in pages:
+                self.state.update(page.state())
                 page.close()
-        if self._message:
-            say(self._message)
+        self.background.close(_CLOSE_SECONDS if self.work is None else _RELEASE_SECONDS)
+        return self._message
 
     def tick(self) -> None:
+        self.background.tick()
         messages = self.jukebox.tick()
         for message in messages:
             self.message(message)
@@ -277,17 +343,70 @@ def run_ui(home, live_search: bool) -> int:
         ProfileError: A database cannot be used.
     """
 
-    host = home.host()
-    settings = read_settings(host)
-    with CoreLog() as log, open_profile(
-            host.paths, settings.region_preferences, write_status=True) as profile:
+    # before anything is loaded for it
+    check_terminal()
+    is_new = prepare_data(home)
+    host, state = home.host(), UiState(state_file(home))
+    read_settings(host)
+    told = ''
+    with CoreLog() as log:
         jukebox = Jukebox(log.warnings)
-        with MusicPlayer(host, jukebox.publish, jukebox.notice) as player:
-            jukebox.connect(player)
-            app = App(host, settings, profile, player, jukebox, live_search)
-            try:
-                with open_screen() as screen:
-                    app.run(screen, Interrupt(END_SIGNALS), log)
-            finally:
-                app.close()
+        with open_screen() as screen:
+            interrupt = Interrupt(END_SIGNALS)
+            work: tuple | None = ()
+            while work is not None and not interrupt.pressed():
+                work, told = _run_pages(host, state, jukebox, live_search, told, is_new,
+                                        lambda app: app.run(screen, interrupt, log))
+                is_new = False
+                if work:
+                    told = _outside_work(screen, log, host, work, interrupt, told)
+        state.write()
+    if told:
+        say(told)
     return 0
+
+
+def _run_pages(host, state, jukebox, live_search, told, is_new, run) -> tuple[tuple | None, str]:
+    """Show the pages until the user leaves them; ``run(app)`` is the loop.
+
+    Args:
+        told: A message for the start.
+        is_new: The game database was just loaded: the folders come first.
+
+    Returns:
+        ``(App.work, what could not be saved)``.
+    """
+
+    settings = read_settings(host)
+    with open_profile(host.paths, settings.region_preferences, write_status=True) as profile, \
+            MusicPlayer(host, jukebox.publish, jukebox.notice) as player:
+        if jukebox.filter_name is not None:
+            # the numbers in it may be others after an update
+            jukebox.set_filter(*saved_filter(profile.history, jukebox.filter_name))
+        jukebox.connect(player)
+        app = App(host, settings, profile, player, jukebox, live_search, state)
+        if is_new:
+            app.show_settings('Folders', hint=_WELCOME, changed=('mame_exe',))
+        app.message(told)
+        try:
+            run(app)
+        finally:
+            told = app.close()
+            jukebox.disconnect()
+    return app.work, told
+
+
+def _outside_work(screen, log, host, kinds, interrupt, told) -> str:
+    """Do the work ``kinds`` in the normal terminal and return what the pages say about it."""
+
+    texts = [told] if told else []
+
+    def work() -> int:
+        code, text = do_work(host, kinds, interrupt.pressed)
+        texts.append(text)
+        return code
+
+    # the terminal shows the last drawing again until the new pages are there
+    screen.draw([])
+    _outside(screen, log, work)
+    return '; '.join(texts)

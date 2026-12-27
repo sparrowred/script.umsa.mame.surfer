@@ -1,4 +1,4 @@
-"""What the user did with the games: favourites and play times. Without Qt."""
+"""What the user did with the games: favourites and play times."""
 
 from __future__ import annotations
 

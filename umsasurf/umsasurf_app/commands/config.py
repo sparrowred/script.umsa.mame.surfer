@@ -1,12 +1,16 @@
 """``config``: show and change the settings."""
 
+import sqlite3
 from dataclasses import fields
 from pathlib import Path
 
 from umsa_core.settings import SharedSettings, path_settings, read_settings_file
 
 from ..completion import values
+from ..errors import UsageError
 from ..home import KODI, PORTABLE
+from ..library.scans import scans_for
+from ..library.setting_pages import look_for_paths
 from ..library.settings import full_path, setting_text
 from ..terminal.output import say, usage_error
 
@@ -37,10 +41,15 @@ def _list(_args, home) -> int:
     say(f'data: {home.data_dir}')
     say(f'Core: {home.core_dir}')
     defaults = SharedSettings()
+    stand_ins, missing = look_for_paths(settings)
     for field in fields(SharedSettings):
         value = getattr(settings, field.name)
-        changed = '' if value == getattr(defaults, field.name) else '   (changed)'
-        print(f'{field.name} = {setting_text(value)}{changed}')
+        note = '' if value == getattr(defaults, field.name) else '   (changed)'
+        if field.name in missing:
+            note += '   (does not exist)'
+        elif field.name in stand_ins:
+            note += f'   (uses {stand_ins[field.name]})'
+        print(f'{field.name} = {setting_text(value)}{note}')
     return 0
 
 
@@ -58,10 +67,11 @@ def _set(args, home) -> int:
     if home.kind != PORTABLE:
         return usage_error('the settings belong to Kodi: change them there, in the settings of '
                            'the add-on "UMSA Core", or use --portable with settings of your own')
-    value = args.value
+    value, exists = args.value, True
     if value and args.name in path_settings():
         value = full_path(value)
-        if not Path(value).exists():
+        exists = Path(value).exists()
+        if not exists:
             say(f'warning: {value} does not exist')
     try:
         home.host().change_setting(args.name, value)
@@ -69,7 +79,20 @@ def _set(args, home) -> int:
         return _unknown(args.name)
     except (OSError, ValueError) as error:
         return usage_error(str(error))
+    if exists:
+        _name_scans(home.host(), args.name)
     return 0
+
+
+def _name_scans(host, name: str) -> None:
+    """Tell which scans read what the changed setting ``name`` names."""
+
+    try:
+        kinds = scans_for(host, [name])
+    except (UsageError, sqlite3.Error):
+        return
+    if kinds:
+        say(f"read it now: {', '.join(f'umsasurf scan {kind}' for kind in kinds)}")
 
 
 def _read(home):

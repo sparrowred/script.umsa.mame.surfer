@@ -2,10 +2,7 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import replace
-from pathlib import Path
-from typing import NamedTuple
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
@@ -21,64 +18,20 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 from umsa_core.logging import log
-from umsa_core.settings import NO_COUNTRY, path_settings, read_settings_file, setting_choices
+from umsa_core.settings import path_settings, read_settings_file, setting_choices
 
-from ..library.emulators import program_path
-from ..library.settings import emulation_paths, full_path, setting_text
+from ..library.setting_pages import (
+    FILES,
+    PAGES,
+    Entry,
+    look_for_paths,
+    store_setting,
+    typed_path,
+    value_texts,
+)
+from ..library.settings import setting_text
 from .form_fields import choice_box, choose_file, choose_folder, with_button
 
-
-class Entry(NamedTuple):
-    """A setting in the dialog; ``choices`` are the texts of its values where they need one."""
-
-    name: str
-    label: str
-    help: str
-    choices: dict[str, str] | None = None
-
-
-PAGES = {
-    'Folders': (
-        Entry('mame_exe', 'MAME', 'The program file. Empty: the MAME of the PATH.'),
-        Entry('progettosnaps_dir', 'Progetto-SNAPS',
-              'Pictures from progettosnaps.net, unpacked: snap, titles, cabinets, flyers …'),
-        Entry('support_files_dir', 'Support files',
-              'Texts for MAME: history.xml, mameinfo.dat, gameinit.dat …'),
-        Entry('own_artwork_dir', 'Own pictures', 'In the same folders as Progetto-SNAPS; they come first.'),
-        Entry('gb64_dir', 'GameBase64', 'The folder of the collection for the C64.'),
-        Entry('exodos_dir', 'eXoDOS', 'The folder of the collection for DOS.'),
-        Entry('whdload_dir', 'WHDLoad', 'The folder of the collection for the Amiga.'),
-        Entry('spcsets_dir', 'SPC sets', 'Music of the Super Nintendo from snesmusic.org, one .rsn per set.'),
-        Entry('rom_temp_dir', 'Folder for copies',
-              'For ROMs that are unpacked and for the ROM cache. Empty: a folder of the system.'),
-    ),
-    'Emulation': (
-        Entry('emulation_start', 'Start mode', 'How MAME is started.', {
-            '0': 'normal', '1': 'watch: shows the output after an error',
-            '2': 'fallback: in a terminal, "Stop" cannot end it'}),
-        Entry('terminal', 'Terminal', 'For the mode "fallback", for example xterm. Not needed on Windows.'),
-        Entry('rom_cache', 'Start from a copy of the ROMs',
-              'Copies ROMs and CHDs first, good for a slow network.'),
-        Entry('batocera_layout', 'Sort the copies as Batocera does',
-              'One folder per system. Off: one folder per set.'),
-        Entry('mame_ini', 'mame.ini', 'Empty: the one MAME would use itself.'),
-        Entry('mame_working_dir', 'MAME works in', 'Relative folders of the mame.ini begin here.'),
-        Entry('chdman_exe', 'chdman', 'Unpacks CHDs. Empty: the one beside MAME or of the PATH.'),
-    ),
-    'Display': (
-        Entry('pref_country', 'Region 1', 'The version that is chosen first when a game has several.'),
-        Entry('pref_country2', 'Region 2', 'When there is no version for region 1.'),
-        Entry('pref_country3', 'Region 3', 'When there is none for the regions 1 and 2.'),
-        Entry('vgm_show_machine_list', 'Show the music sets of a game', 'As versions beside its games.'),
-        Entry('media_cache_mode', 'Copy pictures before they are shown', 'Good for a slow network.', {
-            '0': 'only those in archives', '1': 'all of an archive at once',
-            '3': 'those in archives, and videos', '2': 'always'}),
-        Entry('media_cache_mb', 'Space for copies (MB)', 'The oldest ones are deleted first.'),
-    ),
-}
-_FILES = ('mame_exe', 'terminal', 'mame_ini', 'chdman_exe')
-# what stands in for an empty setting, by the attribute of EmulationPaths
-_STAND_INS = ('mame_exe', 'mame_ini', 'mame_working_dir', 'chdman_exe')
 _KODI = 'These are the settings of Kodi. Change them there, in the add-on "UMSA Core".'
 
 
@@ -160,9 +113,7 @@ class SettingsDialog(QDialog):
         elif values == ('true', 'false'):
             field = shown = QCheckBox(enabled=writable)
         elif values:
-            texts = entry.choices or {
-                value: 'no other' if value == NO_COUNTRY else value for value in values}
-            field = shown = choice_box(texts, values[0])
+            field = shown = choice_box(value_texts(entry), values[0])
             field.setEnabled(writable)
         else:
             field = shown = QLineEdit(readOnly=not writable)
@@ -202,7 +153,7 @@ class SettingsDialog(QDialog):
 
     def _choose(self, name: str) -> None:
         field = self.fields[name]
-        choose = choose_file if name in _FILES else choose_folder
+        choose = choose_file if name in FILES else choose_folder
         path = choose(self, field.text())
         if path:
             field.setText(path)
@@ -212,11 +163,6 @@ class SettingsDialog(QDialog):
         """Mark the paths that do not exist, and show in empty fields what is used instead."""
 
         texts = {name: self._text(name) for name in self.fields if name in path_settings()}
-
-        def look() -> tuple:
-            paths = emulation_paths(replace(self._host.settings(), **texts))
-            stand_ins = {name: getattr(paths, name) for name in _STAND_INS if not texts[name]}
-            return stand_ins, {name for name, text in texts.items() if text and not os.path.exists(text)}
 
         def show(result) -> None:
             stand_ins, missing = result
@@ -229,7 +175,7 @@ class SettingsDialog(QDialog):
         def failed(error) -> None:
             log(f'UMSA window: the paths cannot be checked: {error!r}', level='warning')
 
-        self._jobs.run(look, show, failed)
+        self._jobs.run(lambda: look_for_paths(replace(self._host.settings(), **texts)), show, failed)
 
     # --- values ---------------------------------------------------------------------------
 
@@ -242,11 +188,7 @@ class SettingsDialog(QDialog):
         if not isinstance(field, QLineEdit):
             return field.currentData()
         text = field.text().strip()
-        if name in path_settings():
-            # Windows copies a path with quotes
-            text = text.strip('"')
-            return full_path(text) if text and text != self._stored[name] else text
-        return text
+        return typed_path(text) if name in path_settings() and text != self._stored[name] else text
 
     def _save(self) -> None:
         """Store what was changed; a refused value is told and keeps the dialog open."""
@@ -256,9 +198,7 @@ class SettingsDialog(QDialog):
             if text == before:
                 continue
             try:
-                if name in _FILES and text.endswith('.app'):
-                    text = program_path(Path(text))
-                self._host.change_setting(name, text)
+                text = store_setting(self._host, name, text)
             except Exception as error:  # noqa: BLE001 - whatever it is, the user has to know
                 log(f'UMSA window: the setting {name} was not stored: {error!r}', level='warning')
                 self.show_field(name)

@@ -5,7 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
 from PySide6.QtGui import QColor
 
-from .list_rows import ListRows
+from ..library.list_rows import ListRows
 
 _SET_HEADERS = ('System', 'Title', 'Set', 'List', 'Year', 'Publisher')
 _TITLE_COLUMN = 1

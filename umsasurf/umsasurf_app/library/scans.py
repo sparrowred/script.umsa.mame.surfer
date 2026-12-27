@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from umsa_core.library import ProfileError, open_profile
 from umsa_core.scan.progress import run_scan_with_progress
 
 from .settings import read_settings
 
 DATS, ARTWORK, GB64, EXODOS, ROMS = 'dats', 'artwork', 'gb64', 'exodos', 'roms'
+SCANS = {DATS: 'MAME and support files', ARTWORK: 'Pictures', GB64: 'GameBase64', EXODOS: 'eXoDOS',
+         ROMS: 'ROMs that are there'}
 # the settings with the folders of a scan, one of them is enough
 _SOURCES = {
     DATS: ('mame_exe', 'support_files_dir'),
@@ -16,6 +19,18 @@ _SOURCES = {
     GB64: ('gb64_dir',),
     EXODOS: ('exodos_dir',),
     ROMS: (),
+}
+# the scans that read what a setting names
+_SCANS_OF = {
+    'mame_exe': (DATS, ROMS),
+    'mame_ini': (DATS, ROMS),
+    'support_files_dir': (DATS,),
+    'progettosnaps_dir': (ARTWORK,),
+    'own_artwork_dir': (ARTWORK,),
+    'gb64_dir': (GB64, ROMS),
+    'exodos_dir': (EXODOS, ROMS),
+    'whdload_dir': (ROMS,),
+    'spcsets_dir': (ROMS,),
 }
 
 
@@ -52,6 +67,32 @@ def missing_sources(host, kind: str) -> tuple:
         # also a MAME of the PATH
         return () if host.scans().has_dat_sources(settings.support_files_dir) else names
     return () if not names or any(getattr(settings, name) for name in names) else names
+
+
+def scans_for(host, names) -> list[str]:
+    """Return the scans that read what the changed settings ``names`` name and have something to read.
+
+    The ROM scan is among them only when there was one: without it every set
+    counts as found, and that is not changed unasked.
+
+    Raises:
+        UsageError: The settings cannot be read.
+        sqlite3.Error: A database cannot be read.
+    """
+
+    kinds = [kind for kind in SCANS if any(kind in _SCANS_OF.get(name, ()) for name in names)
+             and not missing_sources(host, kind)]
+    if ROMS in kinds and not _knows_roms(host):
+        kinds.remove(ROMS)
+    return kinds
+
+
+def _knows_roms(host) -> bool:
+    try:
+        with open_profile(host.paths) as profile:
+            return profile.dats.has_rom_scan()
+    except ProfileError:
+        return False
 
 
 def run_scan(host, kind: str, progress, wait, is_cancelled) -> ScanReport:

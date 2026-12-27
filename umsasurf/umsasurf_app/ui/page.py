@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 
 from .lists import Item, ListView
-from .rows import ACCENT, NORMAL, TITLE, Row, text_row, wrap
+from .rows import ACCENT, NORMAL, TITLE, Row, tail, text_row, wrap
 
 _HELP = (
     ('Everywhere', (
@@ -16,6 +16,11 @@ _HELP = (
     ('Player', (
         ('Space', 'start, next title'), ('s', 'stop'), ('1 2 3', 'formats'), ('j', 'very short titles'),
         ('o', 'only favourite titles'), ('l', 'only SIDs and SPCs of a saved filter'))),
+    ('Browse', (
+        ('Enter', 'the list of a folder'), ('right, left', 'open and close a folder'),
+        ('v', 'the sets instead of the games, and back'), ('/', 'only titles with this text'),
+        ('r', 'another order'), ('left, right', 'lists: next letter, year or company'),
+        ('F3', 'only what a saved filter lets pass'))),
     ('Lists', (
         ('arrows, PgUp, PgDn', 'move; left and right: next part of a game'),
         ('Enter', 'open a game, start it, play a track, read a text'), ('a', 'play on from a track'),
@@ -24,10 +29,14 @@ _HELP = (
     ('Game', (
         ('f', 'on an emulator or a set: the game is a favourite, or no longer'),
         ('d', 'the game starts with this emulator from now on'))),
+    ('Emulators', (
+        ('Enter', 'add an emulator or change one'), ('d', 'default of this set'),
+        ('l', 'default of the whole software list or driver'), ('x', 'remove an emulator'))),
     ('Library', (
         ('Enter', 'edit a filter, open a category, switch an entry'), ('c', 'copy a filter'),
         ('a u i', 'entries: select all, none, the others'),
-        ('left, right', 'entries: previous and next group'))),
+        ('left, right', 'entries: previous and next group'),
+        ('Tab', 'in the line of a path: complete it'))),
 )
 
 
@@ -78,6 +87,11 @@ class Page:
 
     def filter_saved(self, name: str, selections: dict) -> None:
         """Called on every page when the saved filter ``name`` has new ``selections``."""
+
+    def state(self) -> dict[str, str]:
+        """Return what the page remembers for the next start (``UiState``)."""
+
+        return {}
 
     def close(self) -> None:
         """Called once, when the page is left or the UI ends."""
@@ -159,11 +173,13 @@ class TextPage(ScrollPage):
 class InputPage(Page):
     """A line to type in; ``done(text)`` gets what Enter takes."""
 
-    def __init__(self, app, title: str, done) -> None:
+    def __init__(self, app, title: str, done, text: str = '') -> None:
+        """``text`` stands in the line at the start."""
+
         super().__init__(app)
         self.title = title
         self._done = done
-        self._text = ''
+        self._text = text
 
     @property
     def typing(self):
@@ -171,7 +187,7 @@ class InputPage(Page):
 
     def rows(self, height, columns):
         return [text_row(f' {self.title}', TITLE), Row(),
-                Row((('  ', NORMAL), (self._text, ACCENT), ('_', ACCENT)))]
+                Row((('  ', NORMAL), (tail(self._text, columns - 3), ACCENT), ('_', ACCENT)))]
 
     def key(self, name):
         if len(name) == 1:
@@ -182,11 +198,14 @@ class InputPage(Page):
             self._text = ''
         elif name == 'enter':
             if self._text.strip():
-                self.app.back()
-                self._done(self._text.strip())
+                self._finish()
         else:
             return False
         return True
+
+    def _finish(self) -> None:
+        self.app.back()
+        self._done(self._text.strip())
 
     def keys(self):
         return (('enter', 'save'), ('esc', 'back'))
@@ -195,27 +214,47 @@ class InputPage(Page):
 class ChoicePage(Page):
     """A question with a list of answers; ``chosen(value)`` gets the one that Enter takes."""
 
-    def __init__(self, app, title, choices, chosen, value=None) -> None:
-        """``choices`` are ``(text, value)``, ``value`` is the selected one."""
+    def __init__(self, app, title, choices, chosen, value=None, refused=None) -> None:
+        """Ask ``title``.
+
+        Args:
+            choices: ``(text, value)`` of every answer.
+            value: The selected one.
+            refused: Called when the page is left without an answer.
+        """
 
         super().__init__(app)
         self.title = title
         self._chosen = chosen
+        self._refused = refused
         self._list = ListView()
         self._list.fill([Item(text_row(f'   {text}'), entry) for text, entry in choices], value)
 
     def rows(self, height, columns):
-        return [text_row(f' {self.title}', TITLE), Row(), *self._list.rows(height - 2)]
+        head = [text_row(f' {line}', TITLE) for line in wrap(self.title, max(columns - 2, 1))]
+        return [*head, Row(), *self._list.rows(max(height - len(head) - 1, 1))][:height]
 
     def key(self, name):
         if name == 'enter':
             self.app.back()
             self._chosen(self._list.value)
             return True
+        if name == 'esc' and self._refused is not None:
+            self.app.back()
+            self._refused()
+            return True
         return self._list.key(name)
 
     def keys(self):
         return (('enter', 'choose'), ('esc', 'back'))
+
+
+def saved_filter(history, name: str | None) -> tuple[str | None, dict | None]:
+    """Return name and selections of the saved filter ``name``, ``(None, None)`` when it is not there."""
+
+    if not name or name not in history.list_filter_names():
+        return None, None
+    return name, history.load_filter_selections(name)
 
 
 def choose_filter(app, name, chosen) -> None:

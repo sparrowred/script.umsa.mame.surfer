@@ -31,14 +31,17 @@ from umsa_core.launch.emulator_choice import (
 from umsa_core.logging import log
 
 from ..errors import UsageError
-from ..library.emulators import ARCHIVES, MODES, change_emulator, program_path, value_name
-from .emulators import EmulatorChoices, default_text, list_name, read_choices
+from ..library.emulator_choices import EmulatorChoices, default_text, list_name, read_choices
+from ..library.emulators import (
+    ARCHIVE_TEXTS,
+    ARCHIVES,
+    MODE_TEXTS,
+    MODES,
+    change_emulator,
+    program_path,
+    value_name,
+)
 from .form_fields import choice_box, choose_file, choose_folder, with_button
-
-_ARCHIVE_TEXTS = {'extract': 'extract them before the start', 'keep': 'hand them over as they are'}
-_MODE_TEXTS = {
-    'normal': 'normal', 'watch': 'watch: shows the output after an error',
-    'fallback': 'fallback: in a terminal, "Stop" cannot end it'}
 
 
 class EmulatorForm(QDialog):
@@ -53,8 +56,8 @@ class EmulatorForm(QDialog):
         self._taken = {name.casefold() for name in taken}
         self.name, self.program, self.folder = (
             QLineEdit(row['name']), QLineEdit(row['exe']), QLineEdit(row['dir']))
-        self.archives = choice_box(_ARCHIVE_TEXTS, value_name(ARCHIVES, row['zip']))
-        self.mode = choice_box(_MODE_TEXTS, value_name(MODES, row['mode']))
+        self.archives = choice_box(ARCHIVE_TEXTS, value_name(ARCHIVES, row['zip']))
+        self.mode = choice_box(MODE_TEXTS, value_name(MODES, row['mode']))
         self.problem = QLabel(wordWrap=True)
         form = QFormLayout()
         form.addRow('Name', self.name)
