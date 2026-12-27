@@ -17,6 +17,9 @@ it uses its own data in the folder "data":
   python3 umsasurf.py --portable search "metal slug"
   python3 umsasurf.py --portable start mslug
 
+The zip "umsasurf-cli-kodi" has no folder "core" and no data of its own: it only
+works with the add-ons of an installed Kodi, and says when they do not fit.
+
 The UI has six pages: the player for random music, the search, all games by
 folders and as a list, favourites, history, and the library with statistics,
 saved filters, updates and settings. A game opens a page of its own with its
@@ -107,8 +110,9 @@ settings. Add the line of your shell:
 Names of games are completed from two letters on, "nes/" shows the games of a
 software list.
 
-There is also a window, with pictures and tiles. As a program for Windows it
-needs no Python; elsewhere it needs the package PySide6-Essentials:
+There is also a window, with pictures and tiles, in the zips "umsasurf" and
+"umsasurf-qt" (README-qt.txt). As a program for Windows it needs no Python;
+elsewhere it needs the package PySide6-Essentials:
 
   python3 -m pip install PySide6-Essentials
   python3 umsasurf_qt.py

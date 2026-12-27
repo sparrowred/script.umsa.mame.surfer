@@ -1,8 +1,13 @@
 UMSA MAME Surfer - the window
 
-Unpack the whole folder and start umsasurf-qt.exe. Windows 10 (64 bit) or
-later; Python is not needed. The program is not signed: Windows may ask once,
-then choose "More info" and "Run anyway".
+The program for Windows: unpack the whole folder and start umsasurf-qt.exe.
+Windows 10 (64 bit) or later; Python is not needed. The program is not signed:
+Windows may ask once, then choose "More info" and "Run anyway".
+
+The zip for Python, for every system, needs Python 3.10 or later and a package:
+
+  python3 -m pip install PySide6-Essentials
+  python3 umsasurf_qt.py
 
 With the UMSA add-ons of an installed Kodi the program shows their games and
 settings and starts games with the MAME set there. The settings of Kodi are only
@@ -67,7 +72,7 @@ The log of the last run is the file umsasurf_qt.log in the folder of the
 temporary files ("data/temp" with own data).
 
 Licences: UMSA MAME Surfer is free software under the GNU GPL, version 3. The
-program also contains Qt and PySide6 of The Qt Company, under the same licence,
-with parts of other authors, further Python and the start of PyInstaller. The
-folder "licences" has all texts, its file Sources.txt says where the source of
-each of them is.
+program for Windows also contains Qt and PySide6 of The Qt Company, under the
+same licence, with parts of other authors, further Python and the start of
+PyInstaller. Its folder "licences" has all texts, the file Sources.txt there
+says where the source of each of them is.
