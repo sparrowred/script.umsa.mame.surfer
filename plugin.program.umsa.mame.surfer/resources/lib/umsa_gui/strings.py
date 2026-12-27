@@ -1,7 +1,7 @@
 """Localized texts of the UMSA frontend.
 
 Every text comes from ``resources/language/*/strings.po``; the constants name
-the string ids (range 32300-32866) and must stay in step with the English
+the string ids (range 32300-32874) and must stay in step with the English
 ``strings.po``. ``tr()`` returns the text in the Kodi language with ``{0}``,
 ``{1}`` filled in. Handlers dispatch on keys (see ``constants``), never on a
 translated text.
@@ -413,6 +413,12 @@ UPDATE_SCAN_ROMS = 32842
 SCAN_TITLE_ROMS = 32843
 FILTER_SCRAPED_ON = 32844
 FILTER_SCRAPED_OFF = 32845
+FILTER_COVERS_ON = 32869
+FILTER_COVERS_OFF = 32870
+FILTER_SNAPS_ON = 32871
+FILTER_SNAPS_OFF = 32872
+FILTER_MUSIC_ON = 32873
+FILTER_MUSIC_OFF = 32874
 STATUS_ROMS = 32846
 STATUS_COL_KIND = 32847
 STATUS_COL_FOUND = 32848

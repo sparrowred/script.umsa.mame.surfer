@@ -268,15 +268,20 @@ def _unpack_with(archive, target, settings, wait, reader, member=None):
             log(f"UMSA music: vfs.rar failed for {what}: {error}", level='warning')
         log(f"UMSA music: vfs.rar gave no tracks of {what}", level='debug')
         empty_folder(target)
+    problems: list = []
     candidates = archiver_candidates(settings.archiver_exe)
     if candidates:
         if member is None:
-            extracted = extract_rsn(archive, target, candidates, wait=wait)
+            extracted = extract_rsn(archive, target, candidates, wait=wait, problems=problems)
         else:
-            extracted = extract_rsn_member(archive, member, target, candidates, wait=wait)
+            extracted = extract_rsn_member(
+                archive, member, target, candidates, wait=wait, problems=problems)
         if extracted:
             return
-    raise LookupError(f"no way to unpack {what}")
+    detail = '; '.join(problems) or 'stopped' if candidates else 'no archive program found'
+    name = os.path.basename(archive)
+    raise LookupError(f"no way to unpack {name if member is None else f'{member!r} of {name}'}, "
+                      f"install unar, unrar or a 7-Zip with RAR ({detail})")
 
 
 def _members_below(folder):

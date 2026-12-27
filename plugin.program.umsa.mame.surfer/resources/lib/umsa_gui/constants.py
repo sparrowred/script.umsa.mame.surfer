@@ -222,11 +222,12 @@ FILTER_OPTION_NONE = 'none'
 FILTER_OPTION_INVERT = 'invert'
 
 # keys of the filter category list entries that are no category (label2):
-# a saved filter is FILTER_ITEM_PREFIX + its name
+# a saved filter is FILTER_ITEM_PREFIX + its name, an on/off switch
+# FILTER_SWITCH_PREFIX + its name in Core
 FILTER_ITEM_PREFIX = 'filter::'
+FILTER_SWITCH_PREFIX = 'switch::'
 FILTER_KEY_NEW = 'action::new_filter'
 FILTER_KEY_MORE = 'action::more_filters'
-FILTER_KEY_SCRAPED = 'action::scraped'
 
 M_MACHINE = 21
 M_SERIES = 3

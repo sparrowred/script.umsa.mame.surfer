@@ -285,7 +285,7 @@ class ArtworkQueries:
         if not art_types:
             return None
 
-        self._gamelist.follow_rom_scan()
+        self._gamelist.follow_scans()
         # An empty filter would produce an invalid "AND" clause.
         filtered = bool(self._gamelist.use_filter and self._gamelist.filter_where)
         for _attempt in range(2):

@@ -68,7 +68,7 @@ PAGES = {
         Entry('spcplay_exe', 'Player for SPCs',
               'gme-pulse, or ffplay or mpv with libgme. Empty: the ffplay or mpv of the PATH.'),
         Entry('archiver_exe', 'Unpacks .rsn',
-              '7z or unrar. Only needed when no program of the system can do it.'),
+              'unar, unrar or a 7z that knows RAR. Empty: what the PATH has of them.'),
     ),
 }
 # the paths of a file, all others are folders

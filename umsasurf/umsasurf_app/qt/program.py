@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 
 from ..home import HomeError, activate, find_home, split_options
 from .frozen import free_child_processes, program_dir
+from .macos import name_menu_bar
 
 EXIT_USAGE = 2
 SELF_TEST = '--self-test'
@@ -31,6 +32,7 @@ def main(argv, script_dir: Path) -> int:
         found something, ``2`` for wrong arguments or a Core that does not fit.
     """
 
+    unnamed = name_menu_bar(_TITLE)
     app = QApplication(['umsasurf'])
     # the name of the folder for the state of the window
     app.setApplicationName('umsasurf')
@@ -47,10 +49,10 @@ def main(argv, script_dir: Path) -> int:
     if rest:
         from .self_test import run_self_test
         return run_self_test(home, Path(rest[1]))
-    return _run_window(app, home)
+    return _run_window(app, home, unnamed)
 
 
-def _run_window(app, home) -> int:
+def _run_window(app, home, unnamed: str = '') -> int:
     # Core can be imported only now
     from umsa_core.logging import log
     from umsa_core_python import CoreLog
@@ -67,6 +69,8 @@ def _run_window(app, home) -> int:
 
         sys.excepthook = hook
         threading.excepthook = lambda args: hook(args.exc_type, args.exc_value, args.exc_traceback)
+        if unnamed:
+            log(f'UMSA window: the menu bar shows the name of Python: {unnamed}', level='info')
         try:
             window = MainWindow(host, home.kind, state_file(home), lambda: lines.warnings)
         except Exception as error:  # noqa: BLE001 - without a console only a message tells it

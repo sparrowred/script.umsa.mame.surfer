@@ -8,6 +8,12 @@ from fnmatch import fnmatchcase
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.filter_session import FilterExistsError, FilterSession, ProtectedFilterError
 from umsa_core.gamelist_filter import apply_filter_option
+from umsa_core.history_repository import (
+    FILTER_COVERS,
+    FILTER_MUSIC,
+    FILTER_SCRAPED,
+    FILTER_SNAPS,
+)
 
 from ..errors import UsageError
 from .find import filter_selections
@@ -19,6 +25,14 @@ CATEGORIES = {LISTS: 'Softwarelists', 'games': 'Game Categories', 'machines': 'M
 CATEGORY_TEXTS = {
     LISTS: 'Software lists', 'games': 'Game categories', 'machines': 'Machine categories',
     'years': 'Years', 'players': 'Players'}
+# what is on or off in a filter: the options of the commands and the switches of Core
+SWITCHES = {'found': FILTER_SCRAPED, 'covers': FILTER_COVERS, 'snaps': FILTER_SNAPS,
+            'music': FILTER_MUSIC}
+SWITCH_TEXTS = {
+    'found': 'only games whose ROMs were found',
+    'covers': 'only games whose cover or flyer was found',
+    'snaps': 'only games whose snapshot or title picture was found',
+    'music': 'only games with music'}
 _MAX_SIMILAR = 10
 
 

@@ -13,10 +13,15 @@ from typing import Any
 
 from .sqlite import require_row_connection, write_savepoint
 
-# On/off entry of a filter instead of a list of ids: only sets whose ROMs the
-# ROM scan found. On is ``SCRAPED_ON``, off an empty list.
+# On/off entries of a filter instead of a list of ids: on is ``SWITCH_ON``, off
+# an empty list. Only sets whose ROMs the ROM scan found, and only games with a
+# cover or flyer, with a snapshot or title picture, with music.
 FILTER_SCRAPED = "Scraped"
-SCRAPED_ON = ("1",)
+FILTER_COVERS = "Covers"
+FILTER_SNAPS = "Snaps"
+FILTER_MUSIC = "Music"
+FILTER_SWITCHES = (FILTER_SCRAPED, FILTER_COVERS, FILTER_SNAPS, FILTER_MUSIC)
+SWITCH_ON = ("1",)
 
 FILTER_CATEGORY_INTERNAL = {
     "Softwarelists": "softwarelists",
@@ -25,6 +30,9 @@ FILTER_CATEGORY_INTERNAL = {
     "Years": "years",
     "Players": "players",
     FILTER_SCRAPED: "scraped",
+    FILTER_COVERS: "covers",
+    FILTER_SNAPS: "snaps",
+    FILTER_MUSIC: "music",
 }
 
 FILTER_CATEGORY_PUBLIC = {
@@ -34,6 +42,9 @@ FILTER_CATEGORY_PUBLIC = {
     "years": "Years",
     "players": "Players",
     "scraped": FILTER_SCRAPED,
+    "covers": FILTER_COVERS,
+    "snaps": FILTER_SNAPS,
+    "music": FILTER_MUSIC,
 }
 
 FILTER_CATEGORY_ORDER = [
@@ -42,7 +53,7 @@ FILTER_CATEGORY_ORDER = [
     "Machine Categories",
     "Years",
     "Players",
-    FILTER_SCRAPED,
+    *FILTER_SWITCHES,
 ]
 
 FILTER_CATEGORY_INTERNAL_ORDER = [
@@ -52,6 +63,9 @@ FILTER_CATEGORY_INTERNAL_ORDER = [
     "years",
     "players",
     "scraped",
+    "covers",
+    "snaps",
+    "music",
 ]
 
 # Reserved internal category holding the "this filter exists" marker row.
@@ -263,7 +277,7 @@ class HistoryRepository:
             "Machine Categories": [],
             "Years": [],
             "Players": [],
-            FILTER_SCRAPED: [],
+            **{switch: [] for switch in FILTER_SWITCHES},
         }
         cursor = self._conn.cursor()
         try:

@@ -137,12 +137,12 @@ class FilterState:
     Attributes:
         session: The Core ``FilterSession``; ``None`` until the library is open.
         act_filter_category: Filter category shown in the filter content lists.
-        scraped_shown: Whether the category list has the "Scraped" entry.
+        switches_shown: The switches the category list has entries for.
     """
 
     session: object = None
     act_filter_category: object = None
-    scraped_shown: bool = False
+    switches_shown: tuple = ()
 
 
 @dataclass

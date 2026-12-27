@@ -26,10 +26,13 @@ from umsa_core.filter_session import FilterSession
 from umsa_core.library import open_profile
 from umsa_core.logging import log
 
+from ..library import scans
 from ..library.filters import (
     CATEGORIES,
     CATEGORY_TEXTS,
     LISTS,
+    SWITCH_TEXTS,
+    SWITCHES,
     choose_entries,
     create_filter,
     delete_filter,
@@ -49,6 +52,11 @@ LISTS_PLACE = 'lists'
 _ID_ROLE = Qt.ItemDataRole.UserRole
 _NAME_COLUMN, _COUNT_COLUMN = 1, 2
 _OPTIONS = {'All': 'all', 'None': 'none', 'Invert': 'invert'}
+_PICTURE_TIP = f'Counts after a scan "{scans.SCANS[scans.ARTWORK]}"'
+_SWITCH_TIPS = {
+    'found': f'Counts after a scan "{scans.SCANS[scans.ROMS]}"',
+    'covers': _PICTURE_TIP, 'snaps': _PICTURE_TIP,
+    'music': f'After a scan "{scans.SCANS[scans.ROMS]}" only music that is there'}
 _CHECKED, _UNCHECKED = Qt.CheckState.Checked, Qt.CheckState.Unchecked
 
 
@@ -183,9 +191,11 @@ class FilterDialog(QDialog):
         for button, slot in ((self.new_button, self._new), (self.copy_button, self._copy),
                              (self.rename_button, self._rename), (self.delete_button, self._delete)):
             button.clicked.connect(lambda _checked=False, slot=slot: slot())
-        self.found = QCheckBox('Only games whose ROMs were found')
-        self.found.setToolTip('Counts after a scan "ROMs that are there"')
-        self.found.toggled.connect(self._mark_found)
+        self.switches = {}
+        for name, text in SWITCH_TEXTS.items():
+            self.switches[name] = box = QCheckBox(text[0].upper() + text[1:])
+            box.setToolTip(_SWITCH_TIPS[name])
+            box.toggled.connect(lambda _checked, name=name: self._switch(name))
         self.games = QLabel()
         self.pages = QTabWidget()
         self.lists = {}
@@ -213,7 +223,10 @@ class FilterDialog(QDialog):
         right = QVBoxLayout()
         right.addWidget(self.games)
         right.addWidget(self.pages)
-        right.addWidget(self.found)
+        switches = QGridLayout()
+        for number, box in enumerate(self.switches.values()):
+            switches.addWidget(box, number // 2, number % 2)
+        right.addLayout(switches)
         both = QHBoxLayout()
         both.addLayout(left, 1)
         both.addLayout(right, 3)
@@ -289,22 +302,23 @@ class FilterDialog(QDialog):
             return
         for page in self.lists.values():
             page.show_filter(session)
-        self.found.blockSignals(True)
-        self.found.setChecked(session.only_scraped)
-        self.found.blockSignals(False)
+        for name, box in self.switches.items():
+            box.blockSignals(True)
+            box.setChecked(session.is_on(SWITCHES[name]))
+            box.blockSignals(False)
         self._edited()
 
     def _enable(self) -> None:
         session = self.session
         protected = session is not None and session.name == DEFAULT_FILTER_NAME
-        for part in (self.pages, self.found, self.copy_button, self.delete_button,
+        for part in (self.pages, *self.switches.values(), self.copy_button, self.delete_button,
                      self.buttons.button(QDialogButtonBox.StandardButton.Save)):
             part.setEnabled(session is not None)
         self.rename_button.setEnabled(session is not None and not protected)
         self.delete_button.setText('Restore …' if protected else 'Delete …')
 
-    def _mark_found(self) -> None:
-        self.session.toggle_scraped()
+    def _switch(self, name: str) -> None:
+        self.session.toggle_switch(SWITCHES[name])
         self._edited()
 
     def _edited(self) -> None:

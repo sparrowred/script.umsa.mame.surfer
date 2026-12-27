@@ -11,6 +11,8 @@ from ..library.filters import (
     CATEGORIES,
     CATEGORY_TEXTS,
     LISTS,
+    SWITCH_TEXTS,
+    SWITCHES,
     choose_entries,
     create_filter,
     delete_filter,
@@ -32,7 +34,8 @@ from .rows import ACCENT, DIM, NORMAL, TITLE, Row, text_row
 from .settings_pages import page_of
 from .work import DATABASE, WORK
 
-_FOUND = 'found'
+_SWITCH_LINES = {'found': 'ROMs', 'covers': 'Covers and flyers', 'snaps': 'Snapshots and titles',
+                 'music': 'Music'}
 # what the entries of a category have in common, for the keys left and right
 _GROUPS = {
     LISTS: lambda title: title[:1].upper(), 'games': lambda title: title.split(' / ')[0],
@@ -204,8 +207,9 @@ class FilterPage(Page):
         for category, text in CATEGORY_TEXTS.items():
             count = _count(self._session, category, filter_entries(self.app.profile.games, category))
             lines.append(Item(text_row(f'    {text}', right=f'{count}  '), category))
-        only = 'only games whose ROMs were found' if self._session.only_scraped else 'all games'
-        lines.append(Item(text_row('    ROMs', right=f'{only}  '), _FOUND))
+        for switch, text in _SWITCH_LINES.items():
+            only = SWITCH_TEXTS[switch] if self._session.is_on(SWITCHES[switch]) else 'all games'
+            lines.append(Item(text_row(f'    {text}', right=f'{only}  '), switch))
         self._list.fill(lines, self._list.value)
 
     def _save(self) -> None:
@@ -225,15 +229,15 @@ class FilterPage(Page):
     def key(self, name):
         if name not in ('enter', ' '):
             return self._list.key(name)
-        if self._list.value == _FOUND:
-            self._session.toggle_scraped()
+        if self._list.value in SWITCHES:
+            self._session.toggle_switch(SWITCHES[self._list.value])
             self.shown()
         else:
             self.app.open(EntriesPage(self.app, self._session, self._list.value))
         return True
 
     def keys(self):
-        return (('enter', 'switch' if self._list.value == _FOUND else 'open'), ('esc', 'back'))
+        return (('enter', 'switch' if self._list.value in SWITCHES else 'open'), ('esc', 'back'))
 
 
 class EntriesPage(Page):

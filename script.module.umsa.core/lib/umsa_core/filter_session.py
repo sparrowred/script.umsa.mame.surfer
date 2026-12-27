@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from .default_filter import DEFAULT_FILTER_NAME
 from .gamelist_filter import apply_filter_option, build_filter_lists
-from .history_repository import FILTER_SCRAPED, SCRAPED_ON
+from .history_repository import SWITCH_ON
 
 if TYPE_CHECKING:
     from .database import DBMod
@@ -66,10 +66,9 @@ class FilterSession:
             set(self.selections.get(key, ())) != set(self._saved.get(key, ()))
             for key in {*self.selections, *self._saved})
 
-    @property
-    def only_scraped(self) -> bool:
-        """Whether only sets pass whose ROMs the ROM scan found."""
-        return bool(self.selections.get(FILTER_SCRAPED))
+    def is_on(self, switch: str) -> bool:
+        """Return whether a switch of ``history_repository.FILTER_SWITCHES`` is on."""
+        return bool(self.selections.get(switch))
 
     def names(self) -> list[str]:
         """Return the names of the saved filters, most recently used first."""
@@ -199,6 +198,10 @@ class FilterSession:
             option, self.selections.get(category, []),
             self._db.games.get_all_dbentries(category))
 
-    def toggle_scraped(self) -> None:
-        """Switch between all sets and only those the ROM scan found."""
-        self.selections[FILTER_SCRAPED] = [] if self.only_scraped else list(SCRAPED_ON)
+    def usable_switches(self) -> tuple[str, ...]:
+        """Return the switches that count now, see ``gamelist_filter.usable_switches``."""
+        return self._db.gamelist.usable_switches()
+
+    def toggle_switch(self, switch: str) -> None:
+        """Turn a switch of ``history_repository.FILTER_SWITCHES`` on or off."""
+        self.selections[switch] = [] if self.is_on(switch) else list(SWITCH_ON)

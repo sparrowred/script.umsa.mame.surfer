@@ -51,7 +51,7 @@ from umsa_core.window_properties import MUSIC_COMMAND_TOGGLE_FAVORITE, VGM_ACTIO
 
 # The programs compare this number with the one they were made for: it changes
 # whenever they need something new of Core or something they use changes.
-INTERFACE = 8
+INTERFACE = 9
 
 # below the temp folder; never Kodi's own media cache, whose files Kodi lists only once
 MEDIA_CACHE_DIR = "umsasurf_media"

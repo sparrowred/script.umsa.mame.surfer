@@ -16,9 +16,17 @@ from array import array
 from dataclasses import dataclass, field
 
 from . import complete_lists
+from .artwork import COVER_FLYER_ART_TYPES, SCREEN_ART_TYPES
 from .dat_repository import DatRepository, found_condition
-from .history_repository import FILTER_SCRAPED
+from .history_repository import (
+    FILTER_COVERS,
+    FILTER_MUSIC,
+    FILTER_SCRAPED,
+    FILTER_SNAPS,
+    FILTER_SWITCHES,
+)
 from .logging import log
+from .music_lists import MUSIC_LISTS
 from .software_search import SoftwareSearch
 
 # Candidate lists kept by Gamelist.get_random_id (filtered + unfiltered,
@@ -118,6 +126,14 @@ _FILTER_COLUMNS = (
 # Condition of a category with no active entry: no set passes.
 NOTHING_PASSES = '0'
 
+# The attached databases whose scans a switch asks.
+_SWITCH_SCHEMAS = {
+    FILTER_SCRAPED: ('dat',),
+    FILTER_COVERS: ('art',),
+    FILTER_SNAPS: ('art',),
+    FILTER_MUSIC: ('dat', 'art'),
+}
+
 
 def _category_condition(cursor, column, table, active_ids):
     """Return ``(sql, params)`` of one category, ``None`` when every entry is active.
@@ -148,8 +164,8 @@ def filter_conditions(connection: sqlite3.Connection, filter_lists: dict | None)
     sets whose entry is active pass, an empty list lets nothing of that
     category pass. A category missing from the dict (or ``None`` for the
     whole filter) is not filtered. No value of ``filter_lists`` becomes
-    statement text. ``FILTER_SCRAPED`` is left to :func:`define_filter`: the
-    music lists use these conditions without dat.db.
+    statement text. The ``FILTER_SWITCHES`` are left to :func:`define_filter`:
+    the music lists use these conditions without dat.db and artwork.db.
     """
 
     filter_lists = filter_lists or {}
@@ -174,21 +190,74 @@ def filter_conditions(connection: sqlite3.Connection, filter_lists: dict | None)
     return conditions, params
 
 
+def usable_switches(connection: sqlite3.Connection) -> tuple[str, ...]:
+    """Return the ``FILTER_SWITCHES`` that count now.
+
+    Without a stored ROM scan or without any artwork the switches that ask for
+    them would hide everything; they are ignored until there is a scan.
+    """
+
+    scanned = {
+        'dat': DatRepository(connection, 'dat').has_rom_scan(),
+        'art': connection.execute("SELECT 1 FROM art.art_set LIMIT 1").fetchone() is not None,
+    }
+    return tuple(switch for switch in FILTER_SWITCHES
+                 if switch == FILTER_MUSIC or all(scanned[name] for name in _SWITCH_SCHEMAS[switch]))
+
+
+def _quoted(names) -> str:
+    return ', '.join(f"'{name}'" for name in names)
+
+
+def _software_with_art(types) -> str:
+    """Return the query for the software with artwork of ``types`` in any of its sets."""
+
+    # the join order is fixed: from the few rows of these types to their sets
+    return ("SELECT owner.softwarelink_id FROM art.art_set AS found "
+            "CROSS JOIN sets AS owner ON owner.id = found.id "
+            f"WHERE found.type IN ({_quoted(types)})")
+
+
+def _switch_condition(switch: str, rom_scan: bool) -> str:
+    """Return the condition of a switch on the columns of ``sets``.
+
+    Pictures and music count for the whole software: a program shows those of
+    another version when the own set has none. Music is a set of the
+    ``MUSIC_LISTS``, one whose file was found after a ``rom_scan``, or a
+    soundtrack in the artwork.
+    """
+
+    if switch == FILTER_SCRAPED:
+        return found_condition("sets.id", "dat")
+    if switch == FILTER_MUSIC:
+        there = f" AND {found_condition('tune.id', 'dat')}" if rom_scan else ''
+        software = ("SELECT tune.softwarelink_id FROM sets AS tune WHERE tune.swllink_id IN "
+                    f"(SELECT id FROM swl WHERE name IN ({_quoted(MUSIC_LISTS)})){there} "
+                    f"UNION ALL {_software_with_art(('soundtrack',))}")
+    else:
+        software = _software_with_art(
+            COVER_FLYER_ART_TYPES if switch == FILTER_COVERS else SCREEN_ART_TYPES)
+    return f"sets.softwarelink_id IN ({software})"
+
+
 def define_filter(connection: sqlite3.Connection, filter_lists: dict | None):
     """Build the filter clauses for ``filter_lists`` and count what passes.
 
     Returns ``(state, display_string)``: ``state`` carries the clauses of
     :func:`filter_conditions` as ``filter_where``/``filter_where_params``
     (``filter_join`` stays empty), ``display_string`` the
-    ``"count (percent%)"`` label. ``FILTER_SCRAPED`` adds the condition for
-    sets with found ROMs once a ROM scan is stored in the attached dat.db.
+    ``"count (percent%)"`` label. Every one of the ``FILTER_SWITCHES`` that is
+    on and usable (:func:`usable_switches`) adds its condition.
     """
 
     filter_where, filter_where_params = filter_conditions(connection, filter_lists)
-    only_found = bool((filter_lists or {}).get(FILTER_SCRAPED)
-                      and DatRepository(connection, "dat").has_rom_scan())
-    if only_found:
-        filter_where.append(found_condition("sets.id", "dat"))
+    switches = [switch for switch in FILTER_SWITCHES if (filter_lists or {}).get(switch)]
+    only_found = False
+    if switches:
+        usable = usable_switches(connection)
+        only_found = FILTER_SCRAPED in switches and FILTER_SCRAPED in usable
+        filter_where.extend(_switch_condition(switch, FILTER_SCRAPED in usable)
+                            for switch in switches if switch in usable)
     cursor = connection.cursor()
     try:
         cursor.execute("SELECT COUNT (software.id) FROM software")
@@ -725,7 +794,7 @@ class Gamelist:
         self.filter_where_params = []
         self.filter_version = 0
         self._only_found = False
-        self._dat_version = None
+        self._scan_versions = {}
         self._search = SoftwareSearch(get_connection)
         self._random_ids_token = None
         self._random_ids_cache = {}
@@ -737,7 +806,7 @@ class Gamelist:
         the last list (``join``/``where``) is left alone.
         """
 
-        self.follow_rom_scan()
+        self.follow_scans()
         if self.use_filter:
             return self._search.search(
                 term, tuple(self.filter_join), tuple(self.filter_where),
@@ -750,23 +819,33 @@ class Gamelist:
     @property
     def only_found(self):
         """Whether the lists show only sets with found ROMs (the filter is on and says so)."""
-        self.follow_rom_scan()
+        self.follow_scans()
         return bool(self.use_filter and self._only_found)
 
-    def follow_rom_scan(self):
-        """Define the filter again when it asks for found ROMs and dat.db changed since.
+    def follow_scans(self):
+        """Define the filter again when a switch asks for a scan and its database changed since.
 
         Every query of this class does so; a caller that reads the
         ``filter_*`` clauses itself calls it first.
         """
 
-        if (self.filter_lists.get(FILTER_SCRAPED)
-                and self._read_dat_version() != self._dat_version):
+        if self._read_scan_versions(self.filter_lists) != self._scan_versions:
             self.define_filter(self.filter_lists)
 
-    def _read_dat_version(self):
-        """Return a number that changes when another connection commits to dat.db."""
-        return self._get_connection().execute("PRAGMA dat.data_version").fetchone()[0]
+    def _read_scan_versions(self, filter_lists):
+        """Return ``{schema: number}`` of the databases the switches in ``filter_lists`` ask.
+
+        A number changes when another connection commits to its database.
+        """
+
+        schemas = {schema for switch, names in _SWITCH_SCHEMAS.items()
+                   if filter_lists.get(switch) for schema in names}
+        return {schema: self._get_connection().execute(
+            f"PRAGMA {schema}.data_version").fetchone()[0] for schema in schemas}
+
+    def usable_switches(self):
+        """Return the ``FILTER_SWITCHES`` that count now, see :func:`usable_switches`."""
+        return usable_switches(self._get_connection())
 
     def set_order(self, order):
         """Set the list ordering for subsequent queries.
@@ -785,8 +864,7 @@ class Gamelist:
         the next call. After an error the previous filter stays active.
         """
 
-        dat_version = (
-            self._read_dat_version() if (filter_lists or {}).get(FILTER_SCRAPED) else None)
+        scan_versions = self._read_scan_versions(filter_lists or {})
         state, display = define_filter(self._get_connection(), filter_lists)
         self.filter_lists = {
             category: list(ids or ()) for category, ids in (filter_lists or {}).items()}
@@ -795,7 +873,7 @@ class Gamelist:
         self.filter_where_params = list(state.filter_where_params)
         self.filter_version += 1
         self._only_found = state.only_found
-        self._dat_version = dat_version
+        self._scan_versions = scan_versions
         self._random_ids_cache = {}
         return display
 
@@ -805,7 +883,7 @@ class Gamelist:
         ``use_filter`` overrides :attr:`use_filter` for this call only.
         """
 
-        self.follow_rom_scan()
+        self.follow_scans()
         state = GamelistFilter(
             join=self.join,
             where=self.where,
@@ -873,7 +951,7 @@ class Gamelist:
     def _active_conditions(self) -> tuple[list, list]:
         """Return ``(conditions, params)`` of the active filter on ``sets``."""
 
-        self.follow_rom_scan()
+        self.follow_scans()
         if not self.use_filter:
             return [], []
         return list(self.filter_where), list(self.filter_where_params)
@@ -881,7 +959,7 @@ class Gamelist:
     def _active_filter(self) -> GamelistFilter:
         """Return the filter without a selector, defined again after a ROM scan."""
 
-        self.follow_rom_scan()
+        self.follow_scans()
         return GamelistFilter(
             use_filter=self.use_filter,
             filter_join=tuple(self.filter_join),
@@ -932,7 +1010,7 @@ class Gamelist:
         sets.
         """
 
-        self.follow_rom_scan()
+        self.follow_scans()
         if self.use_filter and self.filter_where:
             ids = self._random_candidates(True)
             if ids:

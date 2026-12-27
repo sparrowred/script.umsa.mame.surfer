@@ -85,6 +85,9 @@ RIGHT_IMAGELIST = (
 
 # Front covers only (no back covers); a subset of ``RIGHT_IMAGELIST``.
 COVER_ART_TYPES = ('covers', 'projectmess_covers', 'box')
+# What shows a game from outside: MAME has flyers, the software lists have covers.
+COVER_FLYER_ART_TYPES = (*COVER_ART_TYPES, 'flyers')
+SCREEN_ART_TYPES = ('snap', 'titles')
 
 # Excludes the media types and ips.
 IMAGE_ART_TYPES = LEFT_IMAGELIST + RIGHT_IMAGELIST

@@ -13,7 +13,7 @@ from umsa_core.library import open_profile
 from umsa_core.logging import log
 
 from ..library.find import open_game
-from ..library.info import SCREENS, find_pictures
+from ..library.info import SCREENS, find_tile_picture
 
 # memory for the pictures that were shown
 _KEPT_BYTES = 96 * 2**20
@@ -27,7 +27,7 @@ class TilePictures(QObject):
     """Pictures by title, a pair of software and set id; :meth:`want` says which ones to read.
 
     Attributes:
-        kind: The type of the pictures, a key of ``library.info.PICTURES``.
+        kind: The type of the pictures, a key of ``library.info.TILE_PICTURES``.
     """
 
     # another picture can be drawn
@@ -188,7 +188,8 @@ def _read(profile, title: tuple, kind: str, box: QSize, settings, roots: dict, c
     """Return the picture that the details show for ``title``, as large as ``box`` allows."""
 
     game = open_game(profile, *title, settings.vgm_show_machine_list)
-    found = find_pictures(game.actset, [info for machine in game.visible for info in machine]).get(kind)
+    found = find_tile_picture(
+        game.actset, [info for machine in game.visible for info in machine], kind)
     if found is None:
         return None
     art, owner = found

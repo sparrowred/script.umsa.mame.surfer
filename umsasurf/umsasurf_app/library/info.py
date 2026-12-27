@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from umsa_core.artwork import archive_location, resolve_artwork_path
+from umsa_core.artwork import COVER_FLYER_ART_TYPES, archive_location, resolve_artwork_path
 from umsa_core.emulation_status import marker_names
 from umsa_core.game_labels import make_time_nice
 from umsa_core.launch.emulator_choice import SCOPE_SET, SCOPE_SOURCE, SCOPE_SWL, default_emulator
@@ -10,6 +10,10 @@ from umsa_core.launch.emulator_choice import SCOPE_SET, SCOPE_SOURCE, SCOPE_SWL,
 # the kinds of pictures by the type of their artwork rows, the most telling one first
 PICTURES = {'snap': 'Snapshot', 'titles': 'Title', 'covers': 'Cover', 'cabinets': 'Cabinet',
             'flyers': 'Flyer'}
+# the kinds of pictures on the tiles; a set has a flyer or a cover, so these are one
+TILE_PICTURES = {'snap': 'Snapshot', 'titles': 'Title', 'covers': 'Cover / Flyer',
+                 'cabinets': 'Cabinet'}
+_TILE_TYPES = {'covers': COVER_FLYER_ART_TYPES}
 # pictures of a screen: their pixels are not square
 SCREENS = ('snap', 'titles')
 
@@ -53,15 +57,36 @@ def find_pictures(actset, sets) -> dict[str, tuple]:
     have, first those of the same system.
     """
 
-    relatives = sorted((info for info in sets if info['id'] != actset['id']
-                        and info['software_id'] == actset['software_id']),
-                       key=lambda info: info['swl_name'] != actset['swl_name'])
     found: dict = {}
-    for owner in (actset, *relatives):
+    for owner in _owners(actset, sets):
         for art in owner['media']:
             if art['type'] in PICTURES:
                 found.setdefault(art['type'], (art, owner))
     return {kind: found[kind] for kind in PICTURES if kind in found}
+
+
+def find_tile_picture(actset, sets, kind: str) -> tuple | None:
+    """Return ``(artwork row, set it belongs to)`` for the tile of ``actset``, ``None`` without one.
+
+    Args:
+        sets: Lend what ``actset`` does not have, as in :func:`find_pictures`.
+        kind: A key of :data:`TILE_PICTURES`.
+    """
+
+    for owner in _owners(actset, sets):
+        for art_type in _TILE_TYPES.get(kind, (kind,)):
+            for art in owner['media']:
+                if art['type'] == art_type:
+                    return art, owner
+    return None
+
+
+def _owners(actset, sets) -> list:
+    """Return ``actset`` and the other ``sets`` of its software, first those of the same system."""
+
+    return [actset, *sorted((info for info in sets if info['id'] != actset['id']
+                             and info['software_id'] == actset['software_id']),
+                            key=lambda info: info['swl_name'] != actset['swl_name'])]
 
 
 def picture_lines(game, roots) -> list[tuple[str, str]]:

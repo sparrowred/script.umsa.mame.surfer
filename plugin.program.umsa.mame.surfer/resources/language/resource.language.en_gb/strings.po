@@ -1402,7 +1402,7 @@ msgid "SPC music could not be played"
 msgstr ""
 
 msgctxt "#32389"
-msgid "Install Kodi's vfs.rar add-on or set an archive program (7z) in the settings"
+msgid "Install Kodi's vfs.rar add-on or an archive program that knows RAR (unar)"
 msgstr ""
 
 msgctxt "#32707"
@@ -2043,4 +2043,28 @@ msgstr ""
 
 msgctxt "#32868"
 msgid "{0}: error during the run"
+msgstr ""
+
+msgctxt "#32869"
+msgid "Covers/flyers: on"
+msgstr ""
+
+msgctxt "#32870"
+msgid "Covers/flyers: off"
+msgstr ""
+
+msgctxt "#32871"
+msgid "Snaps/titles: on"
+msgstr ""
+
+msgctxt "#32872"
+msgid "Snaps/titles: off"
+msgstr ""
+
+msgctxt "#32873"
+msgid "Music: on"
+msgstr ""
+
+msgctxt "#32874"
+msgid "Music: off"
 msgstr ""

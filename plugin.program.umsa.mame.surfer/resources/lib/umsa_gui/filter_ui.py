@@ -2,8 +2,9 @@
 
 The active filter and the rules of the saved ones are the Core
 ``FilterSession``; this module only drives the dialogs and the skin controls.
-The category list also holds the "Scraped" switch (once a ROM scan is stored)
-and the saved filters: OK loads one, the context key renames or deletes it.
+The category list also holds the switches (only those that can count: some
+need a scan) and the saved filters: OK loads one, the context key renames or
+deletes it.
 """
 
 import sqlite3
@@ -14,6 +15,12 @@ import xbmcgui
 from umsa_core import FILTER_CATEGORIES
 from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.filter_session import FilterExistsError
+from umsa_core.history_repository import (
+    FILTER_COVERS,
+    FILTER_MUSIC,
+    FILTER_SCRAPED,
+    FILTER_SNAPS,
+)
 
 from . import strings as S
 from .constants import (
@@ -28,9 +35,9 @@ from .constants import (
     FILTER_ITEM_PREFIX,
     FILTER_KEY_MORE,
     FILTER_KEY_NEW,
-    FILTER_KEY_SCRAPED,
     FILTER_LABEL,
     FILTER_LABEL2,
+    FILTER_SWITCH_PREFIX,
     LABEL_STATUS,
 )
 from .error_notify import notify_error
@@ -55,6 +62,14 @@ CATEGORY_LABELS = {
     "Years": S.FILTER_CAT_YEARS,
     FILTER_KEY_NEW: S.FILTER_NEW,
     FILTER_KEY_MORE: S.FILTER_MORE,
+}
+
+# texts of the switches: on, off
+SWITCH_LABELS = {
+    FILTER_SCRAPED: (S.FILTER_SCRAPED_ON, S.FILTER_SCRAPED_OFF),
+    FILTER_COVERS: (S.FILTER_COVERS_ON, S.FILTER_COVERS_OFF),
+    FILTER_SNAPS: (S.FILTER_SNAPS_ON, S.FILTER_SNAPS_OFF),
+    FILTER_MUSIC: (S.FILTER_MUSIC_ON, S.FILTER_MUSIC_OFF),
 }
 
 
@@ -83,23 +98,25 @@ def _filter_item(label, key):
     return xbmcgui.ListItem(label, key, offscreen=True)
 
 
-def category_list_items(filter_names=(), scraped=None):
+def category_list_items(filter_names=(), switches=()):
     """Return the entries of the filter category list.
 
     label2 holds the key the handlers dispatch on: the category name as it
     is stored in status.db, ``FILTER_ITEM_PREFIX`` + name for a saved filter
     (the first ``FILTER_LIST_MAX_SAVED`` of ``filter_names``),
     ``FILTER_KEY_NEW`` / ``FILTER_KEY_MORE`` for the two actions,
-    ``FILTER_KEY_SCRAPED`` for the switch, which shows the state ``scraped``
-    (``None``: no entry), and nothing for the separator.
+    ``FILTER_SWITCH_PREFIX`` + name for a switch of ``switches``, pairs of a
+    name and whether it is on, and nothing for the separator.
     """
 
     items = []
     for name in FILTER_CATEGORIES:
         key = name if name in FILTER_CATEGORY_KEYS else ''
-        if not key and scraped is not None:
-            items.append(_filter_item(
-                tr(S.FILTER_SCRAPED_ON if scraped else S.FILTER_SCRAPED_OFF), FILTER_KEY_SCRAPED))
+        if not key:
+            for switch, is_on in switches:
+                label_on, label_off = SWITCH_LABELS[switch]
+                items.append(_filter_item(
+                    tr(label_on if is_on else label_off), FILTER_SWITCH_PREFIX + switch))
         # the separator has no key and shows as it is
         items.append(_filter_item(category_label(key) if key else name, key))
     for name in filter_names[:FILTER_LIST_MAX_SAVED]:
@@ -119,9 +136,9 @@ def refresh_category_list(ctx, select_key=None):
     control = ctx.view.getControl(FILTER_CATEGORY_LIST)
     position = control.getSelectedPosition()
     session = ctx.filters.session
-    ctx.filters.scraped_shown = ctx.services.ggdb.dats.has_rom_scan()
+    ctx.filters.switches_shown = session.usable_switches()
     items = category_list_items(
-        session.names(), session.only_scraped if ctx.filters.scraped_shown else None)
+        session.names(), [(name, session.is_on(name)) for name in ctx.filters.switches_shown])
     control.reset()
     control.addItems(items)
     if select_key is not None:
@@ -132,19 +149,19 @@ def refresh_category_list(ctx, select_key=None):
     control.selectItem(max(0, min(position, len(items) - 1)))
 
 
-def update_scraped_entry(ctx):
-    """Rebuild the category list when the first ROM scan ended since; the selected entry stays."""
+def update_switches(ctx):
+    """Rebuild the category list when a scan made other switches usable; the selected entry stays."""
 
-    if ctx.services.ggdb.dats.has_rom_scan() != ctx.filters.scraped_shown:
+    if ctx.filters.session.usable_switches() != ctx.filters.switches_shown:
         item = ctx.view.getControl(FILTER_CATEGORY_LIST).getSelectedItem()
         refresh_category_list(ctx, item.getLabel2() if item else None)
 
 
-def _toggle_scraped(ctx):
-    """Switch between all sets and only those the ROM scan found."""
+def _toggle_switch(ctx, switch):
+    """Turn the switch ``switch`` of Core on or off."""
 
-    ctx.filters.session.toggle_scraped()
-    refresh_category_list(ctx, FILTER_KEY_SCRAPED)
+    ctx.filters.session.toggle_switch(switch)
+    refresh_category_list(ctx, FILTER_SWITCH_PREFIX + switch)
     update_filter_status(ctx)
 
 
@@ -259,8 +276,8 @@ def filter_category(ctx):
         _new_filter(ctx)
     elif cat == FILTER_KEY_MORE:
         _more_filters(ctx)
-    elif cat == FILTER_KEY_SCRAPED:
-        _toggle_scraped(ctx)
+    elif cat.startswith(FILTER_SWITCH_PREFIX):
+        _toggle_switch(ctx, cat[len(FILTER_SWITCH_PREFIX):])
 
     # or load the content lists of the chosen category and move into them
     elif cat in FILTER_CATEGORY_KEYS:

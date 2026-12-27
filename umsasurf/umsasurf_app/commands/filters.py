@@ -8,6 +8,8 @@ from ..completion import values
 from ..errors import UsageError
 from ..library.filters import (
     CATEGORIES,
+    SWITCH_TEXTS,
+    SWITCHES,
     create_filter,
     delete_filter,
     filter_entries,
@@ -59,8 +61,8 @@ def add_commands(commands) -> None:
         edit.add_argument(option, action='append', default=[], nargs=2,
                           metavar=('CATEGORY', 'ENTRY'), help=text
                           ).completer = values.filter_entry
-    edit.add_argument('--found', choices=('yes', 'no'),
-                      help='only games whose ROMs the ROM scan found')
+    for switch, text in SWITCH_TEXTS.items():
+        edit.add_argument(f'--{switch}', choices=('yes', 'no'), help=text)
     edit.set_defaults(handler=_edit)
 
     rename = actions.add_parser('rename', help='rename a filter')
@@ -109,7 +111,8 @@ def _show(args, home) -> int:
         print(f'{session.name}: {passing_games(session)}')
         for category in CATEGORIES:
             print(f'  {category:9} {_selection(profile.games, session, category)}')
-        print(f"  {'found':9} {'only games with ROMs' if session.only_scraped else 'all games'}")
+        for switch, text in SWITCH_TEXTS.items():
+            print(f"  {switch:9} {text if session.is_on(SWITCHES[switch]) else 'all games'}")
     return 0
 
 
@@ -140,8 +143,11 @@ def _edit(args, home) -> int:
     unknown = next((category for category, _text in pairs if category not in CATEGORIES), None)
     if unknown is not None:
         raise UsageError(f"there is no category {unknown!r}, there are: {', '.join(CATEGORIES)}")
-    if not (args.all or args.none or pairs or args.found):
-        raise UsageError('nothing to change: use --add, --remove, --all, --none or --found')
+    switches = {SWITCHES[name]: getattr(args, name) == 'yes'
+                for name in SWITCHES if getattr(args, name)}
+    if not (args.all or args.none or pairs or switches):
+        options = ', '.join(f'--{name}' for name in ('add', 'remove', 'all', 'none', *SWITCHES))
+        raise UsageError(f'nothing to change, there are: {options}')
     with _open(home) as profile:
         session = open_filter(profile, args.name)
         for option, categories in (('all', args.all), ('none', args.none)):
@@ -153,8 +159,9 @@ def _edit(args, home) -> int:
                     active = session.selections[CATEGORIES[category]]
                     if (entry.entry_id in active) != selected:
                         session.toggle(CATEGORIES[category], entry.entry_id)
-        if args.found and session.only_scraped != (args.found == 'yes'):
-            session.toggle_scraped()
+        for switch, wanted in switches.items():
+            if session.is_on(switch) != wanted:
+                session.toggle_switch(switch)
         saved = session.save(used=False)
         print(f"{session.name}: {passing_games(session)}{'' if saved else ', nothing changed'}")
     return 0

@@ -376,7 +376,7 @@ msgid "SPC music of the software list snes_spcsets (snesmusic.org), one file <se
 msgstr ""
 
 msgctxt "#30239"
-msgid "7z or unrar. Only needed when Kodi's vfs.rar add-on is missing and UMSA finds no working archive program."
+msgid "unar, unrar or a 7z with RAR support. Only needed when Kodi's vfs.rar add-on is missing and UMSA finds no working archive program."
 msgstr ""
 
 msgctxt "#30240"

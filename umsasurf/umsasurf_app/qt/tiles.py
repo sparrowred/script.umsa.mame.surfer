@@ -6,7 +6,7 @@ from PySide6.QtCore import QEvent, QItemSelectionModel, QModelIndex, QPoint, QRe
 from PySide6.QtGui import QActionGroup, QColor, QPainter, QPalette, QRegion
 from PySide6.QtWidgets import QAbstractItemView, QStyle, QStyledItemDelegate, QStyleOptionViewItem
 
-from ..library.info import PICTURES, SCREENS
+from ..library.info import SCREENS, TILE_PICTURES
 from .views import GameKeys
 
 # width of the picture by the name of the size
@@ -16,6 +16,8 @@ _LINES = 2
 # scrolling asks for the pictures when it pauses shortly
 _WANT_PAUSE_MS = 30
 _MISSING_OPACITY = 0.35
+# what earlier versions remembered and what stands for it now
+_FORMER = {'flyers': 'covers'}
 _HEART, _HEART_COLOUR = '\u2665', QColor(214, 40, 57)
 
 
@@ -280,7 +282,7 @@ class TileMenu:
 
     Attributes:
         shown: The entry that shows tiles instead of the tables.
-        pictures: The entries for the kind of picture, by the type of its artwork rows.
+        pictures: The entries for the kind of picture, by the keys of ``TILE_PICTURES``.
         sizes: The entries for the size, by the names of :data:`SIZES`.
     """
 
@@ -291,7 +293,7 @@ class TileMenu:
         self.shown = menu.addAction('Tiles')
         self.shown.setCheckable(True)
         self.shown.setShortcut(key)
-        self.pictures = self._choices(menu.addMenu('Picture on the tiles'), PICTURES)
+        self.pictures = self._choices(menu.addMenu('Picture on the tiles'), TILE_PICTURES)
         self.sizes = self._choices(menu.addMenu('Size of the tiles'),
                                    {size: size.capitalize() for size in SIZES})
         self.pictures['snap'].setChecked(True)
@@ -309,8 +311,9 @@ class TileMenu:
         """Choose what the ``WindowState`` ``state`` says, as far as it is still there."""
 
         for actions, name in ((self.pictures, 'tiles/picture'), (self.sizes, 'tiles/size')):
-            if state.text(name) in actions:
-                actions[state.text(name)].setChecked(True)
+            chosen = _FORMER.get(state.text(name), state.text(name))
+            if chosen in actions:
+                actions[chosen].setChecked(True)
         self._show_pictures()
         self.shown.setChecked(state.text('tiles/shown') == 'yes')
 
