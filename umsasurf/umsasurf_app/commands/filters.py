@@ -15,11 +15,11 @@ from ..library.filters import (
     open_filter,
     passing_games,
     rename_filter,
+    reset_filter,
     split_entries,
 )
 from ..library.settings import read_settings
 from ..terminal.confirm import add_yes_option, confirm
-from ..terminal.output import say
 
 
 def add_commands(commands) -> None:
@@ -182,11 +182,7 @@ def _reset(args, home) -> int:
     with _open(home) as profile:
         if not confirm(f'Restore the filter {DEFAULT_FILTER_NAME!r}? Its changes are lost.', args.yes):
             return 1
-        try:
-            profile.reset_default_filter()
-        except (OSError, ValueError) as error:
-            say(f'the filter cannot be restored: {error}')
-            return 1
+        reset_filter(profile)
         session = open_filter(profile, DEFAULT_FILTER_NAME)
         print(f'{session.name}: {passing_games(session)}')
     return 0

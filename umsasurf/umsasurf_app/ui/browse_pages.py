@@ -8,7 +8,7 @@ from ..library.list_rows import ORDERS, PLAY_ORDERS
 from .catalogue import Catalogue
 from .game_page import GamePage
 from .lists import Item, ListView, LongList
-from .page import Page, choose_filter
+from .page import Page, TextLine, choose_filter
 from .rows import (
     ACCENT,
     DIM,
@@ -19,7 +19,6 @@ from .rows import (
     Row,
     column,
     scanner,
-    tail,
     text_row,
 )
 
@@ -154,9 +153,9 @@ class BrowsePage(Page):
     def keys(self):
         return (('enter', 'list'), ('right left', 'open, close'), ('F3', 'filter'))
 
-    def filter_saved(self, name, selections):
+    def filter_changed(self, name, now, selections):
         if name == self.catalogue.filter_name:
-            self.catalogue.set_filter(name, selections)
+            self.catalogue.set_filter(now, selections)
 
     def state(self):
         return {'browse_filter': self.catalogue.filter_name or '', 'browse_list': '',
@@ -177,8 +176,7 @@ class TitlesPage(Page):
         # the played games come in an order of their own
         self._ordered = getattr(catalogue.folder(path), 'ordered', False)
         self._order = 'last' if self._ordered else order if order in ORDERS else 'title'
-        self._text = ''
-        self._typing = False
+        self._text = TextLine()
         self._list = LongList()
         # software and set that stay selected, and what the list was made of
         self._kept: tuple[int | None, int | None] = (None, None)
@@ -190,7 +188,7 @@ class TitlesPage(Page):
 
     @property
     def typing(self):
-        return self._typing
+        return self._text.typing
 
     @property
     def animated(self):
@@ -204,16 +202,16 @@ class TitlesPage(Page):
     def tick(self):
         """Bring the list up to date once before it is drawn, however many letters were typed."""
 
-        wanted = (self._catalogue.version, self._view, self._text, self._order)
+        wanted = (self._catalogue.version, self._view, self._text.text, self._order)
         if self._rows is None or wanted == self._made:
             return
         rows, before = self._rows, self._made
         rows.limit(self._catalogue.passing, self._catalogue.folder(self._path))
-        rows.contain(self._text)
+        rows.contain(self._text.text)
         rows.order(self._order)
         self._made = wanted
         # a new text starts at the first title, else the selected one stays
-        same = before and before[2] == self._text
+        same = before and before[2] == self._text.text
         self._list.fill(len(rows.shown), self._position() if same else None)
         self._keep()
 
@@ -223,7 +221,7 @@ class TitlesPage(Page):
         row = self._selected()
         if row is None:
             return
-        software_id, set_id = self._ids(row)
+        software_id, set_id = self._rows.ids(row)
         if self._view == SOFTWARE and software_id == self._kept[0]:
             # the way back to the sets leads to the same one
             set_id = self._kept[1]
@@ -247,11 +245,6 @@ class TitlesPage(Page):
             return None
         return rows.shown[self._list.position]
 
-    def _ids(self, row) -> tuple:
-        """Return software and set id, ``None`` for the usual set."""
-
-        return (row.software_id, row.id) if self._view == SETS else (row['id'], None)
-
     # -- drawing ----------------------------------------------------------
 
     def rows(self, height, columns):
@@ -267,15 +260,8 @@ class TitlesPage(Page):
                  (f"by {_ORDER_TEXTS.get(self._order, self._order)}  ", ACCENT),
                  (f"{count:,} {name}{'' if count == 1 else 's'}  ", DIM))
         line = self._set_row if self._view == SETS else self._software_row
-        return [Row(((f'  {path}', TITLE),), right), self._text_row(columns),
+        return [Row(((f'  {path}', TITLE),), right), self._text.row(columns),
                 *self._list.rows(height - 2, lambda index: line(rows, rows.shown[index], columns))][:height]
-
-    def _text_row(self, columns) -> Row:
-        if not (self._typing or self._text):
-            return Row()
-        shown = tail(self._text, columns - len('  Text: _'))
-        return Row((('  Text: ', TITLE), (shown, ACCENT if self._typing else NORMAL),
-                    ('_' if self._typing else '', ACCENT)))
 
     def _software_row(self, rows, row, columns) -> Row:
         right = _cell(row['year'], _YEAR_COLUMNS)
@@ -310,12 +296,12 @@ class TitlesPage(Page):
     # -- keys -------------------------------------------------------------
 
     def key(self, name):
-        if self._typing:
-            return self._typed(name)
+        if self._text.typing:
+            return self._text.key(name)
         # keys may come faster than the drawing
         self.tick()
         if name == '/':
-            self._typing = True
+            self._text.typing = True
         elif name == 'v':
             self._change_view()
         elif name == 'r':
@@ -325,7 +311,7 @@ class TitlesPage(Page):
             choose_filter(self.app, self._catalogue.filter_name, self._catalogue.set_filter)
         elif name == 'enter':
             if (row := self._selected()) is not None:
-                self.app.open(GamePage(self.app, *self._ids(row)))
+                self.app.open(GamePage(self.app, *self._rows.ids(row)))
         elif self._list.key(name, self._group):
             self._keep()
         else:
@@ -352,23 +338,8 @@ class TitlesPage(Page):
         text = rows.cell(row, rows.order_column(self._order))
         return text[:1].casefold() if self._order == 'title' else text
 
-    def _typed(self, name) -> bool:
-        if len(name) == 1:
-            self._text += name
-        elif name == 'backspace':
-            self._text = self._text[:-1]
-        elif name == 'clear':
-            self._text = ''
-        elif name == 'esc':
-            self._text, self._typing = '', False
-        elif name in ('enter', 'down', 'pagedown'):
-            self._typing = False
-        else:
-            return False
-        return True
-
     def keys(self):
-        if self._typing:
+        if self._text.typing:
             return (('enter', 'list'), ('esc', 'no text'))
         return (('enter', 'open'), ('/', 'text'), ('v', SOFTWARE if self._view == SETS else SETS),
                 ('r', 'order'), ('esc', 'back'))

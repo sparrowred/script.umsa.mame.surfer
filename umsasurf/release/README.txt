@@ -26,17 +26,33 @@ there" looks for your files; after it, sets without ROMs are grey.
   Shift+Enter          choose the emulator, for once or for ever, or add one
   Ctrl+D               make the chosen version the favourite, or take that away
   Ctrl+1, Ctrl+2       the tabs "Software" and "Sets"
+  Ctrl+T               tiles with pictures instead of the list, and back
   Ctrl+Enter           from a set to its title in the software list
+  Ctrl+Shift+F         edit the filters
+  Ctrl+N               random music, the next title; Ctrl+Shift+N ends it
   F6, Shift+F6         to the next part of the window, back
   F1                   all keys
 
-  List on the left     a filter saved in Kodi or with "umsasurf filters"
+  List on the left     the saved filters, those of Kodi too; "..." beside it
+                       changes them, makes new ones, renames and deletes them
   Folders on the left  show only the games of a system, genre, year ...
   Tab "Sets"           every single version, clones below their parent;
                        "Also on" names other systems
   Table below          the versions of the game on every system
+  Tab "Music"          the tracks of the game, a double click plays one
   Right click on the   choose the columns; drag them to another place
   names of columns
+
+Tiles: the menu "View" has the kind of picture (snapshot, title, cover, cabinet,
+flyer) and three sizes. They have the filter, the folder and the order of the
+list; games without a picture stay there with their title, year and system.
+
+Music: the player below the folders plays random music, the menu "Music"
+chooses the formats, a filter or only favourites. It waits while a game runs.
+VGM is played by MAME and needs the ROMs of its list "vgmplay". SID needs the
+program sidplayfp and the collection GameBase64, SPC the program ffplay or mpv;
+these are not part of this program. "Options" > "Settings" has a page for them,
+and the player says what is missing.
 
 The window opens as it was left. With own data this is kept in
 "data/umsasurf_qt.ini", with the data of Kodi in your user folder.
@@ -50,7 +66,8 @@ CHDs are not loaded.
 The log of the last run is the file umsasurf_qt.log in the folder of the
 temporary files ("data/temp" with own data).
 
-Licences: UMSA MAME Surfer is free software under the GNU GPL, version 3
-(licences/GPL-3.0.txt). It contains Python (licences/Python.txt) and, also under
-the GNU GPL version 3, Qt and PySide6 of The Qt Company:
-https://doc.qt.io/qt-6/licensing.html, source https://download.qt.io.
+Licences: UMSA MAME Surfer is free software under the GNU GPL, version 3. The
+program also contains Qt and PySide6 of The Qt Company, under the same licence,
+with parts of other authors, further Python and the start of PyInstaller. The
+folder "licences" has all texts, its file Sources.txt says where the source of
+each of them is.

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QByteArray, Qt, Signal
-from PySide6.QtGui import QKeySequence
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QHeaderView,
@@ -18,8 +17,35 @@ _ROW_HEIGHT = 22
 _NODE_ROLE = Qt.ItemDataRole.UserRole
 
 
-class ListView(QTableView):
-    """A table of whole rows; letters typed in it go to the search.
+class GameKeys:
+    """What the views of the games do with keys, beside a view class of Qt with a signal ``typed``.
+
+    Letters go to the search.
+    """
+
+    def keyPressEvent(self, event) -> None:
+        enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+        if enter and event.modifiers() & (
+                Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
+            # belongs to the menu, also while its entry is disabled
+            event.ignore()
+        else:
+            super().keyPressEvent(event)
+
+    def keyboardSearch(self, text) -> None:
+        self.typed.emit(text)
+
+    def choose(self, row: int | None) -> None:
+        """Make ``row`` the current one and show it."""
+
+        if row is not None:
+            index = self.model().index(row, 0)
+            self.setCurrentIndex(index)
+            self.scrollTo(index)
+
+
+class ListView(GameKeys, QTableView):
+    """A table of whole rows.
 
     A right click on the header chooses the columns, they can be moved with the mouse.
     """
@@ -56,26 +82,6 @@ class ListView(QTableView):
             self.setSortingEnabled(True)
             self.unsort()
         self._first_columns = header.saveState()
-
-    def keyPressEvent(self, event) -> None:
-        enter = event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
-        if enter and event.modifiers() & (
-                Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
-            # belongs to the menu, also while its entry is disabled
-            event.ignore()
-        else:
-            super().keyPressEvent(event)
-
-    def keyboardSearch(self, text) -> None:
-        self.typed.emit(text)
-
-    def choose(self, row: int | None) -> None:
-        """Make ``row`` the current one and show it."""
-
-        if row is not None:
-            index = self.model().index(row, 0)
-            self.setCurrentIndex(index)
-            self.scrollTo(index)
 
     # --- columns --------------------------------------------------------------------------
 
@@ -129,18 +135,17 @@ class ListView(QTableView):
 
 
 class SearchField(QLineEdit):
-    """The search; Enter and the key down lead to the list."""
+    """A text that narrows a list; Enter and the key down lead to the list."""
 
     left = Signal()
 
-    def __init__(self) -> None:
-        key = QKeySequence(QKeySequence.StandardKey.Find).toString(
-            QKeySequence.SequenceFormat.NativeText)
-        super().__init__(placeholderText=f'Search ({key})', clearButtonEnabled=True)
-        self.returnPressed.connect(self.left)
+    def __init__(self, hint: str) -> None:
+        """Show ``hint`` in the empty field."""
+        super().__init__(placeholderText=hint, clearButtonEnabled=True)
 
     def keyPressEvent(self, event) -> None:
-        if event.key() == Qt.Key.Key_Down:
+        # Enter would also press the button of a dialog
+        if event.key() in (Qt.Key.Key_Down, Qt.Key.Key_Return, Qt.Key.Key_Enter):
             self.left.emit()
         else:
             super().keyPressEvent(event)

@@ -17,16 +17,17 @@ from ..errors import UsageError
 from ..library.find import open_game
 from ..library.scans import scans_for
 from ..library.settings import read_settings
+from ..music.jukebox import Jukebox
+from ..music.now_playing import minutes
 from ..terminal.interrupt import END_SIGNALS, Interrupt
 from ..terminal.output import say
 from .background import Background
 from .browse_pages import BrowsePage
 from .first_run import prepare_data
-from .jukebox import Jukebox
 from .library_page import LibraryPage
 from .list_pages import FavouritesPage, HistoryPage, SearchPage
 from .page import ChoicePage, HelpPage, Page, saved_filter
-from .player_page import PlayerPage, minutes
+from .player_page import PlayerPage
 from .rows import ACCENT, DIM, HEAD, HEART, HEART_MARK, NORMAL, NOTE_MARK, TITLE, WARNING, Row, text_row
 from .screen import check_terminal, open_screen
 from .settings_pages import SettingsPage
@@ -102,15 +103,14 @@ class App:
             self.message(f'not saved: {error}')
             return None
 
-    def filter_saved(self, name, selections) -> None:
-        """Take new ``selections`` of the saved filter ``name`` over wherever it is used."""
+    def filter_changed(self, name, now, selections) -> None:
+        """Take a changed filter over wherever it is used, see ``Page.filter_changed``."""
 
-        selections = {category: list(ids) for category, ids in selections.items()}
         if self.jukebox.filter_name == name:
-            self.jukebox.set_filter(name, selections)
+            self.jukebox.set_filter(now, selections)
         for pages in self._pages:
             for page in pages:
-                page.filter_saved(name, selections)
+                page.filter_changed(name, now, selections)
 
     def open(self, page) -> None:
         """Show ``page`` above the one that is shown."""
@@ -378,7 +378,8 @@ def _run_pages(host, state, jukebox, live_search, told, is_new, run) -> tuple[tu
     """
 
     settings = read_settings(host)
-    with open_profile(host.paths, settings.region_preferences, write_status=True) as profile, \
+    with open_profile(host.paths, settings.region_preferences, write_status=True,
+                      nonmame=settings.nonmame) as profile, \
             MusicPlayer(host, jukebox.publish, jukebox.notice) as player:
         if jukebox.filter_name is not None:
             # the numbers in it may be others after an update

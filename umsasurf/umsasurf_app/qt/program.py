@@ -68,7 +68,7 @@ def _run_window(app, home) -> int:
         sys.excepthook = hook
         threading.excepthook = lambda args: hook(args.exc_type, args.exc_value, args.exc_traceback)
         try:
-            window = MainWindow(host, home.kind, state_file(home))
+            window = MainWindow(host, home.kind, state_file(home), lambda: lines.warnings)
         except Exception as error:  # noqa: BLE001 - without a console only a message tells it
             log(f'UMSA window: the start failed: {traceback.format_exc()}', level='error')
             QMessageBox.critical(None, _TITLE, f'The window cannot open: {error}')
@@ -80,9 +80,14 @@ def _run_window(app, home) -> int:
 
 
 class _LogFile:
-    """The log of one run; a folder that cannot be written gives none."""
+    """The log of one run; a folder that cannot be written gives none.
+
+    Attributes:
+        warnings: The first line of every warning and error.
+    """
 
     def __init__(self, path: Path) -> None:
+        self.warnings: list[str] = []
         self._path = path
         self._stream = None
 
@@ -102,5 +107,8 @@ class _LogFile:
     def write(self, line: str) -> None:
         """Write a line of ``CoreLog``, without the details."""
 
+        level, _colon, text = line.partition(': ')
+        if level in ('warning', 'error'):
+            self.warnings.append(text.partition('\n')[0])
         if self._stream is not None and not line.startswith('debug'):
             self._stream.write(line + '\n')

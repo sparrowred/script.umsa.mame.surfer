@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt
+from PySide6.QtCore import QAbstractTableModel, QModelIndex, Qt, Signal
 from PySide6.QtGui import QColor
 
 from ..library.list_rows import ListRows
@@ -17,6 +17,9 @@ _NO_PARENT = QModelIndex()
 
 class ListModel(QAbstractTableModel):
     """The rows of a ``ListRows``."""
+
+    # after ``modelReset``, on which every view forgets the chosen row
+    changed = Signal()
 
     def __init__(self, rows: ListRows, parent=None) -> None:
         super().__init__(parent)
@@ -56,6 +59,7 @@ class ListModel(QAbstractTableModel):
         self.beginResetModel()
         self.rows = rows
         self.endResetModel()
+        self.changed.emit()
 
     def change(self, action) -> None:
         """Run ``action(rows)``, which changes what is shown."""
@@ -63,6 +67,7 @@ class ListModel(QAbstractTableModel):
         self.beginResetModel()
         action(self.rows)
         self.endResetModel()
+        self.changed.emit()
 
 
 class SetModel(QAbstractTableModel):

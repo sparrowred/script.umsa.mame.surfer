@@ -40,6 +40,15 @@ Parts of the code have been developed with assistance from large language models
 - Screensaver video mode: Press Right to skip to the next video.
 - Standard controller configurations are supported.
 
+### Without Kodi
+
+The folder `umsasurf` holds two clients that work with the data of an installed Kodi or without Kodi, with their own data:
+
+- A Qt window with the software lists, filters, pictures as tiles, music, settings and updates.
+`python3 umsasurf_qt.py`, see [its instructions](umsasurf/release/README.txt).
+- A client for the terminal, with a text interface and commands for scripts.
+`python3 umsasurf.py`, see [its instructions](umsasurf/README.txt).
+
 ### Screenshots
 
 ![screenshot1](plugin.program.umsa.mame.surfer/resources/screenshot1.png)

@@ -17,12 +17,14 @@ it uses its own data in the folder "data":
   python3 umsasurf.py --portable search "metal slug"
   python3 umsasurf.py --portable start mslug
 
-The UI plays random music, searches while you type, shows favourites and
-history, starts games, plays the tracks of a game and shows its texts. The page
-"Library" has the statistics and edits the saved filters. ? shows the keys, the
-first ones: space plays, Tab goes to the next page, / searches, q ends. It
-needs a window of 40 x 10 characters, better 80 x 24. --no-live-search turns
-the search while typing off (F2 does it in the UI), then only Enter searches.
+The UI has six pages: the player for random music, the search, all games by
+folders and as a list, favourites, history, and the library with statistics,
+saved filters, updates and settings. A game opens a page of its own with its
+versions, texts and tracks; it starts there, with another emulator if you like.
+? shows the keys, the first ones: space plays, Tab goes to the next page,
+/ searches, q ends. It needs a window of 40 x 10 characters, better 80 x 24.
+--no-live-search turns the search while typing off (F2 does it in the UI), then
+only Enter searches.
 
 The Python for Windows needs one more package for the UI, the commands do not:
 
@@ -62,7 +64,8 @@ About a game and the whole library:
   python3 umsasurf.py history --order time_played
   python3 umsasurf.py stats
 
-Saved filters. A * stands for any text:
+Saved filters. A * stands for any text. In the UI: page "Library", Enter edits a
+filter, c copies, r renames and x deletes it; / finds entries in the long lists:
 
   python3 umsasurf.py filters create shmups
   python3 umsasurf.py filters edit shmups --none years --add years "198*"
@@ -103,3 +106,12 @@ settings. Add the line of your shell:
 
 Names of games are completed from two letters on, "nes/" shows the games of a
 software list.
+
+There is also a window, with pictures and tiles. As a program for Windows it
+needs no Python; elsewhere it needs the package PySide6-Essentials:
+
+  python3 -m pip install PySide6-Essentials
+  python3 umsasurf_qt.py
+
+umsasurf is free software under the GNU GPL, version 3, see LICENSE.txt. The
+source: https://github.com/sparrowred/script.umsa.mame.surfer

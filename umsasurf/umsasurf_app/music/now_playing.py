@@ -52,6 +52,11 @@ class TitleInfo:
     level: str = ''
 
 
+def minutes(seconds: int) -> str:
+    """Return ``seconds`` as ``mm:ss``."""
+    return '{:02d}:{:02d}'.format(*divmod(seconds, 60))
+
+
 def read_info(info: str) -> TitleInfo:
     """Take the info line apart."""
 

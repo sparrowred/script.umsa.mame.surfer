@@ -303,9 +303,9 @@ class SearchPage(Page):
             self._worker.cancel()
         self._list.fill([])
 
-    def filter_saved(self, name, selections):
+    def filter_changed(self, name, now, selections):
         if name == self._filter_name:
-            self._set_filter(name, selections)
+            self._set_filter(now, selections)
 
     def _set_filter(self, name, selections) -> None:
         self._filter_name, self._selections = name, selections

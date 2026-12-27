@@ -40,6 +40,13 @@ class Track:
     in_set: int
 
 
+def game_music(game) -> list:
+    """Return the ``MusicSet`` of every music set of ``game`` (``library.find.Game``), without reading files."""
+
+    return music_sets(listed_sets(game.machines, VGMPLAY_LIST),
+                      listed_sets(game.machines, SPCSETS_LIST), game.machines, True, True)
+
+
 class GameTracks:
     """The music sets of a game that could be read.
 
@@ -53,9 +60,7 @@ class GameTracks:
         """Read the sets of ``game`` (``library.find.Game``) with ``player`` (``MusicPlayer``)."""
 
         kinds = player.available_kinds()
-        vgms = listed_sets(game.machines, VGMPLAY_LIST)
-        spcs = listed_sets(game.machines, SPCSETS_LIST)
-        found = music_sets(vgms, spcs, game.machines, True, True)
+        found = game_music(game)
         self.loaded: list[LoadedSet] = []
         self.failed: list[tuple[str, str]] = []
         self.missing = [kind for kind in (KIND_VGM, KIND_SPC, KIND_SID)

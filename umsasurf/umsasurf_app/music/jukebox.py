@@ -1,4 +1,4 @@
-"""The music of the UI: what plays, what is picked next and the commands of the keys."""
+"""The music of a user interface: what plays, what is picked next and the commands."""
 
 from __future__ import annotations
 
@@ -24,8 +24,8 @@ from umsa_core.window_properties import (
     VGM_ACTION_VOLUME_UP,
 )
 
-from ..music.now_playing import FAILURES, NOTICES, ONLY_VGM_VOLUME, TitleInfo, read_info
-from ..music.tracks import why_not
+from .now_playing import FAILURES, NOTICES, ONLY_VGM_VOLUME, TitleInfo, read_info
+from .tracks import why_not
 
 # what a notice says about the title that plays; the next state of Core comes later
 _FAVOURITE_NOTICES = {
@@ -104,13 +104,18 @@ class Jukebox:
 
         # the last player may have reported its end
         self._events = queue.Queue()
-        before, self._player = self.available, player
-        self.available = player.available_kinds()
-        self.kinds = {kind: kind in self.available and (self.kinds[kind] or kind not in before)
-                      for kind in KINDS}
+        self._player = player
+        self.find_formats()
         if self._go_on:
             self._go_on = False
             self.next()
+
+    def find_formats(self) -> None:
+        """Look which formats can play now; one that is new is picked."""
+
+        before, self.available = self.available, self._player.available_kinds()
+        self.kinds = {kind: kind in self.available and (self.kinds[kind] or kind not in before)
+                      for kind in KINDS}
 
     def disconnect(self) -> None:
         """Forget what plays: its player ends."""

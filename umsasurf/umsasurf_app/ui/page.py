@@ -33,8 +33,10 @@ _HELP = (
         ('Enter', 'add an emulator or change one'), ('d', 'default of this set'),
         ('l', 'default of the whole software list or driver'), ('x', 'remove an emulator'))),
     ('Library', (
-        ('Enter', 'edit a filter, open a category, switch an entry'), ('c', 'copy a filter'),
-        ('a u i', 'entries: select all, none, the others'),
+        ('Enter', 'edit a filter, open a category, switch an entry'),
+        ('c r x', 'copy, rename, delete a filter; "default" is reset, not deleted'),
+        ('/', 'only entries with this text'),
+        ('a u i', 'entries: select all, none, the others, of those that are shown'),
         ('left, right', 'entries: previous and next group'),
         ('Tab', 'in the line of a path: complete it'))),
 )
@@ -85,8 +87,13 @@ class Page:
 
         return ()
 
-    def filter_saved(self, name: str, selections: dict) -> None:
-        """Called on every page when the saved filter ``name`` has new ``selections``."""
+    def filter_changed(self, name: str, now: str | None, selections: dict | None) -> None:
+        """Called on every page when a saved filter was changed.
+
+        Args:
+            now: Its name from now on, ``None`` after it was deleted.
+            selections: What it selects from now on, ``None`` after it was deleted.
+        """
 
     def state(self) -> dict[str, str]:
         """Return what the page remembers for the next start (``UiState``)."""
@@ -209,6 +216,40 @@ class InputPage(Page):
 
     def keys(self):
         return (('enter', 'save'), ('esc', 'back'))
+
+
+class TextLine:
+    """The text that narrows a list; the page starts it with the key ``/``."""
+
+    def __init__(self) -> None:
+        self.text = ''
+        self.typing = False
+
+    def row(self, columns: int) -> Row:
+        """Return the line above the list, an empty one without a text."""
+
+        if not (self.typing or self.text):
+            return Row()
+        return Row((('  Text: ', TITLE),
+                    (tail(self.text, columns - len('  Text: _')), ACCENT if self.typing else NORMAL),
+                    ('_' if self.typing else '', ACCENT)))
+
+    def key(self, name: str) -> bool:
+        """Take a key while a text is typed; return whether it means something here."""
+
+        if len(name) == 1:
+            self.text += name
+        elif name == 'backspace':
+            self.text = self.text[:-1]
+        elif name == 'clear':
+            self.text = ''
+        elif name == 'esc':
+            self.text, self.typing = '', False
+        elif name in ('enter', 'down', 'pagedown'):
+            self.typing = False
+        else:
+            return False
+        return True
 
 
 class ChoicePage(Page):

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import time
 
-from .jukebox import KINDS
+from ..music.jukebox import KINDS
+from ..music.now_playing import minutes
 from .page import Page, choose_filter
 from .rows import (
     ACCENT,
@@ -29,10 +30,6 @@ _LOGO = (
 )
 _BORDER = 4
 SCANNER_STEPS = 24
-
-
-def minutes(seconds) -> str:
-    return '{:02d}:{:02d}'.format(*divmod(seconds, 60))
 
 
 class PlayerPage(Page):

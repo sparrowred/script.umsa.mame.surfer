@@ -1,4 +1,4 @@
-"""The right side of the window: pictures and texts of a set."""
+"""The right side of the window: pictures and texts of a set, the music of its game."""
 
 from __future__ import annotations
 
@@ -9,10 +9,8 @@ from umsa_core.artwork import display_ratio, local_media_path
 from umsa_core.dat_parser import split_text_lines
 from umsa_core.logging import log
 
-from ..library.info import PICTURES, find_pictures
-
-# pictures of a screen: their pixels are not square
-_SCREENS = ('snap', 'titles')
+from ..library.info import PICTURES, SCREENS, find_pictures
+from ..music.tracks import game_music
 
 
 class PictureLabel(QLabel):
@@ -47,15 +45,20 @@ class PictureLabel(QLabel):
 
 
 class DetailsPane(QTabWidget):
-    """One tab per kind of picture that exists and one with the texts."""
+    """One tab per kind of picture that exists, one with the texts and one with the music.
 
-    def __init__(self, jobs, roots: dict, cache) -> None:
+    Attributes:
+        tracks: The ``TrackList`` of the last tab.
+    """
+
+    def __init__(self, jobs, roots: dict, cache, tracks) -> None:
         """Build the empty tabs.
 
         Args:
             jobs: ``JobThread`` that reads the pictures.
             roots: ``SharedSettings.artwork_roots``.
             cache: ``ArchiveCache`` for pictures in archives.
+            tracks: The ``TrackList`` for the music.
         """
 
         super().__init__()
@@ -68,6 +71,8 @@ class DetailsPane(QTabWidget):
             self.addTab(self._labels[kind], title)
         self._texts = QPlainTextEdit(readOnly=True)
         self.addTab(self._texts, 'Texts')
+        self.tracks = tracks
+        self.addTab(tracks, 'Music')
         # the tab the user chose; a set without it shows its first one
         self._wanted = 0
         self._filling = False
@@ -87,10 +92,14 @@ class DetailsPane(QTabWidget):
         # also with the keyboard
         if not self._filling:
             self._want(index)
-        self._read_picture()
+        self._read_tab()
 
-    def show_set(self, info: dict | None, sets: list, texts: dict) -> None:
-        """Show the set ``info``; the other ``sets`` of its software lend the pictures it does not have."""
+    def show_set(self, info: dict | None, sets: list, texts: dict, game=None) -> None:
+        """Show the set ``info``; the other ``sets`` of its software lend the pictures it does not have.
+
+        Args:
+            game: Its ``library.find.Game``, for the music.
+        """
 
         self._set_id = info['id'] if info else None
         self._found = find_pictures(info, sets) if info else {}
@@ -101,12 +110,23 @@ class DetailsPane(QTabWidget):
         for index, kind in enumerate(PICTURES):
             self._labels[kind].show_picture(QImage(), None)
             self.setTabVisible(index, kind in self._found)
-        self.setTabVisible(len(PICTURES), bool(texts))
+        self.setTabVisible(self.indexOf(self._texts), bool(texts))
+        self.tracks.show_game(game)
+        self.setTabVisible(self.indexOf(self.tracks), game is not None and bool(game_music(game)))
         visible = [index for index in range(self.count()) if self.isTabVisible(index)]
         if visible:
             self.setCurrentIndex(self._wanted if self._wanted in visible else visible[0])
         self._filling = False
-        self._read_picture()
+        self._read_tab()
+
+    def _read_tab(self) -> None:
+        # without a visible tab the last one stays the current one
+        if not self.isTabVisible(self.currentIndex()):
+            return
+        if self.currentWidget() is self.tracks:
+            self.tracks.read()
+        else:
+            self._read_picture()
 
     def _read_picture(self) -> None:
         """Read the picture of the open tab in the other thread: the archives may lie on a server."""
@@ -116,7 +136,7 @@ class DetailsPane(QTabWidget):
         if kind not in self._found:
             return
         art, owner = self._found[kind]
-        ratio = display_ratio(owner) if kind in _SCREENS else None
+        ratio = display_ratio(owner) if kind in SCREENS else None
 
         def show(image) -> None:
             if self._set_id == set_id:

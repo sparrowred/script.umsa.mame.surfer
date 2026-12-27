@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 
+from umsa_core.default_filter import DEFAULT_FILTER_NAME
 from umsa_core.filter_session import FilterExistsError, FilterSession, ProtectedFilterError
+from umsa_core.gamelist_filter import apply_filter_option
 
 from ..errors import UsageError
 from .find import filter_selections
@@ -14,6 +16,9 @@ LISTS = 'lists'
 # the names of the commands and the categories of Core
 CATEGORIES = {LISTS: 'Softwarelists', 'games': 'Game Categories', 'machines': 'Machine Categories',
               'years': 'Years', 'players': 'Players'}
+CATEGORY_TEXTS = {
+    LISTS: 'Software lists', 'games': 'Game categories', 'machines': 'Machine categories',
+    'years': 'Years', 'players': 'Players'}
 _MAX_SIMILAR = 10
 
 
@@ -54,6 +59,27 @@ def split_entries(session: FilterSession, category: str, entries) -> tuple:
     active = set(session.selections[CATEGORIES[category]])
     return ([entry for entry in entries if entry.entry_id in active],
             [entry for entry in entries if entry.entry_id not in active])
+
+
+def matching_entries(entries, text: str) -> list[Entry]:
+    """Return the ``entries`` with every word of ``text`` in their title or name; case does not count."""
+
+    words = text.casefold().split()
+    return [entry for entry in entries
+            if all(word in f'{entry.title}\n{entry.name}'.casefold() for word in words)]
+
+
+def choose_entries(session: FilterSession, category: str, option: str, entries, shown) -> None:
+    """Select ``'all'``, ``'none'`` or the others (``'invert'``) of the ``shown`` ones of ``entries``.
+
+    Entries that are not shown stay as they are.
+    """
+
+    key = CATEGORIES[category]
+    hidden = {entry.entry_id for entry in entries} - {entry.entry_id for entry in shown}
+    before = session.selections[key]
+    session.selections[key] = [entry_id for entry_id in before if entry_id in hidden] + (
+        apply_filter_option(option, before, [{'id': entry.entry_id} for entry in shown]))
 
 
 def open_filter(profile, name: str) -> FilterSession:
@@ -97,8 +123,23 @@ def find_entries(games, category: str, text: str) -> list[Entry]:
     raise UsageError(f'{category} has no entry {text!r}{hint}')
 
 
-def create_filter(profile, name: str, source: str) -> FilterSession:
+def save_filter(profile, name: str, selections: dict) -> None:
+    """Save ``selections`` as the filter ``name``; the frontend in Kodi keeps the one it starts with.
+
+    Raises:
+        UsageError: There is no such filter any more.
+    """
+
+    session = open_filter(profile, name)
+    session.selections = selections
+    session.save(used=False)
+
+
+def create_filter(profile, name: str, source: str, selections: dict | None = None) -> FilterSession:
     """Save a copy of the filter ``source`` as ``name`` and return its session.
+
+    Args:
+        selections: What the copy gets instead of the saved ones.
 
     Raises:
         UsageError: There is no ``source``, or the name is empty or taken.
@@ -107,6 +148,8 @@ def create_filter(profile, name: str, source: str) -> FilterSession:
     if not name.strip():
         raise UsageError('a filter needs a name')
     session = open_filter(profile, source)
+    if selections is not None:
+        session.selections = selections
     try:
         session.create(name, used=False)
     except FilterExistsError as error:
@@ -145,3 +188,16 @@ def delete_filter(profile, name: str) -> None:
     except ProtectedFilterError as error:
         raise UsageError(f'{name!r} cannot be deleted, "umsasurf filters reset" restores it'
                          ) from error
+
+
+def reset_filter(profile) -> None:
+    """Restore the filter ``default``; ``profile`` needs the ``nonmame`` of the settings.
+
+    Raises:
+        UsageError: Its definition cannot be read.
+    """
+
+    try:
+        profile.reset_default_filter()
+    except (OSError, ValueError) as error:
+        raise UsageError(f'the filter {DEFAULT_FILTER_NAME!r} cannot be restored: {error}') from error

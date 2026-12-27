@@ -93,6 +93,10 @@ class ListRows:
         return next((position for position, row in enumerate(self.shown)
                      if self._row_id(row) == row_id), None)
 
+    def ids(self, row) -> tuple[int, int | None]:
+        """Return software and set id, ``None`` for the usual set."""
+        raise NotImplementedError
+
     def cell(self, row, column: int) -> str:
         """Return the text of a column."""
 
@@ -187,6 +191,9 @@ class SoftwareRows(ListRows):
 
         return {software_id: row['systems'] for software_id, row in self._by_id.items()}
 
+    def ids(self, row) -> tuple[int, int | None]:
+        return row['id'], None
+
     def is_favourite(self, row) -> bool:
         return row['id'] in self.personal.favourite_software
 
@@ -232,6 +239,9 @@ class SetRows(ListRows):
         self._parents = {row.id: ids.get((row.list_name, row.parent)) for row in rows if row.parent}
         self._indented: frozenset[int] = frozenset()
         super().__init__(rows)
+
+    def ids(self, row) -> tuple[int, int | None]:
+        return row.software_id, row.id
 
     def is_missing(self, row) -> bool:
         return not row.found

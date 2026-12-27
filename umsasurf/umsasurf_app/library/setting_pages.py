@@ -59,17 +59,18 @@ PAGES = {
             '3': 'those in archives, and videos', '2': 'always'}),
         Entry('media_cache_mb', 'Space for copies (MB)', 'The oldest ones are deleted first.'),
     ),
+    'Music': (
+        Entry('vgm_max_duration', 'Longest VGM (seconds)',
+              'A VGM title stops after this time, 20 to 300.'),
+        Entry('vgmplay_exe', 'MAME for VGM',
+              'A MAME of its own for Video Game Music. Empty: the MAME of the games.'),
+        Entry('sidplay_exe', 'Player for SIDs', 'For example sidplayfp. Empty: the sidplayfp of the PATH.'),
+        Entry('spcplay_exe', 'Player for SPCs',
+              'gme-pulse, or ffplay or mpv with libgme. Empty: the ffplay or mpv of the PATH.'),
+        Entry('archiver_exe', 'Unpacks .rsn',
+              '7z or unrar. Only needed when no program of the system can do it.'),
+    ),
 }
-# only for the terminal: the window plays no music
-MUSIC = (
-    Entry('vgm_max_duration', 'Longest VGM (seconds)', 'A VGM title stops after this time, 20 to 300.'),
-    Entry('vgmplay_exe', 'MAME for VGM', 'A MAME of its own for Video Game Music. Empty: the MAME of the games.'),
-    Entry('sidplay_exe', 'Player for SIDs', 'For example sidplayfp. Empty: the sidplayfp of the PATH.'),
-    Entry('spcplay_exe', 'Player for SPCs',
-          'gme-pulse, or ffplay or mpv with libgme. Empty: the ffplay or mpv of the PATH.'),
-    Entry('archiver_exe', 'Unpacks .rsn',
-          '7z or unrar. Only needed when no program of the system can do it.'),
-)
 # the paths of a file, all others are folders
 FILES = ('mame_exe', 'terminal', 'mame_ini', 'chdman_exe', 'vgmplay_exe', 'sidplay_exe', 'spcplay_exe',
          'archiver_exe')

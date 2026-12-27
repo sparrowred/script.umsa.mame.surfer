@@ -7,7 +7,6 @@ from umsa_core.settings import path_settings, read_settings_file
 from ..errors import UsageError
 from ..library.setting_pages import (
     FILES,
-    MUSIC,
     PAGES,
     Entry,
     look_for_paths,
@@ -21,7 +20,6 @@ from .page import ChoicePage, InputPage, Page
 from .path_page import PathPage
 from .rows import ACCENT, DIM, NORMAL, TITLE, WARNING, Row, tail, text_row, text_width, wrap
 
-SETTING_PAGES = {**PAGES, 'Music': MUSIC}
 _KODI = 'These are the settings of Kodi. Change them there, in the add-on "UMSA Core".'
 _SWITCH = ('true', 'false')
 _HELP_ROWS = 2
@@ -31,7 +29,7 @@ _LABEL_COLUMNS = 36
 def page_of(name: str) -> str:
     """Return the title of the page with the setting ``name``."""
 
-    return next(title for title, entries in SETTING_PAGES.items()
+    return next(title for title, entries in PAGES.items()
                 if any(entry.name == name for entry in entries))
 
 
@@ -42,7 +40,7 @@ class SettingsPage(Page):
     """
 
     def __init__(self, app, title: str, name: str = '', hint: str = '', changed=()) -> None:
-        """Show the page ``title`` of :data:`SETTING_PAGES`.
+        """Show the page ``title`` of :data:`PAGES`.
 
         Args:
             name: The setting that is selected at the start.
@@ -55,7 +53,7 @@ class SettingsPage(Page):
 
         super().__init__(app)
         self.title = title
-        self._entries = SETTING_PAGES[title]
+        self._entries = PAGES[title]
         self._writable = app.host.settings_writable
         self._hint = hint if self._writable else _KODI
         self._changed = dict.fromkeys(changed)

@@ -11,6 +11,7 @@ Windows, on Linux the same call makes a program to check the packing.
 from __future__ import annotations
 
 import argparse
+import importlib.metadata
 import importlib.util
 import platform
 import shutil
@@ -24,6 +25,28 @@ ROOT = Path(__file__).resolve().parents[2]
 UMSASURF = ROOT / 'umsasurf'
 CORE = ROOT / 'script.module.umsa.core'
 NAME = 'umsasurf-qt'
+# the text of ``qt_licences.py`` for every version of Qt that can be packed
+QT_LICENCES = UMSASURF / 'release' / 'licences'
+# OpenGL without a graphics card, 20 MB: this window is drawn without OpenGL
+_UNUSED = ('opengl32sw.dll',)
+_SOURCES = """The sources of the programs in this folder
+==========================================
+
+UMSA MAME Surfer {version}
+  https://github.com/sparrowred/script.umsa.mame.surfer
+
+Qt {qt} (qtbase, qtsvg and qtimageformats)
+  https://download.qt.io/official_releases/qt/{qt_short}/{qt}/submodules/
+
+PySide6 and Shiboken {pyside}
+  https://download.qt.io/official_releases/QtForPython/pyside6/PySide6-{pyside}-src/
+
+Python {python}
+  https://www.python.org/downloads/source/
+
+PyInstaller {pyinstaller}
+  https://github.com/pyinstaller/pyinstaller/releases
+"""
 # standard modules no part of Core can need: tests, Tk, tools for developers
 _LEFT_OUT = frozenset((
     '__main__', '_tkinter', 'antigravity', 'ensurepip', 'idlelib', 'lib2to3', 'pydoc_data', 'test',
@@ -89,6 +112,13 @@ def build(work: Path, version: str) -> Path:
     return work / 'dist' / NAME
 
 
+def remove_unused(program: Path) -> None:
+    """Delete the libraries PyInstaller always adds and this program never loads."""
+
+    for path in [path for path in program.rglob('*.dll') if path.name in _UNUSED]:
+        path.unlink()
+
+
 def add_core(program: Path) -> None:
     """Copy what ``umsasurf`` uses of Core beside the program, as files that can be exchanged."""
 
@@ -100,23 +130,45 @@ def add_core(program: Path) -> None:
     shutil.copy2(CORE / 'resources' / 'vgmplay.lua', target / 'resources')
 
 
-def add_texts(program: Path) -> None:
-    """Copy the instructions and the licences.
+def licence_texts() -> dict[str, Path]:
+    """Return the licences of everything in the program by the name they get there.
 
     Raises:
-        FileNotFoundError: This Python has no licence text; the program must
-            not be passed on without it.
+        FileNotFoundError: One is missing; the program must not be passed on
+            without it.
     """
 
+    qt = importlib.metadata.version('PySide6-Essentials')
+    python = [Path(folder) / 'LICENSE.txt' for folder in (sys.base_prefix, sysconfig.get_path('stdlib'))]
+    pyinstaller = [Path(str(path.locate())) for path in importlib.metadata.files('pyinstaller') or ()
+                   if path.name == 'COPYING.txt']
+    places = {
+        'GPL-3.0.txt': ([ROOT / 'LICENSE'], 'the project'),
+        'Python.txt': (python, 'Python'),
+        'PyInstaller.txt': (pyinstaller, 'PyInstaller'),
+        f'Qt-{qt}.txt': ([QT_LICENCES / f'Qt-{qt}.txt'], f'Qt {qt}: run qt_licences.py'),
+    }
+    texts = {}
+    for name, (paths, owner) in places.items():
+        texts[name] = next((path for path in paths if path.is_file()), None)
+        if texts[name] is None:
+            raise FileNotFoundError(f'there is no licence text of {owner}')
+    return texts
+
+
+def add_texts(program: Path, version: str, licences: dict[str, Path]) -> None:
+    """Copy the instructions and the ``licences`` and name the sources."""
+
     shutil.copy2(UMSASURF / 'release' / 'README.txt', program)
-    licences = program / 'licences'
-    licences.mkdir()
-    shutil.copy2(ROOT / 'LICENSE', licences / 'GPL-3.0.txt')
-    for folder in (Path(sys.base_prefix), Path(sysconfig.get_path('stdlib'))):
-        if (folder / 'LICENSE.txt').is_file():
-            shutil.copy2(folder / 'LICENSE.txt', licences / 'Python.txt')
-            return
-    raise FileNotFoundError('LICENSE.txt of Python')
+    target = program / 'licences'
+    target.mkdir()
+    for name, path in licences.items():
+        shutil.copy2(path, target / name)
+    qt = importlib.metadata.version('PySide6-Essentials')
+    (target / 'Sources.txt').write_text(_SOURCES.format(
+        version=version, qt=qt, qt_short='.'.join(qt.split('.')[:2]), pyside=qt,
+        python=platform.python_version(), pyinstaller=importlib.metadata.version('pyinstaller')),
+        encoding='utf-8')
 
 
 def main() -> int:
@@ -124,12 +176,15 @@ def main() -> int:
     parser.add_argument('--output', type=Path, default=ROOT / 'dist', help='folder of the zip')
     output = parser.parse_args().output.resolve()
     version = core_version()
+    # nobody waits for a build that ends without them
+    licences = licence_texts()
     system = 'windows' if sys.platform == 'win32' else sys.platform
     machine = platform.machine().lower().replace('amd64', 'x64')
     with tempfile.TemporaryDirectory(prefix='umsasurf-qt-') as folder:
         program = build(Path(folder), version)
+        remove_unused(program)
         add_core(program)
-        add_texts(program)
+        add_texts(program, version, licences)
         output.mkdir(parents=True, exist_ok=True)
         archive = shutil.make_archive(
             str(output / f'{NAME}-{version}-{system}-{machine}'), 'zip', program.parent, NAME)

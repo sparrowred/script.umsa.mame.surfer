@@ -10,6 +10,8 @@ from umsa_core.launch.emulator_choice import SCOPE_SET, SCOPE_SOURCE, SCOPE_SWL,
 # the kinds of pictures by the type of their artwork rows, the most telling one first
 PICTURES = {'snap': 'Snapshot', 'titles': 'Title', 'covers': 'Cover', 'cabinets': 'Cabinet',
             'flyers': 'Flyer'}
+# pictures of a screen: their pixels are not square
+SCREENS = ('snap', 'titles')
 
 
 def info_lines(profile, game, mame_available: bool) -> list[tuple[str, str]]:

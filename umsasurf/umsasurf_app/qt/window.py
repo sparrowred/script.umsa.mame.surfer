@@ -14,10 +14,12 @@ from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QDialog,
+    QHBoxLayout,
     QLabel,
     QMainWindow,
     QMessageBox,
     QSplitter,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -37,14 +39,20 @@ from ..library.search_worker import SearchWorker
 from . import help_menu
 from .details import DetailsPane
 from .emulator_dialog import EmulatorDialog
+from .filter_dialog import LISTS_PLACE, FilterDialog
 from .first_run import TITLE, FirstRun
 from .game_lists import GameLists
 from .jobs import JobThread
 from .launch import start_set
 from .launch_ui import Questions, WindowUi
 from .models import SetModel
+from .music import Music, MusicMenu
+from .player_pane import PlayerPane
 from .progress import ProgressStrip
 from .settings_dialog import SettingsDialog
+from .tile_pictures import TilePictures
+from .tiles import TileMenu
+from .track_list import TrackList
 from .updates import DATABASE, Updates
 from .views import FolderView, ListView, SearchField
 from .window_state import WindowState
@@ -58,17 +66,20 @@ _SELECT_PAUSE_MS = 60
 _TELL_MS = 10000
 _VERSION_WIDTHS = (190, 330, 100, 100, 55, 160)
 _NO_FILTER = 'All games'
+# who else uses a saved filter
+_MUSIC_PLACE = 'music'
 
 
 class MainWindow(QMainWindow):
     """The window on the data of a ``PythonHost``; empty until :meth:`prepare` was called."""
 
-    def __init__(self, host, kind: str, state_file: Path | None = None) -> None:
+    def __init__(self, host, kind: str, state_file: Path | None = None, warnings=list) -> None:
         """Build the empty window.
 
         Args:
             kind: ``Home.kind`` of the data.
             state_file: Where the window remembers how it was left; ``None``: nowhere.
+            warnings: Returns the warnings of Core so far, see ``Jukebox``.
 
         Raises:
             ValueError: The settings are no XML.
@@ -104,20 +115,28 @@ class MainWindow(QMainWindow):
         self._set_jobs = JobThread('umsasurf-sets')
         self._sets_asked = False
         self._filter_jobs = JobThread('umsasurf-filter', newest_only=True)
+        self._count_jobs = JobThread('umsasurf-count', newest_only=True)
         self._personal_jobs = JobThread('umsasurf-personal')
         self._game_jobs = JobThread('umsasurf-game', newest_only=True)
         self._picture_jobs = JobThread('umsasurf-pictures', newest_only=True)
+        self._track_jobs = JobThread('umsasurf-tracks', newest_only=True)
+        self._tile_jobs = JobThread('umsasurf-tiles')
         self._start_jobs = JobThread('umsasurf-start')
+        self.music = Music(self, host, self._personal_jobs, warnings)
         self._cache = self._new_cache()
         self._strip = ProgressStrip(self._list_jobs)
         self.updates = Updates(self, host, self._strip, self._wait)
         self._first_run = FirstRun(self, host, kind, self._strip, self.updates)
         self._build()
+        self.music.told.connect(self.tell)
+        self.music.favourites_changed.connect(self.details.tracks.read_again)
         self._questions = Questions(self)
         self.emulator_dialog = EmulatorDialog(self, host, self._personal_jobs)
         self.emulator_dialog.chosen.connect(self.start_game)
         self.settings_dialog = SettingsDialog(self, host, self._personal_jobs)
         self.settings_dialog.changed.connect(self._settings_changed)
+        self.filter_dialog = FilterDialog(self, host, self._personal_jobs, self._count_jobs)
+        self.filter_dialog.changed.connect(self._filters_changed)
         self._select_timer = self._timer(_SELECT_PAUSE_MS, self._show_software)
         self._search_timer = self._timer(_SEARCH_PAUSE_MS, self._start_search)
         self._answer_timer = self._timer(_ANSWER_POLL_MS, self._take_answer, single=False)
@@ -136,7 +155,9 @@ class MainWindow(QMainWindow):
     def _build(self) -> None:
         self.setWindowTitle(TITLE)
         self.resize(1400, 820)
-        self.search_field = SearchField()
+        key = QKeySequence(QKeySequence.StandardKey.Find).toString(
+            QKeySequence.SequenceFormat.NativeText)
+        self.search_field = SearchField(f'Search ({key})')
         self.search_field.textChanged.connect(self._text_changed)
         self.search_field.left.connect(lambda: self.lists.view.setFocus())
         self.filter_box = QComboBox()
@@ -146,10 +167,13 @@ class MainWindow(QMainWindow):
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
         self.filter_box.addItem(_NO_FILTER, None)
         self.filter_box.currentIndexChanged.connect(lambda _index: self._choose_filter())
+        self.filter_button = QToolButton(text='…', toolTip='Edit the filters')
+        self.filter_button.clicked.connect(lambda _checked=False: self._edit_filters())
         self.folders = FolderView()
         self.folders.show_personal(Personal().folders())
         self.folders.chosen.connect(self._choose_folder)
-        self.lists = GameLists()
+        self._tile_pictures = TilePictures(self._host, self._tile_jobs)
+        self.lists = GameLists(self._tile_pictures)
         self.lists.currentChanged.connect(lambda _index: self._change_view())
         self.lists.moved.connect(lambda: self._select_timer.start())
         self.lists.started.connect(self.start_game)
@@ -160,20 +184,35 @@ class MainWindow(QMainWindow):
             lambda _new, _old: self._show_set())
         self.sets_view.typed.connect(self._type)
         self.sets_view.activated.connect(lambda _index: self.start_game())
-        self.details = DetailsPane(self._picture_jobs, self._settings.artwork_roots(), self._cache)
+        tracks = TrackList(self._host, self.music, self._track_jobs)
+        tracks.play.connect(
+            lambda track, album: self.music.play_track(track, tracks.gamename, album))
+        self.details = DetailsPane(
+            self._picture_jobs, self._settings.artwork_roots(), self._cache, tracks)
+        self.player_pane = PlayerPane(self.music)
 
         self._rows = QSplitter(Qt.Orientation.Vertical)
         self._rows.addWidget(self.lists)
         self._rows.addWidget(self.sets_view)
         self._rows.setSizes([580, 200])
         self._panes = QSplitter()
-        self._panes.addWidget(_column(self.filter_box, self.folders))
+        filters = QWidget()
+        both = QHBoxLayout(filters)
+        both.setContentsMargins(0, 0, 0, 0)
+        both.addWidget(self.filter_box)
+        both.addWidget(self.filter_button)
+        self._side = QSplitter(Qt.Orientation.Vertical, childrenCollapsible=False)
+        self._side.addWidget(_column(filters, self.folders))
+        self._side.addWidget(self.player_pane)
+        self._side.setSizes([640, 140])
+        self._side.setStretchFactor(0, 1)
+        self._panes.addWidget(self._side)
         self._panes.addWidget(_column(self.search_field, self._strip, self._rows))
         self._panes.addWidget(self.details)
         self._panes.setSizes([270, 760, 420])
         self.setCentralWidget(self._panes)
         # everything that shows the databases, not the progress
-        self._parts = (self.filter_box, self.folders, self.search_field, self._rows, self.details)
+        self._parts = (filters, self.folders, self.search_field, self._rows, self.details)
         self._message = QLabel()
         self.statusBar().addWidget(self._message)
         self._build_menus()
@@ -188,10 +227,12 @@ class MainWindow(QMainWindow):
         self._software_action = self._action(
             game, 'Show in the software list', self._go_to_software, help_menu.TO_SOFTWARE_KEY)
         self._software_action.setEnabled(False)
-        for view in (self.lists.software_view, self.lists.all_sets_view, self.sets_view):
+        of_software, of_sets = self.lists.tiles
+        for view in (self.lists.software_view, of_software, self.lists.all_sets_view, of_sets, self.sets_view):
             view.setContextMenuPolicy(Qt.ContextMenuPolicy.ActionsContextMenu)
             view.addActions([self._start_action, self._start_with_action, self._favourite_action])
-        self.lists.all_sets_view.addAction(self._software_action)
+        for view in (self.lists.all_sets_view, of_sets):
+            view.addAction(self._software_action)
         self._action(game, 'Quit', self.close, QKeySequence.StandardKey.Quit)
         view = self.menuBar().addMenu('&View')
         self._action(view, 'Software', lambda: self._show_tab(0), help_menu.SOFTWARE_KEY)
@@ -200,8 +241,16 @@ class MainWindow(QMainWindow):
         self._clones_action.setCheckable(True)
         self._clones_action.setChecked(True)
         self._clones_action.toggled.connect(self._put_clones_below)
+        self.tile_menu = TileMenu(view, self.lists, help_menu.TILES_KEY)
+        self._action(view, 'Filters …', self._edit_filters, help_menu.FILTERS_KEY)
         self._action(view, 'Next part of the window', lambda: self._change_pane(1), help_menu.NEXT_PANE_KEY)
         self._action(view, 'Part before', lambda: self._change_pane(-1), help_menu.PANE_BEFORE_KEY)
+        self._music_menu = MusicMenu(
+            self.menuBar().addMenu('&Music'), self.music, self._filter_names, self.show_settings)
+        self._player_action = self._music_menu.menu.addAction('Show the player')
+        self._player_action.setCheckable(True)
+        self._player_action.setChecked(True)
+        self._player_action.toggled.connect(self.player_pane.setVisible)
         update = self.menuBar().addMenu('&Update')
         self._action(update, DATABASE, self.updates.load_database)
         update.addSeparator()
@@ -277,6 +326,8 @@ class MainWindow(QMainWindow):
         self._profile = context.__enter__()
         self._profile_context = context
         self._search = SearchWorker(self._host.paths)
+        self.music.open(self._profile)
+        self._tile_pictures.use(self._settings, self._cache)
         self._personal_jobs.run(self._read_personal, self._show_personal, self._list_failed)
         if self._left_set is not None:
             swl_name, name = self._left_set
@@ -327,6 +378,8 @@ class MainWindow(QMainWindow):
             Events that are set when the threads do not read any more.
         """
 
+        self.music.close()
+        self._tile_pictures.stop()
         self._close_data()
         # the IDs of the next database may be others
         self.lists.passing, self._selections = None, None
@@ -337,7 +390,8 @@ class MainWindow(QMainWindow):
             part.setEnabled(False)
         self._waiting = True
         return [jobs.idle() for jobs in (
-            self._set_jobs, self._filter_jobs, self._personal_jobs, self._game_jobs)]
+            self._set_jobs, self._filter_jobs, self._count_jobs, self._personal_jobs,
+            self._game_jobs, self._track_jobs, self._tile_jobs)]
 
     def _choice(self) -> dict:
         """Return tab, filter and folder as the state of the window keeps them."""
@@ -406,6 +460,9 @@ class MainWindow(QMainWindow):
 
     # --- filter, folder and list ------------------------------------------------------------
 
+    def _filter_names(self) -> list[str]:
+        return [self.filter_box.itemData(row) for row in range(1, self.filter_box.count())]
+
     def _choose_filter(self) -> None:
         """Read in the background which sets the chosen filter lets pass."""
 
@@ -438,6 +495,24 @@ class MainWindow(QMainWindow):
             return
         self.filter_box.setCurrentIndex(0)
         QMessageBox.warning(self, TITLE, f'The filter cannot be used: {error}')
+
+    def _edit_filters(self) -> None:
+        if self._waiting:
+            self.tell('The filters can be changed as soon as the games are there')
+        else:
+            self.filter_dialog.ask({
+                LISTS_PLACE: self.filter_box.currentData(), _MUSIC_PLACE: self.music.filter_name})
+
+    def _filters_changed(self, used: dict) -> None:
+        """Offer the changed filters and use those of ``used``, see ``FilterDialog.ask``."""
+
+        # closing the window closes the dialog too
+        if self._closing.is_set():
+            return
+        self._left['filter'] = used[LISTS_PLACE] or ''
+        self._fill_filters(self._profile.history.list_filter_names())
+        if used[_MUSIC_PLACE] or self.music.filter_name:
+            self.music.choose_filter(used[_MUSIC_PLACE])
 
     def _choose_folder(self, folder) -> None:
         self.lists.folder = folder
@@ -486,8 +561,12 @@ class MainWindow(QMainWindow):
     def _change_pane(self, step: int) -> None:
         """Move the focus to the next part of the window, or back; from elsewhere to the list."""
 
-        panes = [self.folders, self.lists.view, self.sets_view, self.details.tabBar()]
-        place = next((place for place, pane in enumerate(panes) if pane.hasFocus()), 1 - step)
+        panes = [self.folders, self.player_pane.play_button, self.lists.view, self.sets_view,
+                 self.details.tabBar()]
+        if not self._player_action.isChecked():
+            del panes[1]
+        in_list = panes.index(self.lists.view)
+        place = next((place for place, pane in enumerate(panes) if pane.hasFocus()), in_list - step)
         panes[(place + step) % len(panes)].setFocus()
 
     # --- search ---------------------------------------------------------------------------
@@ -619,7 +698,8 @@ class MainWindow(QMainWindow):
         if info is None or self._game is None:
             return
         self.lists.kept = (self._shown_id, info['id'])
-        self.details.show_set(info, self.sets.sets, shown_texts(self._game.dats.get(info['id'], {})))
+        self.details.show_set(
+            info, self.sets.sets, shown_texts(self._game.dats.get(info['id'], {})), self._game)
 
     # --- favourites and play times --------------------------------------------------------
 
@@ -675,6 +755,7 @@ class MainWindow(QMainWindow):
         self._running = True
         self._start_action.setEnabled(False)
         self._start_with_action.setEnabled(False)
+        self.music.suspend()
         ui = WindowUi(info['gamename'], self._strip, self._questions, self._wait)
         self._start_jobs.run(
             lambda: start_set(self._host, software_id, set_id, emulator, ui, self._wait),
@@ -692,6 +773,7 @@ class MainWindow(QMainWindow):
         self._strip.end()
         self._start_action.setEnabled(True)
         self._start_with_action.setEnabled(True)
+        self.music.resume()
         self.raise_()
         self.activateWindow()
 
@@ -732,6 +814,8 @@ class MainWindow(QMainWindow):
         # it may wait for a copy that is still made
         self._personal_jobs.run(old.close, lambda _nothing: None, lambda _error: None)
         self.details.use(self._settings.artwork_roots(), self._cache)
+        # another player, or another folder with music
+        self.music.close()
         if self.open_again():
             self.updates.offer(names)
 
@@ -743,14 +827,19 @@ class MainWindow(QMainWindow):
         self.restoreGeometry(self._state.state('window'))
         self._panes.restoreState(self._state.state('panes'))
         self._rows.restoreState(self._state.state('rows'))
+        self._side.restoreState(self._state.state('side'))
+        self._player_action.setChecked(self._state.text('player') != 'hidden')
+        self.tile_menu.restore(self._state)
         for name, view in self._tables():
             view.restore_columns(self._state.text(f'{name}/names'), self._state.state(f'{name}/columns'))
         self._clones_action.setChecked(self._state.text('clones') != 'apart')
 
     def _save_layout(self) -> None:
         values = {'window': self.saveGeometry(), 'panes': self._panes.saveState(),
-                  'rows': self._rows.saveState(),
-                  'clones': 'below' if self._clones_action.isChecked() else 'apart'}
+                  'rows': self._rows.saveState(), 'side': self._side.saveState(),
+                  'player': 'shown' if self._player_action.isChecked() else 'hidden',
+                  'clones': 'below' if self._clones_action.isChecked() else 'apart',
+                  **self.tile_menu.state()}
         for name, view in self._tables():
             values[f'{name}/names'], values[f'{name}/columns'] = view.columns()
         # a window that was closed before keeps the choice of the last time
@@ -769,9 +858,12 @@ class MainWindow(QMainWindow):
         self._strip.cancel()
         for dialog in self.findChildren(QDialog):
             dialog.reject()
+        self.music.close()
+        self._tile_pictures.stop()
         self._close_data()
         for jobs in (self._start_jobs, self._list_jobs, self._set_jobs, self._filter_jobs,
-                     self._personal_jobs, self._game_jobs, self._picture_jobs):
+                     self._count_jobs, self._personal_jobs, self._game_jobs, self._picture_jobs,
+                     self._track_jobs, self._tile_jobs):
             jobs.close()
         self._cache.close()
         super().closeEvent(event)
